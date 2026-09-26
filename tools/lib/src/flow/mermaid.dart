@@ -153,7 +153,10 @@ void _writeSteps(
     final open = step.kind.isRoundTrip ? '+' : '';
     b.writeln('$pad$from->>$open$id: ${_esc(step.kind.name)}');
 
-    final notes = _notesFor(action);
+    final notes = _notesFor(
+      action,
+      byName: flow.inferred.contains(step.target),
+    );
     if (notes != null) {
       b.writeln('${pad}Note over $id: ${_esc(notes)}');
     }
@@ -185,13 +188,19 @@ void _writeSteps(
   }
 }
 
-/// The one-line note under an action: its mixins and whether it's async.
-String? _notesFor(ActionInfo? action) {
+/// The one-line note under an action: its mixins, whether it's async, and
+/// whether it was matched [byName] alone — in which case what the lane
+/// shows it doing is that action's, and the dispatch may mean another.
+String? _notesFor(ActionInfo? action, {bool byName = false}) {
   if (action == null) {
     return null;
   }
 
-  final parts = <String>[...action.mixins, if (action.isAsync) 'async'];
+  final parts = <String>[
+    ...action.mixins,
+    if (action.isAsync) 'async',
+    if (byName) 'matched by name',
+  ];
   return parts.isEmpty ? null : parts.join(' · ');
 }
 

@@ -285,11 +285,17 @@ class FlowDocs {
       ..writeln('| Interaction | Dispatches | Writes |')
       ..writeln('| --- | --- | --- |');
 
+    var byName = false;
     for (final useCase in flow.useCases) {
       final targets = <String>[];
       final writes = <String>{};
       for (final step in useCase.steps) {
-        targets.add('`${step.target}`${step.condition == null ? '' : ' ?'}');
+        final guessed = flow.inferred.contains(step.target);
+        byName |= guessed;
+        targets.add(
+          '`${step.target}`${step.condition == null ? '' : ' ?'}'
+          '${guessed ? ' ≈' : ''}',
+        );
         final w = flow.actions[step.target]?.writesLabel;
         if (w != null) {
           writes.add('`$w`');
@@ -304,8 +310,16 @@ class FlowDocs {
 
     b
       ..writeln()
-      ..writeln('`?` marks a dispatch that only runs under a condition.')
-      ..write(index);
+      ..writeln('`?` marks a dispatch that only runs under a condition.');
+    // Said only where it applies: the committed doc is read later by someone
+    // who cannot tell a guess from a reading unless the page says which.
+    if (byName) {
+      b.writeln(
+        '`≈` marks an action matched by its class name alone — no import frx '
+        'follows says which file it is, and one substate declares that name.',
+      );
+    }
+    b.write(index);
     return b.toString();
   }
 

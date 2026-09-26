@@ -211,20 +211,35 @@ class _GraphRead {
           owner: owner,
           at: at,
           expr: step.target,
-          why: _declaredIn(at, className)
-              // Declared right here, and still not an action frx can model:
-              // every class in an action file is read, so what is left is a
-              // class the reader does not take for one.
-              ? 'declared in this file, but not read as an action — it '
-                    'extends nothing ending in `Action`, is not named '
-                    '`…Action`, or is abstract'
-              : 'dispatched, but no imported `*_action.dart` (nor a barrel '
-                    're-exporting one) declares it, and no single action has '
-                    'that name — a factory, an alias, an action outside '
-                    'business/lib/redux, or one several substates declare',
+          why: _whyUnmodelled(className, file, at),
         ),
       );
     return (id: id, inferred: false);
+  }
+
+  /// Why a dispatch of [className] — imported from [file] when an import
+  /// says, dispatched at [at] — names no action the graph models.
+  String _whyUnmodelled(String className, File? file, String at) {
+    // Declared right here, and still not an action frx can model: every
+    // class in an action file is read, so what is left is a class the reader
+    // does not take for one.
+    if (_declaredIn(at, className)) {
+      return 'declared in this file, but not read as an action — it extends '
+          'nothing ending in `Action`, is not named `…Action`, or is abstract';
+    }
+    // The import said where it is, and that is the answer: the page walk
+    // reads the action there, and a same-named one elsewhere is not it.
+    if (file != null) {
+      final rel = workspace.rel(file.path, posix: true);
+      return actions.holds(file)
+          ? '$rel declares it, but not as an action — it extends nothing '
+                'ending in `Action`, is not named `…Action`, or is abstract'
+          : 'imported from $rel, outside the actions/ folder of every '
+                'substate — the graph has a node for the actions there only';
+    }
+    return 'dispatched, but no imported `*_action.dart` (nor a barrel '
+        're-exporting one) declares it, and no single action has that name — '
+        'a factory, an alias, or one several substates declare';
   }
 
   /// Records a dispatch of a value frx cannot trace to a class —

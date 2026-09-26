@@ -1,5 +1,7 @@
 import 'package:test/test.dart';
+import 'package:tools/src/flow/flow_docs.dart';
 import 'package:tools/src/flow/flow_model.dart';
+import 'package:tools/src/flow/mermaid.dart';
 import 'package:tools/src/flow/route_map.dart';
 import 'package:tools/src/graph/graph_model.dart';
 import 'package:tools/src/graph/graph_reader.dart';
@@ -69,7 +71,12 @@ String _import(String spec) => switch (spec.split(' as ')) {
   _ => "import '$spec';",
 };
 
-typedef _Read = ({AppGraph graph, RouteMap map, PageFlow home});
+typedef _Read = ({
+  AppGraph graph,
+  RouteMap map,
+  PageFlow home,
+  FlowDocs docs,
+});
 
 /// Writes [files] into a fresh workspace and reads it every way.
 _Read _read(Map<String, String> files) {
@@ -83,7 +90,12 @@ _Read _read(Map<String, String> files) {
   }
   final ws = FrxWorkspace.locate(startDir: tree.root.path);
   final map = RouteMapReader(ws).read();
-  return (graph: GraphReader(ws).read(), map: map, home: map.flows['home']!);
+  return (
+    graph: GraphReader(ws).read(),
+    map: map,
+    home: map.flows['home']!,
+    docs: FlowDocs(ws),
+  );
 }
 
 Iterable<GraphEdge> _edges(AppGraph g, {String? from, String? to}) =>
@@ -292,6 +304,150 @@ class _Panel { void a() => dispatch(SignOutAction()); }
         expect(edge.to, 'action:$substate.SetEmailAction', reason: via);
         expect(edge.inferred, isFalse, reason: via);
       }
+    });
+  });
+
+  group('an action outside the substates, imported', () {
+    // App-level actions are the ones that may dispatch a `GoAction` — the
+    // `business` package cannot see the router. The page walk resolved a
+    // dispatch through the action index alone, which lists
+    // `redux/<substate>/actions/`, so such an action became a bare name:
+    // no writes, no cascade, and the hop it makes gone from the map.
+    const logOut = '''
+class LogOutAction extends Action {
+  @override
+  AppState reduce() {
+    dispatch(GoAction.replace(const LogInRoute()));
+    return state.copyWith.session(token: null);
+  }
+}
+''';
+
+    _Read read({bool twin = false}) => _read({
+      'app/lib/navigation/log_out_action.dart': logOut,
+      // The same class name under a substate, which a match by name alone
+      // would take for it.
+      if (twin)
+        '$_redux/session/actions/log_out_action.dart': _writing(
+          'LogOutAction',
+          'session',
+          'locale',
+        ),
+      'app/lib/connectors/home_page_connector.dart': _home(
+        ['../navigation/log_out_action.dart'],
+        {'onLogOut': '() => dispatch(LogOutAction())'},
+      ),
+    });
+
+    test('is read from the file the import names', () {
+      for (final twin in [false, true]) {
+        final action = read(twin: twin).home.actions['LogOutAction']!;
+        expect(action.file, endsWith('log_out_action.dart'), reason: '$twin');
+        expect(action.file, contains('navigation'), reason: '$twin');
+        expect(action.writesLabel, 'session.token', reason: '$twin');
+        expect(
+          action.dispatches.map((d) => d.route),
+          ['LogInRoute'],
+          reason: '$twin',
+        );
+      }
+    });
+
+    test('and the hop it makes is on the map', () {
+      for (final twin in [false, true]) {
+        final r = read(twin: twin);
+        final hop = r.map.edges.single;
+        expect((hop.from, hop.to), ('home', 'logIn'), reason: '$twin');
+        expect(hop.fromAction, isTrue, reason: '$twin');
+        expect(hop.inferred, isFalse, reason: '$twin');
+        expect(
+          _edges(r.graph, from: 'page:home', to: 'page:logIn').single.inferred,
+          isFalse,
+          reason: '$twin',
+        );
+      }
+    });
+
+    test('is never taken for a same-named action the import did not name', () {
+      final r = read(twin: true);
+      expect(
+        _edges(r.graph, to: 'action:session.LogOutAction'),
+        isEmpty,
+        reason: 'the import pinned another file',
+      );
+      final gap = r.graph.unresolved
+          .where((u) => u.kind == UnresolvedKind.dispatchTarget)
+          .single;
+      expect(gap.expr, 'LogOutAction');
+      expect(gap.why, contains('app/lib/navigation/log_out_action.dart'));
+    });
+  });
+
+  group('an action matched by its name alone', () {
+    // No import frx follows says which file it is; one substate declares a
+    // class of that name, and that is taken — and said to be a guess, in the
+    // flow and the map as it is in the graph.
+    _Read read() => _read({
+      '$_redux/session/actions/sign_out_action.dart': '''
+class SignOutAction extends Action {
+  @override
+  AppState reduce() {
+    dispatch(GoAction.replace(const LogInRoute()));
+    return state.copyWith.session(token: null);
+  }
+}
+''',
+      'app/lib/connectors/home_page_connector.dart': _home(
+        ['package:ghost/everything.dart'],
+        {'onSignOut': '() => dispatch(SignOutAction())'},
+      ),
+    });
+
+    test('is marked as matched by name, wherever it is drawn', () {
+      final r = read();
+      expect(r.home.inferred, {'SignOutAction'});
+      expect(
+        (r.home.toJson()['actions']! as Map)['SignOutAction'],
+        containsPair('inferred', true),
+      );
+      expect(renderSequence(r.home), contains('matched by name'));
+      final doc = r.docs.pageDocument(r.home);
+      expect(doc, contains('| `SignOutAction` ≈ |'));
+      expect(doc, contains('`≈` marks an action matched by its class name'));
+      expect(r.map.edges.single.inferred, isTrue);
+      expect(
+        _edges(r.graph, from: 'page:home', to: 'page:logIn').single.inferred,
+        isTrue,
+      );
+      expect(
+        _edges(
+          r.graph,
+          from: 'page:home',
+          to: 'action:session.SignOutAction',
+        ).single.inferred,
+        isTrue,
+      );
+    });
+
+    test('and read through an import, is not', () {
+      final r = _read({
+        '$_redux/session/actions/sign_out_action.dart': _writing(
+          'SignOutAction',
+          'session',
+          'token',
+        ),
+        'app/lib/connectors/home_page_connector.dart': _home(
+          ['$_business/session/actions/sign_out_action.dart'],
+          {'onSignOut': '() => dispatch(SignOutAction())'},
+        ),
+      });
+      expect(r.home.inferred, isEmpty);
+      expect(
+        (r.home.toJson()['actions']! as Map)['SignOutAction'],
+        isNot(contains('inferred')),
+      );
+      expect(renderSequence(r.home), isNot(contains('matched by name')));
+      expect(r.docs.pageDocument(r.home), isNot(contains('≈')));
     });
   });
 

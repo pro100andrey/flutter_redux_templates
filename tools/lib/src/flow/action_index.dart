@@ -176,6 +176,11 @@ class ActionIndex {
   /// `part`, a conditional import — and a name only one action has is better
   /// evidence than no answer at all, which reads as "nothing dispatches this".
   /// Two candidates stay unresolved; picking one would be a guess.
+  ///
+  /// **Never when an import named the file.** An app-level `LogOutAction`
+  /// imported from `app/lib/navigation/` is not in the index, and a
+  /// substate's `LogOutAction` is not what the file imported, however unique
+  /// its name — see [declaredIn] for reading the one it did.
   ({GraphAction action, bool inferred})? resolve(
     String className, {
     required File? imported,
@@ -189,11 +194,41 @@ class ActionIndex {
     }
     // Never a private one: `_Started` is its own library's, and the one in
     // another file is not the one this file names.
-    final named = className.startsWith('_')
+    final named = imported != null || className.startsWith('_')
         ? const <GraphAction>[]
         : this.named(className);
     return named.length == 1 ? (action: named.single, inferred: true) : null;
   }
+
+  /// Whether [file] is one the index lists — under a substate's `actions/` —
+  /// whether or not it declares an action.
+  bool holds(File file) => _files.containsKey(p.canonicalize(file.path));
+
+  /// What the action called [className] in [file] does, wherever [file] is —
+  /// or null when it declares no such action.
+  ///
+  /// For an import that names a file the index does not list: an action
+  /// the app package declares beside its router, or one under a folder that
+  /// is not a substate's, is an action all the same, and what it writes and
+  /// where it navigates is what the page that dispatches it does. It has no
+  /// node in the graph — the graph's identity is the substate — but the
+  /// file says exactly what it is.
+  ActionInfo? declaredIn(File file, String className) {
+    if (holds(file)) {
+      return at(file, className)?.info;
+    }
+    final infos = _unlisted[p.canonicalize(file.path)] ??= _read(file).infos;
+    for (final info in infos) {
+      if (info.declaresClass && info.className == className) {
+        return info;
+      }
+    }
+    return null;
+  }
+
+  /// The actions of the files [declaredIn] was asked about that the index
+  /// does not list, once each.
+  final _unlisted = <String, List<ActionInfo>>{};
 
   /// Every action called [className] — one per substate that declares it,
   /// which is why a bare class name cannot be a node id.

@@ -96,7 +96,15 @@ class RouteMapReader {
           if (!nested.isNavigation) {
             continue;
           }
-          yield _edge(page, nested, via: action!.className, fromAction: true);
+          // A hop made by an action matched by name alone is as much a guess
+          // as the match, and the graph's edge for it says so.
+          yield _edge(
+            page,
+            nested,
+            via: action!.className,
+            fromAction: true,
+            inferred: flow.inferred.contains(step.target),
+          );
         }
       }
     }
@@ -107,6 +115,7 @@ class RouteMapReader {
     DispatchStep step, {
     required String via,
     bool fromAction = false,
+    bool inferred = false,
   }) {
     final route = step.route;
     return NavEdge(
@@ -118,6 +127,7 @@ class RouteMapReader {
       via: via,
       condition: step.condition,
       fromAction: fromAction,
+      inferred: inferred,
     );
   }
 

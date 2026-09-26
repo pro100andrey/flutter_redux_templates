@@ -341,6 +341,7 @@ class PageFlow {
     required this.pageClass,
     required this.useCases,
     required this.actions,
+    this.inferred = const {},
     this.connectorFile,
     this.regionFiles = const {},
     this.untraced = const [],
@@ -355,6 +356,15 @@ class PageFlow {
 
   /// Every action reached from [useCases], by class name.
   final Map<String, ActionInfo> actions;
+
+  /// The keys of [actions] matched by class name alone: no import frx
+  /// follows said which file the class is, and exactly one substate
+  /// declares one by that name.
+  ///
+  /// Carried so a guess is drawn as one. The graph marks the same match
+  /// inferred, and a diagram presenting it as read would say, as fact, what
+  /// the graph beside it says it is not sure of.
+  final Set<String> inferred;
 
   final String? connectorFile;
 
@@ -392,7 +402,13 @@ class PageFlow {
     if (connectorFile != null) 'connectorFile': connectorFile,
     if (regions.isNotEmpty) 'regions': regions,
     'useCases': [for (final u in useCases) u.toJson()],
-    'actions': {for (final e in actions.entries) e.key: e.value.toJson()},
+    'actions': {
+      for (final e in actions.entries)
+        e.key: {
+          ...e.value.toJson(),
+          if (inferred.contains(e.key)) 'inferred': true,
+        },
+    },
     if (untraced.isNotEmpty) 'untraced': [for (final u in untraced) u.toJson()],
   };
 }

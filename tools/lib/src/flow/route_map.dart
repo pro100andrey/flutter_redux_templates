@@ -117,8 +117,9 @@ class NavEdge {
   /// connector's view-model.
   final bool fromAction;
 
-  /// True when [to] was deduced rather than read: a `pop` resolved to the only
-  /// page that pushes [from].
+  /// True when the hop was deduced rather than read: a `pop` resolved to the
+  /// only page that pushes [from], or a hop made by an action the page's
+  /// dispatch was matched to by class name alone.
   final bool inferred;
 
   NavKind get kind => NavKind.of(method);

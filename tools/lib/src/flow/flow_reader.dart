@@ -78,6 +78,7 @@ class FlowReader {
   }) {
     final useCases = <UseCase>[];
     final actions = <String, ActionInfo>{};
+    final byName = <String>{};
     final regionFiles = <String, String>{};
     final untraced = <UntracedDispatch>[];
 
@@ -126,7 +127,11 @@ class FlowReader {
           if (step.isNavigation || actions.containsKey(step.target)) {
             continue;
           }
-          actions[step.target] = _actionFor(step, all.actionFiles, file);
+          final (:info, :inferred) = _actionFor(step, all.actionFiles, file);
+          actions[step.target] = info;
+          if (inferred) {
+            byName.add(step.target);
+          }
         }
       }
 
@@ -149,6 +154,7 @@ class FlowReader {
       pageClass: pageClass,
       useCases: useCases,
       actions: actions,
+      inferred: byName,
       connectorFile: connectorFile.path,
       regionFiles: regionFiles,
       untraced: untraced,
@@ -199,22 +205,38 @@ class FlowReader {
 
   /// What [step], dispatched from [file] under its [imports], does — the
   /// action [ActionIndex.resolve] says it means, so a page's diagram and the
-  /// graph cannot disagree about it. A bare name when it means none frx
-  /// models.
-  ActionInfo _actionFor(
+  /// graph cannot disagree about it, and whether that was a match by name
+  /// alone, which the graph marks inferred and so must the flow.
+  ///
+  /// An import naming a file the index does not list is read there: an
+  /// app-level action is the one kind that can navigate, and a bare name for
+  /// it lost what it writes and the hop it makes. A bare name when it means
+  /// nothing frx can read.
+  ({ActionInfo info, bool inferred}) _actionFor(
     DispatchStep step,
     Map<String, File> imports,
     File file,
   ) {
+    final bare = (info: ActionInfo(className: step.target), inferred: false);
     final className = step.className;
-    final resolved = step.opaque || className == null
+    if (step.opaque || className == null) {
+      return bare;
+    }
+    final imported = imports[step.importedName];
+    final resolved = actionIndex.resolve(
+      className,
+      imported: imported,
+      dispatcher: file,
+    );
+    if (resolved != null) {
+      return (info: resolved.action.info, inferred: resolved.inferred);
+    }
+    return switch (imported == null
         ? null
-        : actionIndex.resolve(
-            className,
-            imported: imports[step.importedName],
-            dispatcher: file,
-          );
-    return resolved?.action.info ?? ActionInfo(className: step.target);
+        : actionIndex.declaredIn(imported, className)) {
+      final info? => (info: info, inferred: false),
+      null => bare,
+    };
   }
 
   /// Every action under the workspace's substates, for the one rule a
