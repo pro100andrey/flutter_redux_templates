@@ -141,7 +141,7 @@ class RoutesSource extends FileSource {
     required bool public,
     bool importMaterial = false,
   }) {
-    final (source: content, :unit) = snapshot;
+    final (source: content, :unit) = snapshotToEdit;
     final list = _routesList(unit);
 
     if (registeredRoute(list, routeType) != null) {
@@ -217,7 +217,7 @@ class RoutesSource extends FileSource {
     required String path,
     required List<({String route, String path})> tabs,
   }) {
-    final (source: content, :unit) = snapshot;
+    final (source: content, :unit) = snapshotToEdit;
     final list = _routesList(unit);
 
     if (registeredRoute(list, shellRoute) != null) {
@@ -260,7 +260,7 @@ class RoutesSource extends FileSource {
     required File connector,
     required FrxWorkspace repo,
   }) {
-    final (source: content, :unit) = snapshot;
+    final (source: content, :unit) = snapshotToEdit;
     final list = _routesList(unit);
 
     final registered = registeredRoute(list, routeType);

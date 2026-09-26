@@ -118,7 +118,7 @@ class AppStateSource extends FileSource {
     required String type,
     required String importPath,
   }) {
-    final (source: content, :unit) = snapshot;
+    final (source: content, :unit) = snapshotToEdit;
     final appState = _appStateClass(unit);
     final params = _redirectingFactory(appState).parameters;
     final initial = _initialFactory(appState);
@@ -169,7 +169,7 @@ class AppStateSource extends FileSource {
   /// model import [importPath] (when present). The inverse of [wireSubstate];
   /// returns the edited source, or `found: false` when no such field exists.
   Unwired unwireSubstate({required String field, String? importPath}) {
-    final (source: content, :unit) = snapshot;
+    final (source: content, :unit) = snapshotToEdit;
     final appState = _appStateClass(unit);
 
     final param = parameterNamed(

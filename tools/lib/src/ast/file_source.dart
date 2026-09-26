@@ -7,9 +7,11 @@
 /// it *again* when the index already held that very text, and a class lookup
 /// whose refusal three files worded identically. This is the spine, once.
 ///
-/// Both trees are on offer because both strictnesses are in use, and which
-/// applies where is a per-call decision the [SourceIndex] doc states the rule
-/// for. Nothing here picks for a caller.
+/// Two ways in, one per strictness the [SourceIndex] doc states the rule for:
+/// [FileSource.unit] to read, recovered when the file is broken, and
+/// [FileSource.snapshotToEdit] to splice, refused when it is. Every editor
+/// takes the second; a tolerant tree under an edit is offsets into a file
+/// that is not the one on disk.
 library;
 
 import 'dart:io';
@@ -33,18 +35,16 @@ abstract class FileSource {
   /// The text on disk — what every edit is spliced into.
   String get content => sourceIndex.sourceOf(file);
 
-  /// The tree for [file]; a recovered one when the file does not parse.
+  /// The tree for [file], to read; a recovered one when the file does not
+  /// parse.
   CompilationUnit get unit => sourceIndex.unitFor(file);
 
-  /// The tree for [file], refused when the file does not parse cleanly.
-  CompilationUnit get unitToEdit => sourceIndex.unitToEdit(file);
-
-  /// [content] and [unit] from one read — what a splice takes, since offsets
-  /// read off a tree only describe the text it was parsed from, and [content]
-  /// then [unit] is two reads of a file something else may save between.
-  Snapshot get snapshot => sourceIndex.snapshotOf(file);
-
-  /// [snapshot], refused when the file does not parse cleanly.
+  /// [content] and its tree from one read, to splice into — refused, naming
+  /// the file and its first syntax error, when it does not parse cleanly.
+  ///
+  /// One read because offsets read off a tree only describe the text it was
+  /// parsed from, and [content] then [unit] is two reads of a file something
+  /// else may save between.
   Snapshot get snapshotToEdit => sourceIndex.snapshotToEdit(file);
 
   /// The top-level class [name] in [unit], or a refusal naming this file.

@@ -27,7 +27,7 @@ class TabShellSource extends FileSource {
   /// author, and so is a shell the removal would leave with fewer than
   /// [minTabs] tabs.
   Unwired withoutTab(String routeType) {
-    final (source: content, :unit) = snapshot;
+    final (source: content, :unit) = snapshotToEdit;
     final finder = _TabLists();
     unit.accept(finder);
     for (final (:routes, :items) in finder.found) {

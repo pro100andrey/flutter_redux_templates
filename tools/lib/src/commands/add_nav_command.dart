@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:path/path.dart' as p;
 
-import '../ast/source_index.dart';
 import '../engine/changeset.dart';
 import '../model/page_artifact.dart';
 import '../routing/nav_source.dart';
@@ -123,9 +122,8 @@ class AddNavCommand extends WritingCommand {
     }
     final callback = via ?? 'onTap${toName.pascal}';
 
-    const nav = NavSource();
+    final nav = NavSource(connector: fromConnector, page: fromPage);
     final connectorResult = nav.wireConnector(
-      original: sourceIndex.sourceOf(fromConnector),
       callback: callback,
       routeType: to.routeType,
       method: results['kind'] as String,
@@ -138,7 +136,6 @@ class AddNavCommand extends WritingCommand {
     );
     final pageResult = fromPage.existsSync()
         ? nav.wirePage(
-            content: sourceIndex.sourceOf(fromPage),
             callback: callback,
             pageClass: from.pageClass,
             params: params,

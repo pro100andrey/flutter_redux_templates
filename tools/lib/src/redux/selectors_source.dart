@@ -76,7 +76,7 @@ class SelectorsSource extends FileSource {
     required List<String> imports,
     bool force = false,
   }) {
-    final (source: content, :unit) = snapshot;
+    final (source: content, :unit) = snapshotToEdit;
     final type = SelectorShape.typeFor(pascal);
 
     final existing = extensionTypeNamed(unit, type);
@@ -162,7 +162,7 @@ class SelectorsSource extends FileSource {
     List<String> imports = const [],
     bool retype = false,
   }) {
-    final (source: content, :unit) = snapshot;
+    final (source: content, :unit) = snapshotToEdit;
     final ext = extensionTypeNamed(unit, selectorType);
     if (ext == null) {
       throw FrxRefusal(
@@ -288,7 +288,6 @@ class SelectorsSource extends FileSource {
     List<({String selectorType, String getterName})> getters, {
     Map<String, ImportProbe> prune = const {},
   }) {
-    // Strict, like every other splice: see [StateSource.removeField].
     final (source: content, :unit) = snapshotToEdit;
 
     final edits = <Edit>[];
@@ -359,7 +358,7 @@ class SelectorsSource extends FileSource {
     required String pascal,
     required String snake,
   }) {
-    final (source: content, :unit) = snapshot;
+    final (source: content, :unit) = snapshotToEdit;
     final type = SelectorShape.typeFor(pascal);
 
     final existing = extensionTypeNamed(unit, type);

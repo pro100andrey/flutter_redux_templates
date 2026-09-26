@@ -38,7 +38,7 @@ class StateSource extends FileSource {
     List<String> imports = const [],
     bool retype = false,
   }) {
-    final (source: content, :unit) = snapshot;
+    final (source: content, :unit) = snapshotToEdit;
     final params = _factoryParameters(unit, className);
 
     final existing = parameterNamed(params, name);
@@ -97,9 +97,6 @@ class StateSource extends FileSource {
     required String name,
     Map<String, ImportProbe> prune = const {},
   }) {
-    // [SourceIndex.snapshotToEdit], not `snapshot`: every edit below is a
-    // character offset read off this tree, and offsets from a tree the analyzer
-    // recovered out of broken source do not describe the file they land in.
     final (source: content, :unit) = snapshotToEdit;
     final params = _factoryParameters(unit, className);
 
@@ -216,10 +213,10 @@ class StateSource extends FileSource {
   /// declaration's own text (see `ImportProbes`), and after the removal there
   /// is no declaration left to read it from.
   ///
-  /// [SourceIndex.unitFor] and not `unitToEdit`, though an edit follows: what
-  /// this returns is *text*, and no offset of it reaches a splice. The strict
-  /// parse is [removeField]'s, where the offsets are taken — and it is also
-  /// what lets `remove` search a project holding one unparseable slice.
+  /// [SourceIndex.unitFor] and not `snapshotToEdit`, though an edit follows:
+  /// what this returns is *text*, and no offset of it reaches a splice. The
+  /// strict parse is [removeField]'s, where the offsets are taken — and it is
+  /// also what lets `remove` search a project holding one unparseable slice.
   String? declarationOf({required String className, required String name}) =>
       parameterNamed(_factoryParameters(unit, className), name)?.toSource();
 

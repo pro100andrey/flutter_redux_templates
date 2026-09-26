@@ -63,14 +63,31 @@ void main() {
       // an ArgumentError here escaped as a stack trace for the most user-facing
       // failure there is.
       expect(
-        () => index.unitToEdit(put('a.dart', broken)),
+        () => index.snapshotToEdit(put('a.dart', broken)),
         throwsA(isA<FrxRefusal>()),
+      );
+    });
+
+    test('the refusal names the file and where it first breaks', () {
+      // "Does not parse" alone sends the reader looking; the analyzer already
+      // said where.
+      expect(
+        () => index.snapshotToEdit(put('a.dart', broken)),
+        throwsA(
+          isA<FrxRefusal>().having(
+            (r) => r.message,
+            'message',
+            allOf(contains('a.dart'), contains('(1:')),
+          ),
+        ),
       );
     });
 
     test('a clean file is handed to either', () {
       final f = put('a.dart', 'class A {}\n');
-      expect(index.unitToEdit(f), same(index.unitFor(f)));
+      final edit = index.snapshotToEdit(f);
+      expect(edit.unit, same(index.unitFor(f)));
+      expect(edit.source, 'class A {}\n');
     });
   });
 

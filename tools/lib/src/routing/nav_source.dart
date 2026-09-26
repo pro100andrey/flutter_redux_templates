@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 
 import '../ast/construction.dart';
@@ -25,8 +24,18 @@ class NavParam {
 /// down in `builder:`, and the parameter plus field on the page itself. Doing
 /// four of them leaves code that does not compile, which is why they live in
 /// one place rather than in the command.
+///
+/// Both files are read through [sourceIndex], strictly, like every other
+/// editor's: a hop spliced into a tree recovered from broken source lands at
+/// offsets that describe some other file.
 class NavSource {
-  const NavSource();
+  const NavSource({required this.connector, required this.page});
+
+  /// The connector of the page the hop starts from.
+  final File connector;
+
+  /// That page's dumb widget, in `ui`.
+  final File page;
 
   /// The route's parameters, read from the destination connector's fields —
   /// `final int id;` next to a `this.id` constructor parameter.
@@ -69,7 +78,6 @@ class NavSource {
   /// folder up from where `add-page` writes it, one more for a connector moved
   /// into a subfolder.
   Edited wireConnector({
-    required String original,
     required String callback,
     required String routeType,
     required String method,
@@ -78,18 +86,9 @@ class NavSource {
     required String pageClass,
     String navigation = '../navigation',
   }) {
-    // The imports go in first, one re-parse each — see [addImports] for why
-    // two computed against the same parse both aim at the spot the other is
-    // about to take. Every structural offset below is then read off the text
-    // they are already in.
-    final added = addImports(original, [
-      '$navigation/app_router.dart',
-      '$navigation/go_action.dart',
-    ]);
-    final content = added.source;
-    final changes = [...added.changes];
+    final (source: content, :unit) = sourceIndex.snapshotToEdit(connector);
+    final changes = <String>[];
 
-    final unit = parseString(content: content, throwIfDiagnostics: false).unit;
     final vm = classNamed(unit, '_Vm');
     final factory = classNamed(unit, '_Factory');
     if (vm == null || factory == null) {
@@ -99,7 +98,7 @@ class NavSource {
       );
     }
     if (declaresField(vm, callback)) {
-      return Edited.nothing(original);
+      return Edited.nothing(content);
     }
 
     final signature = _signature(params);
@@ -160,19 +159,27 @@ class NavSource {
       changes.add('$pageClass($callback: vm.$callback)');
     }
 
-    return Edited(source: applyEdits(content, edits), changes: changes);
+    // The imports after the structural edits, whose offsets an import above
+    // them would move — one re-parse each, see [addImports].
+    final added = addImports(applyEdits(content, edits), [
+      '$navigation/app_router.dart',
+      '$navigation/go_action.dart',
+    ]);
+    return Edited(
+      source: added.source,
+      changes: [...added.changes, ...changes],
+    );
   }
 
   /// Wires the receiving end into the dumb page: the constructor parameter and
   /// the field. What the page *does* with the callback is left alone — which
   /// button calls it is the one part of this frx cannot know.
   Edited wirePage({
-    required String content,
     required String callback,
     required String pageClass,
     required List<NavParam> params,
   }) {
-    final unit = parseString(content: content, throwIfDiagnostics: false).unit;
+    final (source: content, :unit) = sourceIndex.snapshotToEdit(page);
     final cls = classNamed(unit, pageClass);
     if (cls == null) {
       throw FrxRefusal('no `class $pageClass` in the page file');

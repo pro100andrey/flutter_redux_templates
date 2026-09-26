@@ -14,10 +14,11 @@
 /// The tier is currently split between parsing that throws on a diagnostic and
 /// parsing that does not, with no rule saying which applies where. The rule:
 ///
-/// - A file frx is about to **edit** must parse cleanly — `unitToEdit`. Every
-///   edit in this codebase is a character-offset splice computed against a
-///   tree, and offsets taken from a tree built out of broken source do not
-///   describe the file they will be applied to.
+/// - A file frx is about to **edit** must parse cleanly — `snapshotToEdit`,
+///   the one way an editor reads the file it splices into. Every edit in this
+///   codebase is a character-offset splice computed against a tree, and
+///   offsets taken from a tree built out of broken source do not describe the
+///   file they will be applied to.
 /// - A file frx is only **reading to report on** must not — `unitFor`. One
 ///   unparseable file in somebody's repo must not take the whole audit down,
 ///   and a recovered tree still answers most of what a check asks.
@@ -92,44 +93,30 @@ class SourceIndex {
   /// rather than throwing. See the strictness rule on [SourceIndex].
   CompilationUnit unitFor(File file) => _entry(file, parse: true).unit!;
 
-  /// The tree for [file], for a caller about to compute edit offsets against
-  /// it.
+  /// The text and tree of [file], from one read, for a caller about to
+  /// compute edit offsets against them.
   ///
-  /// Throws [FrxRefusal] when the file does not parse cleanly — the convention
-  /// the runner renders as `✗ <message>` and exits 70 by, because "the file you
-  /// asked me to edit does not compile" is the user's problem to fix, not a
-  /// crash.
-  CompilationUnit unitToEdit(File file) => _entryToEdit(file).unit!;
-
-  /// The text and tree of [file], from one read.
+  /// A pair because a splice needs one: its offsets are read off the `unit`
+  /// and land in the `source`, and that only holds when both came from the
+  /// same bytes. [sourceOf] followed by [unitFor] is two reads, and a save from
+  /// an editor between them hands back a tree for text the caller does not
+  /// hold — an edit spliced at the wrong offsets, silently.
   ///
-  /// What a splice needs as a pair: its offsets are read off the `unit` and
-  /// land in the `source`, and that only holds when both came from the same
-  /// bytes. [sourceOf] followed by [unitFor] is two reads, and a
-  /// save from an editor between them hands back a tree for text the caller
-  /// does not hold — an edit spliced at the wrong offsets, silently.
-  Snapshot snapshotOf(File file) {
-    final entry = _entry(file, parse: true);
-    return (source: entry.source, unit: entry.unit!);
-  }
-
-  /// [snapshotOf], refused when the file does not parse cleanly — the
-  /// strictness of [unitToEdit] for the same reason.
+  /// Throws [FrxRefusal] when the file does not parse cleanly, naming it and
+  /// the first syntax error — the convention the runner renders as
+  /// `✗ <message>` and exits 70 by, because "the file you asked me to edit
+  /// does not compile" is the user's problem to fix, not a crash.
   Snapshot snapshotToEdit(File file) {
-    final entry = _entryToEdit(file);
-    return (source: entry.source, unit: entry.unit!);
-  }
-
-  _Entry _entryToEdit(File file) {
     final entry = _entry(file, parse: true);
-    if (entry.hasErrors) {
+    if (entry.firstError case final error?) {
       throw FrxRefusal(
-        '${p.relative(file.path)} does not parse. frx edits by splicing at '
-        'offsets read off the parse tree, and a tree recovered from broken '
-        'source does not describe the file — fix the syntax error first.',
+        '${p.relative(file.path)} does not parse ($error). frx edits by '
+        'splicing at offsets read off the parse tree, and a tree recovered '
+        'from broken source does not describe the file — fix the syntax error '
+        'first.',
       );
     }
-    return entry;
+    return (source: entry.source, unit: entry.unit!);
   }
 
   /// The tree for [file], or null when [wanted] rejects its text.
@@ -251,11 +238,15 @@ class SourceIndex {
 
     final parsed = parseString(content: source, throwIfDiagnostics: false);
     _parseCounts.update(key, (n) => n + 1, ifAbsent: () => 1);
+    final error = parsed.errors.firstOrNull;
+    final at = error == null ? null : parsed.lineInfo.getLocation(error.offset);
     return _units[key] = _Entry(
       path: file.path,
       source: source,
       unit: parsed.unit,
-      hasErrors: parsed.errors.isNotEmpty,
+      firstError: error == null
+          ? null
+          : '${at!.lineNumber}:${at.columnNumber}: ${error.message}',
     );
   }
 }
@@ -296,7 +287,7 @@ class _Entry {
     required this.path,
     required this.source,
     this.unit,
-    this.hasErrors = false,
+    this.firstError,
   });
 
   /// The path the file was asked for by, not the canonical key it is filed
@@ -310,5 +301,9 @@ class _Entry {
   /// pre-filter's whole point.
   final CompilationUnit? unit;
 
-  final bool hasErrors;
+  /// The first syntax error, as `line:column: message`; null for a file that
+  /// parsed cleanly, or was not parsed at all.
+  final String? firstError;
+
+  bool get hasErrors => firstError != null;
 }
