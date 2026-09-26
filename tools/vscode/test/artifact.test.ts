@@ -107,3 +107,44 @@ test('a build that fails after the apply is reported with it, and the tree still
   assert.match(warnings[0] ?? '', /removed "profile" — build_runner failed/);
   assert.strictEqual(a.refreshes, 1);
 });
+
+test('the plan carries the warnings the report does — or stderr, from an older CLI', async () => {
+  buildMode('never');
+  const headings: any[] = [];
+  const warned = JSON.stringify({ ...JSON.parse(PLAN), warnings: ['six files still import theme'] });
+  const { runs } = script([{ code: 0, stdout: warned, stderr: 'ignored narration\n' }], false);
+  stub(plan, 'askWithPlan', async (_c: unknown, _p: unknown, h: unknown) => (headings.push(h), false));
+  await artifact.removeArtifact(app(), { frxName: 'theme', frxKind: 'substate' });
+  assert.deepStrictEqual(headings[0].warnings, ['six files still import theme']);
+
+  script([{ code: 0, stdout: PLAN, stderr: '⚠ child pages are left behind\n' }], false);
+  stub(plan, 'askWithPlan', async (_c: unknown, _p: unknown, h: unknown) => (headings.push(h), false));
+  await artifact.removeArtifact(app(), { frxName: 'tabs', frxKind: 'page' });
+  assert.ok(headings[1].warnings.includes('⚠ child pages are left behind'));
+  assert.strictEqual(runs.length, 1);
+});
+
+test('the apply runs quiet, and its warnings are counted in the closing message', async () => {
+  // Not quiet, the applied changeset — kilobytes of JSON on one line — was
+  // dumped into the FRX channel.
+  buildMode('never');
+  const quiet: (boolean | undefined)[] = [];
+  const appliedWithWarnings = JSON.stringify({ ...JSON.parse(APPLIED), warnings: ['a', 'b'] });
+  const answers = [
+    { code: 0, stdout: PLAN, stderr: '' },
+    { code: 0, stdout: appliedWithWarnings, stderr: '' },
+  ];
+  stub(project, 'resolveTarget', async () => ({ inv: FAKE_INV, targetDir: '/p' }));
+  stub(frx, 'runWithProgress', async (_t: string, _i: unknown, _a: string[], _c: string, o?: any) => {
+    quiet.push(o?.quiet);
+    return answers.shift()!;
+  });
+  stub(plan, 'askWithPlan', async () => true);
+  const warnings: string[] = [];
+  stub(vscode.window, 'showWarningMessage', async (m: string) => void warnings.push(m));
+
+  await artifact.removeArtifact(app(), { frxName: 'profile', frxKind: 'substate' });
+
+  assert.deepStrictEqual(quiet, [true, true]);
+  assert.match(warnings[0] ?? '', /removed "profile" — 2 warnings — see the FRX output/);
+});

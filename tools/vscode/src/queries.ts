@@ -45,6 +45,13 @@ export interface WritePlan {
    * or was handed to a running watch (see `write_report.dart`).
    */
   build?: { package: string; command: string; ran: boolean; handedToWatch: boolean };
+  /**
+   * What the CLI warned about — a field already present and skipped, a tab
+   * shell's children left in place. In machine mode its narration is not
+   * printed, so this is the only place a warning arrives. Absent from a CLI
+   * older than the field.
+   */
+  warnings?: string[];
 }
 
 /**

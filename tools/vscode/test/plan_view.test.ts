@@ -89,13 +89,12 @@ test('the diffs the plan carries are fenced as diff blocks', () => {
   assert.ok(!md.includes('<script'), 'the document ships no renderer');
 });
 
-test('warnings from the CLI land in the document, not in the dialog', () => {
+test('warnings from the CLI land in the document, not in the dialog, one per line', () => {
   const md = buildPlanMarkdown(plan, {
     title: 'x',
-    warnings: '⚠ child pages are left behind',
+    warnings: ['child pages are left behind', 'six files still import theme'],
   });
-  assert.match(md, /## Warnings/);
-  assert.match(md, /child pages are left behind/);
+  assert.match(md, /## Warnings\n\n- child pages are left behind\n- six files still import theme\n/);
 });
 
 test('an empty changeset says so rather than showing an empty table', () => {

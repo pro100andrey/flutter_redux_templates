@@ -269,3 +269,38 @@ test('a build left to a running watch says so', async () => {
   const written = await scaffold.runScaffold(opts());
   assert.strictEqual(written?.build, 'watch');
 });
+
+/** The FRX channel, keeping what is written to it. */
+function channel(): string[] {
+  const lines: string[] = [];
+  stub(frx, 'output', () => ({ appendLine: (l: string) => lines.push(l), append() {}, show() {} }));
+  return lines;
+}
+
+test('what the CLI warned about reaches the channel and a notification', async () => {
+  // In machine mode its narration is not printed: "already present — skipped"
+  // was read out of nothing, and the toast said "added field".
+  buildMode('never');
+  const lines = channel();
+  const report = JSON.parse(applied([]));
+  scriptRuns([{ code: 0, stdout: JSON.stringify({ ...report, warnings: ['email already present — skipped'] }), stderr: '' }]);
+  const shown = capture(undefined);
+
+  await scaffold.runScaffold(opts(app(), ['add-field', 'profile', 'email:String?', '--root', '/p']));
+
+  assert.ok(lines.some((l) => l.includes('email already present — skipped')));
+  assert.deepStrictEqual(shown.warnings, ['FRX: email already present — skipped']);
+
+  const more = { ...report, warnings: ['one', 'two'] };
+  scriptRuns([{ code: 0, stdout: JSON.stringify(more), stderr: '' }]);
+  await scaffold.runScaffold(opts());
+  assert.match(shown.warnings[1] ?? '', /2 warnings — see the FRX output/);
+});
+
+test('a report without warnings, from an older CLI, warns about nothing', async () => {
+  buildMode('never');
+  scriptRuns([]);
+  const shown = capture(undefined);
+  await scaffold.runScaffold(opts());
+  assert.deepStrictEqual(shown.warnings, []);
+});

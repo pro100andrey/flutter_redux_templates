@@ -25,7 +25,7 @@ import * as frx from '../frx';
 import * as plan from '../plan_view';
 import * as project from '../project';
 import * as queries from '../queries';
-import { buildFlag } from '../scaffold';
+import { buildFlag, logWarnings } from '../scaffold';
 import * as ui from '../ui';
 import { ARTIFACT_KINDS } from '../ui';
 import type { ArtifactKind } from '../ui';
@@ -235,12 +235,13 @@ async function previewAndApply(app: App, target: project.Target, d: Destructive)
   const planned = queries.parseWritePlan(preview.stdout);
   if (!planned) return ui.fail(preview);
 
-  // The document carries the plan and any warnings (a tab shell's "child pages
-  // left behind" note goes to stderr); the chip only asks.
+  // The document carries the plan and what the CLI warned about — a tab
+  // shell's children left in place — from the report, or from stderr when the
+  // CLI is older than the report's `warnings`. The chip only asks.
   const go = await plan.askWithPlan(
     app.context,
     planned,
-    { title: d.heading, warnings: preview.stderr },
+    { title: d.heading, warnings: planned.warnings ?? preview.stderr.split('\n') },
     d.question,
   );
   if (!go) return;
@@ -251,7 +252,10 @@ async function previewAndApply(app: App, target: project.Target, d: Destructive)
   const build = await buildFlag(app, d.base[0], targetDir);
   if (!build) return;
   const applyArgs = [...d.base, '--apply', '--json', ...build];
-  const res = await frx.runWithProgress(`FRX: ${d.heading}…`, inv, applyArgs, targetDir);
+  // Quiet, like the preview: stdout is the applied changeset — kilobytes of
+  // JSON on one line — which is compared, not read off the channel.
+  // build_runner's log comes on stderr, which is shown.
+  const res = await frx.runWithProgress(`FRX: ${d.heading}…`, inv, applyArgs, targetDir, { quiet: true });
   // A build that fails after the apply exits non-zero over an applied
   // changeset: the change happened, and is reported with the failure.
   const applied = queries.parseWritePlan(res.stdout);
@@ -276,11 +280,14 @@ function reportApplied(
   built: boolean,
 ): void {
   frx.output().appendLine(`✓ FRX: ${did}. Run \`dart analyze\` to confirm nothing dangles.`);
+  // The plan showed them before the answer; the closing message only counts.
+  const warned = logWarnings(applied?.warnings);
 
   const changed = applied && plan.drift(shown.changes, applied.changes);
   const also = [
     changed ? `the tree changed since the plan: ${changed}` : null,
     built ? null : 'build_runner failed',
+    warned ? `${warned} warning${warned === 1 ? '' : 's'} — see the FRX output` : null,
   ].filter(Boolean);
   if (also.length === 0) {
     vscode.window.showInformationMessage(`FRX: ${did}.`);

@@ -79,8 +79,8 @@ const PLAN_TAB_ACTIVE = 'frx.planTabActive';
 export interface PlanHeading {
   /** e.g. `Rename "theme" → "appTheme"`. */
   title: string;
-  /** Anything the CLI warned about on stderr — a tab shell's orphaned children. */
-  warnings?: string;
+  /** What the CLI warned about — a tab shell's orphaned children — one per line. */
+  warnings?: readonly string[];
 }
 
 /**
@@ -102,8 +102,11 @@ export function buildPlanMarkdown(plan: WritePlan, heading: PlanHeading): string
     out.push('Nothing to do.', '');
   }
 
-  if (heading.warnings?.trim()) {
-    out.push('## Warnings', '', ...heading.warnings.trim().split('\n'), '');
+  // A list, so each warning stays its own line: markdown runs consecutive
+  // lines together into one paragraph.
+  const warnings = (heading.warnings ?? []).map((w) => w.trim()).filter(Boolean);
+  if (warnings.length) {
+    out.push('## Warnings', '', ...warnings.map((w) => `- ${w}`), '');
   }
 
   const diffs = plan.changes.filter((c) => c.diff?.trim());

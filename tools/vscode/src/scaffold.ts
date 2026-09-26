@@ -101,7 +101,33 @@ export async function runScaffold(opts: ScaffoldOptions): Promise<Written | null
   app.refresh();
   const out = frx.output();
   for (const c of plan.changes) out.appendLine(`  ${c.op}  ${path.relative(cwd, c.path)}`);
+  sayWarnings(plan.warnings);
   return { plan, build: buildOutcome(args[0], plan, res, watchBuilds(app, cwd)) };
+}
+
+/**
+ * Write what the CLI warned about to the channel, one per line, and return
+ * how many there were.
+ *
+ * In machine mode the CLI's narration is not printed — stdout is the report —
+ * so a warning arrives in the report or not at all; read and dropped, it left
+ * a toast saying `added field` about a field that was already there, and a
+ * channel without the line that said so.
+ */
+export function logWarnings(warnings: readonly string[] | undefined): number {
+  const out = frx.output();
+  for (const w of warnings ?? []) out.appendLine(`  ⚠ ${w}`);
+  return warnings?.length ?? 0;
+}
+
+/** [logWarnings], and a notification that sums them up, beside the closing message. */
+function sayWarnings(warnings: readonly string[] | undefined): void {
+  const count = logWarnings(warnings);
+  if (count === 0) return;
+  const summary = count === 1 ? warnings![0] : `${count} warnings — see the FRX output.`;
+  void vscode.window.showWarningMessage(`FRX: ${summary}`, 'Show output').then((pick) => {
+    if (pick) frx.output().show(true);
+  });
 }
 
 /** Whether [command] has a build step — takes `-b` (off the CLI's own parsers). */
