@@ -200,7 +200,7 @@ Future<Built> runBuild(
     }
 
     for (final args in step.commands) {
-      final code = await streamProcess(
+      final code = await _streamProcess(
         'dart',
         args,
         step.packageRoot,
@@ -234,7 +234,7 @@ String buildCommandLine(BuildStep step) =>
 /// for a `--json` run, whose stdout is the one object a consumer parses. The
 /// child gets no stdin then; a build asked for by a machine has nobody to
 /// answer a prompt.
-Future<int> streamProcess(
+Future<int> _streamProcess(
   String exe,
   List<String> args,
   String cwd, {

@@ -49,10 +49,23 @@ Future<void> repair(FrxWorkspace repo, List<Fix> fixes) async {
   // source that a dependent package's (`app`) build_runner tracks, and an
   // incremental build can't drop a deleted input from a package it doesn't
   // write to (it throws InvalidOutputException).
+  //
+  // Through [runBuild], so a live watch is handed the build rather than asked
+  // to exit by a second build_runner: the audit is the one command a
+  // developer runs *because* something looks stale, often with the watch
+  // that will regenerate it still running.
   for (final pkg in buildRunner) {
-    final code = await _runBuildRunner(repo, pkg);
-    if (code != 0) {
-      console.err.writeln('⚠ build_runner failed in $pkg (exit $code).');
+    final built = await runBuild(
+      BuildStep.build(
+        p.join(repo.root.path, pkg),
+        nextHint: 'regenerate the missing parts',
+      ),
+      enabled: true,
+    );
+    if (built.code != 0) {
+      console.err.writeln(
+        '⚠ build_runner failed in $pkg (exit ${built.code}).',
+      );
     }
   }
 
@@ -147,13 +160,4 @@ void _regenerateFlowDocs(FrxWorkspace repo) {
       '${change.relative}',
     );
   }
-}
-
-Future<int> _runBuildRunner(FrxWorkspace repo, String pkg) {
-  console.out.writeln('  build_runner build  ($pkg) …');
-  return streamProcess(
-    'dart',
-    const ['run', 'build_runner', 'build'],
-    p.join(repo.root.path, pkg),
-  );
 }

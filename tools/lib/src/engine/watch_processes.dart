@@ -104,9 +104,10 @@ typedef _Watch = ({int pid, bool orphaned, String? cwd});
 /// command line that merely contains both words —
 /// `tail -f build_runner-watch.log` — is not mistaken for a watch.
 ///
-/// Scanned on every call rather than memoized: `doctor --fix` runs build_runner
-/// between its two audits, which asks any running watch to exit, so a cached
-/// answer would name a process that the fix itself had just stopped.
+/// Scanned on every call rather than memoized: `doctor --fix` can run
+/// build_runner between its two audits — it stands down for a live watch, not
+/// for an orphan — and a second build_runner asks the incumbent to exit, so a
+/// cached answer would report an orphan the fix itself had just stopped.
 ///
 /// Windows has no `pgrep`; there this is empty and both callers behave as if
 /// no watch were running.
