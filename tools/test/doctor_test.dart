@@ -155,6 +155,29 @@ class _StateChangeObserver {
       expect(f['column'], greaterThanOrEqualTo(1));
     });
 
+    test(
+      'an unregistered connector in a subfolder is named where it is',
+      () async {
+        // The sweep is recursive and the message was built from the basename:
+        // `connectors/zed_page_connector.dart`, a file that is not there.
+        fx.put(
+          'app/lib/connectors/auth/zed_page_connector.dart',
+          '@RoutePage()\nclass ZedPageConnector {}\n',
+        );
+        final fs = await findings();
+        final f = fs.firstWhere(
+          (f) => '${f['message']}'.contains('ZedRoute'),
+          orElse: () => {},
+        );
+        final moved = p.join('app', 'lib', 'connectors', 'auth');
+        expect(
+          '${f['message']}',
+          startsWith('${p.join(moved, 'zed_page_connector.dart')} — '),
+          reason: fs.toString(),
+        );
+      },
+    );
+
     test('a finding about a whole file carries no line', () async {
       // The freezed part is missing: there is no line in the state file that
       // the finding is about, and a made-up `1` would read as one.

@@ -72,7 +72,10 @@ void checkRoutesAndConnectors(FrxWorkspace repo, List<Finding> into) {
           .firstOrNull;
       into.add(
         Finding.warn(
-          'connectors/$fname — $type is not registered in AppRouter.',
+          // From the root, as every finding's path is: the sweep is
+          // recursive, and a basename under `connectors/` named a file that
+          // is not there for one in a subfolder.
+          '${repo.rel(f.path)} — $type is not registered in AppRouter.',
           file: f.path,
           at: positionIn(unit, decl?.namePart.typeName.offset),
         ),
