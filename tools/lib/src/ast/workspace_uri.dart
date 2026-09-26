@@ -1,5 +1,7 @@
 import 'package:path/path.dart' as p;
 
+import '../util/paths.dart';
+
 /// The project file a directive's [uri] names, written in the file at [from] —
 /// or null when it names none of the project's: a `dart:` library, another
 /// scheme, or a `package:` URI of a package that is not one of [packages]
@@ -35,7 +37,7 @@ String? workspaceTarget(
 String? packageUriOf(String path, Map<String, String> packages) {
   for (final MapEntry(key: name, value: lib) in packages.entries) {
     if (p.isWithin(lib, path)) {
-      return 'package:$name/${uriPath(p.relative(path, from: lib))}';
+      return 'package:$name/${posixPath(p.relative(path, from: lib))}';
     }
   }
   return null;
@@ -58,6 +60,3 @@ final _directive = RegExp(
   r'''^\s*(import|export)\s+r?['"]([^'"]+)['"]''',
   multiLine: true,
 );
-
-/// A platform path as a URI path: `/`-separated whatever the platform's is.
-String uriPath(String path) => p.split(path).join('/');

@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 
 import '../ast/declarations.dart';
 import '../ast/source_index.dart';
+import '../util/paths.dart';
 
 /// One package, asked "what would a file have to import to name this type?".
 ///
@@ -124,9 +125,7 @@ class ImportablePackage {
       return null;
     }
 
-    final relative = p.url.joinAll(
-      p.split(p.relative(file.path, from: lib.path)),
-    );
+    final relative = posixPath(p.relative(file.path, from: lib.path));
     if (!relative.startsWith('src/')) {
       return 'package:$name/$relative';
     }

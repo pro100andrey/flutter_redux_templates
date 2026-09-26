@@ -3,13 +3,13 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:path/path.dart' as p;
 
-import '../ast/workspace_uri.dart';
 import '../engine/changeset.dart';
 import '../model/page_artifact.dart';
 import '../routing/nav_source.dart';
 import '../routing/routes_source.dart';
 import '../util/console.dart';
 import '../util/dart_names.dart';
+import '../util/paths.dart';
 import '../workspace/frx_workspace.dart';
 import 'wiring.dart';
 import 'writing_command.dart';
@@ -130,7 +130,7 @@ class AddNavCommand extends WritingCommand {
       args: params.map((p) => '${p.name}: ${p.name}').join(', '),
       params: params,
       pageClass: from.pageClass,
-      navigation: uriPath(
+      navigation: posixPath(
         p.relative(routes.file.parent.path, from: fromConnector.parent.path),
       ),
     );
@@ -193,7 +193,6 @@ class AddNavCommand extends WritingCommand {
 
   /// [f] relative to the repo root when it is inside it, else whole — by path
   /// segment, so a root `/repo` does not claim `/repo2/…`.
-  String _rel(FrxWorkspace repo, File f) => p.isWithin(repo.root.path, f.path)
-      ? p.relative(f.path, from: repo.root.path)
-      : f.path;
+  String _rel(FrxWorkspace repo, File f) =>
+      p.isWithin(repo.root.path, f.path) ? repo.rel(f.path) : f.path;
 }

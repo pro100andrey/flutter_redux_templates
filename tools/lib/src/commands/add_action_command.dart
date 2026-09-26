@@ -8,6 +8,7 @@ import '../redux/selectors_source.dart';
 import '../scaffold/artifact_templates.dart';
 import '../util/casing.dart';
 import '../util/console.dart';
+import '../util/paths.dart';
 import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 import 'substate_target.dart';
@@ -193,12 +194,10 @@ class AddActionCommand extends WritingCommand {
         // stopped compiling, on the first `-k waiting` in a fresh project.
         // Relative, like the facade's own imports, and from its folder.
         imports: [
-          p.posix.joinAll(
-            p.split(
-              p.relative(
-                artifact.actionFile(repo.businessRedux, action.snake).path,
-                from: repo.selectorsFile.parent.path,
-              ),
+          posixPath(
+            p.relative(
+              artifact.actionFile(repo.businessRedux, action.snake).path,
+              from: repo.selectorsFile.parent.path,
             ),
           ),
         ],

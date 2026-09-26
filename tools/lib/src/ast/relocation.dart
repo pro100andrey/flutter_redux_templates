@@ -1,5 +1,6 @@
 import 'package:path/path.dart' as p;
 
+import '../util/paths.dart';
 import 'workspace_uri.dart';
 
 /// Where files go in a rename, and what that does to the URIs naming them.
@@ -52,6 +53,6 @@ class Relocation {
     if (p.equals(p.normalize(p.join(p.dirname(newFrom), uri)), newTarget)) {
       return null;
     }
-    return uriPath(p.relative(newTarget, from: p.dirname(newFrom)));
+    return posixPath(p.relative(newTarget, from: p.dirname(newFrom)));
   }
 }

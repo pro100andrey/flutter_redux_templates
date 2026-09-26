@@ -1,8 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:path/path.dart' as p;
-
 import '../../ast/positions.dart';
 import '../../ast/source_index.dart';
 import '../../workspace/frx_workspace.dart';
@@ -52,7 +50,7 @@ void checkSourceText(FrxWorkspace repo, List<Finding> into) {
     Position? at,
   }) => into.add(
     Finding.warn(
-      '${p.relative(file.path, from: repo.root.path)} '
+      '${repo.rel(file.path)} '
       '${describeUnsearchable(kind, offset)}',
       file: file.path,
       line: at?.line,

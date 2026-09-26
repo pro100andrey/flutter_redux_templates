@@ -14,6 +14,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:tools/src/util/ancestors.dart';
 import 'package:tools/src/version_files.dart';
 import 'package:xtask/xtask.dart';
 
@@ -22,16 +23,12 @@ import 'package:xtask/xtask.dart';
 ///
 /// Not `Platform.script`: under `dart run :xtask` that is a snapshot in
 /// `.dart_tool/pub/bin/`, three directories from anywhere.
-String rootOf(VerbContext context) {
-  for (var dir = context.workingDirectory; ; dir = p.dirname(dir)) {
-    if (File(p.join(dir, 'xtask.yaml')).existsSync()) {
-      return dir;
-    }
-    if (p.dirname(dir) == dir) {
-      throw StateError('no xtask.yaml above ${context.workingDirectory}');
-    }
-  }
-}
+String rootOf(VerbContext context) =>
+    nearestAncestorWith(
+      Directory(context.workingDirectory),
+      'xtask.yaml',
+    )?.path ??
+    (throw StateError('no xtask.yaml above ${context.workingDirectory}'));
 
 String toolsOf(VerbContext context) => p.join(rootOf(context), 'tools');
 String extOf(VerbContext context) => p.join(toolsOf(context), 'vscode');

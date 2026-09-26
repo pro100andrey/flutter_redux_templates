@@ -237,8 +237,7 @@ export type PackageDir = (typeof PACKAGES)[number]['dir'];
     // filesystem: every one of these getters is a `join`.
     const root = '/__frx__';
     final repo = FrxWorkspace(Directory(root));
-    String rel(Directory dir) =>
-        p.url.joinAll(p.split(p.relative(dir.path, from: root)));
+    String rel(Directory dir) => repo.rel(dir.path, posix: true);
 
     // The suffixes, asked of the artifact that states them rather than typed
     // out: `PageArtifact` names the classes, and the files are those in snake.

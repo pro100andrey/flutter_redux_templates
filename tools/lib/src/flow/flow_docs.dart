@@ -311,7 +311,6 @@ class FlowDocs {
 
   /// Repo-relative, with forward slashes — the export must read the same on
   /// every machine, or `check()` would report drift after a clone.
-  String _rel(String absolute) => absolute.isEmpty
-      ? ''
-      : p.split(p.relative(absolute, from: workspace.root.path)).join('/');
+  String _rel(String absolute) =>
+      absolute.isEmpty ? '' : workspace.rel(absolute, posix: true);
 }

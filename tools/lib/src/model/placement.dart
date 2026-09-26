@@ -124,8 +124,6 @@ List<PlacementFinding> placementFindings(
   final businessLib = p.canonicalize(repo.businessLib.path);
   final reduxDir = p.canonicalize(repo.businessRedux.path);
 
-  String rel(String path) => p.relative(path, from: repo.root.path);
-
   for (final lib in [repo.businessLib, repo.appLib, repo.uiLib]) {
     // Generated output is not anybody's placement decision, and the index
     // leaves it out of every listing.
@@ -146,7 +144,7 @@ List<PlacementFinding> placementFindings(
           rule: PlacementRule.actionOutsideActionsDir,
           file: entity.path,
           message:
-              '${rel(entity.path)} — an action belongs in '
+              '${repo.rel(entity.path)} — an action belongs in '
               'redux/<substate>/actions/.',
           // A rule about the filename, not about a line in it.
           line: null,
@@ -188,8 +186,8 @@ List<PlacementFinding> placementFindings(
             rule: PlacementRule.selectorOutsideFacade,
             file: entity.path,
             message:
-                '${rel(entity.path)} — ${selector.label} belongs in '
-                '${rel(repo.selectorsFile.path)}, the single home for '
+                '${repo.rel(entity.path)} — ${selector.label} belongs in '
+                '${repo.rel(repo.selectorsFile.path)}, the single home for '
                 'selectors.',
             line: at.line,
             column: at.column,
@@ -204,9 +202,9 @@ List<PlacementFinding> placementFindings(
             rule: PlacementRule.connectorOutsideConnectors,
             file: entity.path,
             message:
-                '${rel(entity.path)} — @RoutePage() '
+                '${repo.rel(entity.path)} — @RoutePage() '
                 '${decl.namePart.typeName.lexeme} '
-                'belongs in ${rel(repo.appConnectors.path)}.',
+                'belongs in ${repo.rel(repo.appConnectors.path)}.',
             line: at.line,
             column: at.column,
           ));

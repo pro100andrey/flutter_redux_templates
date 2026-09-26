@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import '../ast/source_index.dart';
 import '../config/frx_config.dart';
 import '../util/ancestors.dart';
+import '../util/paths.dart';
 import '../util/refusal.dart';
 
 /// Walks up from [startDir] (or the current directory) until an ancestor
@@ -188,6 +189,17 @@ class FrxWorkspace {
   /// `ContractGen` emits it into the extension's generated constants rather
   /// than anyone keeping a fourth declaration in step by hand.
   static const marker = 'app/lib/navigation/app_router.dart';
+
+  /// [path] relative to [root]: how a finding, a graph note or a generated doc
+  /// names a project file, so it reads the same whichever directory frx was
+  /// run from, `--root` or not.
+  ///
+  /// [posix] spells it with `/` for text that leaves this machine — a doc or
+  /// contract that must read the same after a clone on another platform.
+  String rel(String path, {bool posix = false}) {
+    final relative = p.relative(path, from: root.path);
+    return posix ? posixPath(relative) : relative;
+  }
 
   Directory _dir(List<String> parts) =>
       Directory(p.joinAll([root.path, ...parts]));

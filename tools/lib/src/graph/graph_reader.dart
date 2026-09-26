@@ -923,7 +923,7 @@ class _GraphRead {
 
   void _addMisplacedSelectors() {
     for (final finding in misplacedSelectors) {
-      final rel = p.relative(finding.file, from: workspace.root.path);
+      final rel = workspace.rel(finding.file);
       graph.unresolved.add(
         Unresolved(
           kind: .misplacedSelector,
@@ -952,7 +952,7 @@ class _GraphRead {
   // would say the gap is somewhere it is not.
   void _addUnparsed() {
     for (final file in sourceIndex.recovered) {
-      final rel = p.relative(file.path, from: workspace.root.path);
+      final rel = workspace.rel(file.path);
       graph.unresolved.add(
         Unresolved(
           kind: .unparsedFile,

@@ -1,7 +1,5 @@
 import 'dart:io';
 
-import 'package:path/path.dart' as p;
-
 import '../../ast/positions.dart';
 import '../../ast/source_index.dart';
 import '../../ast/workspace_uri.dart';
@@ -44,7 +42,7 @@ void checkDanglingImports(FrxWorkspace repo, List<Finding> into) {
       final at = positionInSource(source, offset);
       into.add(
         Finding.error(
-          '${p.relative(file.path, from: repo.root.path)} imports '
+          '${repo.rel(file.path)} imports '
           '"$value", which does not exist.',
           file: file.path,
           line: at.line,

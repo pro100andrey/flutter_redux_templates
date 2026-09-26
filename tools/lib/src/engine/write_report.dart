@@ -24,6 +24,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../util/paths.dart';
 import 'build_step.dart';
 import 'changeset.dart';
 import 'diff.dart';
@@ -235,7 +236,9 @@ class _Frozen {
     (:final before, :final after) => unifiedDiff(
       before,
       after,
-      path: _posix(p.relative(path, from: base)),
+      // A diff header is a format rather than an address: `git apply` and
+      // every viewer read `a/app/lib/x.dart`, never `a/app\lib\x.dart`.
+      path: posixPath(p.relative(path, from: base)),
     ),
     null => '',
   };
@@ -255,11 +258,3 @@ class _Frozen {
     if (text != null) 'diff': diff(root),
   };
 }
-
-/// [path] with `/` between its segments, whatever the platform separates with.
-///
-/// A diff header is the one place a path is a format rather than an address:
-/// `git apply` and every viewer read `a/app/lib/x.dart`, and a Windows run
-/// wrote `a/app\lib\x.dart` — a header nothing parses, over a diff that was
-/// otherwise the same bytes.
-String _posix(String path) => p.posix.joinAll(p.split(path));
