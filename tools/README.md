@@ -40,51 +40,10 @@ never swapped in. `--version`, `--dir` and `--no-modify-path` override each step
 (`-Version`, `-Dir`, `-NoModifyPath` for the PowerShell script, which then prints
 the lines that add the folder to your user `PATH` without disturbing its other
 entries); `FRX_DOWNLOAD_BASE` points it at an internal mirror of the release
-assets. The rest of this section is for working **on** frx.
+assets.
 
-`tools/` is a **standalone package** (kept out of the pub workspace so its heavy
-`analyzer` dependency stays isolated), so it has its own `pubspec.yaml`.
-
-```bash
-cd tools
-dart run :xtask --list                     # what you can run, grouped by who runs it
-PROFILE=Flutter dart run :xtask install    # the CLI on PATH + the extension in that profile
-dart run :xtask check                      # the gates a person runs before calling work done
-dart run :xtask --dry-run install          # what that would do, without doing it
-```
-
-The tasks are **data**, in [`xtask.yaml`](../xtask.yaml) at the repository
-root, run by [`package:xtask`](https://pub.dev/packages/xtask): a body is argv,
-no shell sees it, so a task is the same command on Windows; `--dry-run` says
-what would run and `--why` says what put it in the plan. The handful with real
-logic in them — the version bump across six files, the VS Code profile check
-— are **verbs**, Dart functions in `bin/xtask.dart` that the file names by
-`do:`; that is why the command is spelled from `tools/`, the package whose
-entry point carries them. CI names no command of its own: each job runs one
-gate set (`ci-workspace`, `ci-tools`, `ci-installers`, `ci-extension`; the
-release workflow `release-cli` and `release-vsix`), and the `ci-drift` task in
-`check` refuses a workflow step that drifts from that. `install` is a gate set
-too — the whole loop: `dart install` for the binary, then package → install
-the VSIX. **The profile
-matters** — VSCode installs extensions per profile, so a VSIX put in the Default
-profile is invisible while you work in another one. `profiles` lists them and
-shows which frx build each holds. A verb reads `$PROFILE` and `$CODE`, so set
-the profile once (`export PROFILE=Flutter`) and forget it; `-- --profile
-<name>` after a single task's name overrides it.
-
-Doing it by hand instead:
-
-```bash
-cd tools
-dart pub get
-
-# Run without installing:
-dart run bin/frx.dart <command> [args]
-
-# …or install it on PATH as `frx`:
-dart install .
-frx <command> [args]
-```
+Working **on** frx — building it from this checkout, the task runner, the
+architecture and the tests — is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
 Every command works from **anywhere inside the monorepo** — `frx` walks up to
 find the repo root. Pass `--root <dir>` to override.
@@ -311,7 +270,8 @@ checkout nor a network: the archive is packed by [mold](https://pub.dev/packages
 into `lib/src/template/template.g.dart` and carries its own `mold.yaml`, which is
 where every rename is declared. The source has no placeholders in it — the
 template stays lintable and current by being the thing we actually use, and the
-renaming lives beside it rather than inside it.
+renaming lives beside it rather than inside it. (Repacking it is in
+[CONTRIBUTING.md](CONTRIBUTING.md#repacking-the-embedded-template).)
 
 **`--without` is what makes the optional packages optional.** `models`,
 `http_client` and `storage` each have an `add-package` that puts them back; until
@@ -352,26 +312,6 @@ architectural roles rather than your project, and this CLI hardcodes them in
 hundreds of places. And its own identity token `flutter_application_1`, which is
 exactly what `flutter create flutter_application_1` emits, so the platform folders
 can be regenerated at a Flutter upgrade and diffed against ours.
-
-### Repacking the embedded template
-
-The archive is a derived artifact, so it goes stale the moment the repository
-moves — including a change to a test or a doc, because those are in it too.
-
-```bash
-cd tools && dart run :xtask template
-```
-
-Base64 rather than a byte list because the payload stays one string literal:
-404 KB of archive is 539 KB as base64 and **1.9 MB** as `const List<int>`, which
-is also 400 000 elements for the analyzer to hold rather than a single token. It
-is a Dart source file at all because a `dart install`ed executable has nowhere to
-put a data file beside itself.
-
-`template_freshness_test.dart` fails when it is behind, and names the files that
-moved rather than reporting that a megabyte of bytes differs. It compares decoded
-*content*, not archive bytes: two packs of an identical tree are not identical,
-because gzip framing and tar headers carry timestamps.
 
 ---
 
@@ -505,7 +445,7 @@ rather than writing a reducer into shared code.
 bool get isWaiting => _state.wait.isWaitingForType<SaveProfileAction>();
 ```
 
-That is [the completion boundary](#two-rules-for-anything-new) rather than a
+That is [the completion boundary](CONTRIBUTING.md#the-completion-boundary) rather than a
 convenience: a waiting action's only observable aspect is whether it is running,
 so a page that cannot ask is half-wired exactly the way a field with no reader
 is. `--no-selector` opts out, the same spelling `add-field` uses.
@@ -1443,229 +1383,3 @@ malformed `.frxrc` is warned about and ignored (it can never break the CLI).
 `placement` is the exception to that: it is not a flag but a per-rule opt-out for
 the audit's [placement findings](#placement-findings), read straight by `doctor`.
 A rule not named there is on.
-
----
-
-## Two rules for anything new
-
-Read these **before adding a command, a flag, or a scaffolded line**. Each is a
-test to apply to what you are proposing, not a record of what was decided before.
-
-### The surface criterion
-
-> A feature earns its place in frx only if it does something its consumer cannot
-> do more cheaply another way.
-
-Apply it by naming the cheaper way and checking that it fails. The alternatives
-worth ruling out, in the order they usually apply:
-
-| Could the consumer get this from… | Then frx should not carry it |
-| --- | --- |
-| a text search | …unless the answer needs Redux semantics a search cannot see |
-| the Dart analyzer / type system | …unless the fact is about *this* architecture, not about Dart |
-| the editor's own commands | …unless it needs the project's conventions to be right |
-| one command already here, plus a flag | …a second command is the wrong shape |
-
-The same rule **prunes and generates** — which is the sign it is a rule rather
-than a preference. It is why the folder context-menu entries went (the clicked
-folder was only ever used to compute the repo root, which the first workspace
-folder yields for free — see the [extension README](vscode/README.md)) and why
-the graph gained direction (nothing else can say that changing a session token
-reaches a selector, then a composite selector, then the auth guard — see
-[The whole app as one graph](#the-whole-app-as-one-graph)).
-
-Note what the criterion is *not*: an argument about how often a thing is used. A
-frequent operation that the editor already does well still does not belong here.
-
-### The completion boundary
-
-> frx wires what an artifact **implies** and leaves what is **chosen**.
-
-Apply it to each line a scaffolder would write: is it a *consequence* of the
-artifact existing, or a *decision* somebody makes? A consequence gets wired; a
-decision is left, and left visibly — `frx graph` reports an action nothing
-dispatches as a **fact rather than a defect**, because the caller may be the code
-you are about to write.
-
-This is a codification, not a new policy. It already explained six of the seven
-boundaries that existed when it was written, and the seventh is the one it
-corrected:
-
-| Scaffolder | Implied — wired | Chosen — left to you |
-| --- | --- | --- |
-| `add-field` | the `Select…` getter (`--no-selector` opts out) | what reads it |
-| `add-substate` | state, starter actions, the `AppState` field + `initial()` entry, the selectors facade, the change log entry | what dispatches the actions |
-| `add-page` | page, connector, `AutoRoute` entry, auth-area membership | any navigation **to** it (that is `add-nav`) |
-| `add-widget` | the widget | where it is used |
-| `add-action` | the action | whatever dispatches it |
-| `add-retrofit` | the client | anything that calls it |
-| `add-action -k waiting` | the action **and** the substate's `isWaiting` getter | whatever dispatches it |
-
-The last row was the exception that made the rule worth writing down: the reader
-for a waiting action was left out while `add-field`'s reader was wired, and
-`add-field`'s own justification — a field a connector cannot read is half-wired —
-transfers to it word for word. See [Actions](#actions).
-
-Two corollaries fall out, and both are already how this CLI behaves:
-
-- **A spare unread getter is a fact, not a defect.** This is a template people
-  clone; a selector can be API offered to whoever builds on it.
-- **Never clobber what the author wrote.** An implied line that is already there
-  is reported as present and left alone, never overwritten.
-
----
-
-## Architecture
-
-Thin commands over well-separated layers — adding a generator, a naming
-convention, or a generated-file suffix is a one-place change.
-
-The directories are listed lowest first, and each imports only from the ones
-before it — `redux`, `routing` and `engine` are peers that import neither way,
-as are `scaffold` and `flow`, and `skills`, `upgrade` and `template`.
-`test/layering_test.dart` holds that order, and names the one import that still
-breaks it.
-
-```text
-lib/src/
-  util/        Casing (name normalization), prompt (the wizard),
-               console (the swappable stdout/stderr sink), FrxRefusal,
-               frxVersion, isGenerated() — which paths are build_runner output
-  config/      FrxConfig — .frxrc loading + flag injection
-  ast/         Construction — one place that knows a constructor from a
-               function call, unresolved; declarations — find a class by name;
-               RenameEdits — one file's rename, off the token stream, so an
-               identifier is never confused with a word inside a string;
-               SourceIndex — read+parse a file once per read scope, and the
-               rule for when a tree has to be clean. The reader tier and the
-               audit both go through it; VmReader — a view-model's constructor
-               parameters, read out of source, for the equality check;
-               ast_edit — the splice every editor makes, and EditOutcome, the
-               shape every editor's result has; workspace_uri — a directive's
-               URI resolved to a file
-  workspace/   FrxWorkspace — resolve the repo root & packages once;
-               packageRootOf() / notSubstateDirs live here; locateFile;
-               TypeImports (what a generated file must import to name a type)
-  model/       SubstateArtifact, PageArtifact  — the SINGLE home for naming
-               conventions (field, stateType, routeType, connectorImport, …);
-               NamingConvention — the same conventions read *backwards*;
-               ArtifactKind — substate or page;
-               SelectorShape — what a selector declaration *is*, for the
-               reader, the audit, the scaffold and the facade writer alike;
-               placement — where a declaration belongs, for the audit
-  redux/       AppStateSource, SelectorsSource, StateSource, StoreSource
-               (the persistor's change log)
-  routing/     RoutesSource, NavSource          (AST read/edit: pure String→String)
-  engine/      Changeset — the planned edits; WriteTransaction — the one thing
-               that applies them, and the rollback boundary a batch widens;
-               write_path (the tail: plan, guard, apply, report), WriteReport
-               (the machine write format), build_step (format + build_runner),
-               diff (unified diff)
-  scaffold/    ArtifactTemplates + the substate/page/tabs scaffolders
-  flow/        FlowReader + RouteMapReader (read behaviour out of the AST),
-               mermaid renderers, FlowDocs (the docs/flows export & its check)
-  graph/       GraphReader — joins every reader above into one AppGraph,
-               with the seams it could not follow named rather than dropped
-  skills/      the agent skills, rendered from the commands they are handed
-  upgrade/     frx's own self-update
-  template/    the packed project template `create` unpacks
-  audit/       the checks `doctor` walks, and the Finding/Fix they report —
-               a remedy is named once, and one check runs on its own
-  commands/    WritingCommand — the base every command that writes extends:
-               it declares the shared flags and applies the WritePlan the
-               command returns; Wiring — an edited file and what to say about
-               it; TargetResolver — substate-vs-page detection
-  command_runner.dart
-  contract/    the editor's generated constants, read off the runner
-bin/frx.dart   entrypoint
-```
-
-The AST sources return **edited source strings** (no I/O), so they're pure and
-testable. A command's job is to return a `WritePlan` — a `Changeset` of writes,
-edits carrying their before, moves and deletes, plus what to say about them —
-from `planFor`. `WritingCommand` declares the shared flags and carries the plan
-out. No command decides what applying a change means; that used to be five
-implementations, and they disagreed.
-
-One path, and the rollback boundary sits inside it:
-
-```mermaid
-flowchart TD
-    cmd["a command returns a WritePlan<br>writes · edits (carrying their before) · moves · deletes"]
-    cmd --> pre["the write path: the plan, the overwrite guard, --dry-run / --diff"]
-    pre --> tx
-
-    subgraph tx["WriteTransaction — the rollback boundary a batch widens"]
-        direction TB
-        t1["apply each step, recording how to undo it"]
-        t1 --> t2["a delete captures its content first,<br>which is what makes delete-before-write recoverable"]
-    end
-
-    tx -->|"a failure anywhere"| undo["unwind every step · exit 70<br>indistinguishable from a write never attempted"]
-    tx -->|"every step landed"| post
-
-    subgraph post["post-write — outside the transaction, rolls nothing back"]
-        direction TB
-        p1["dart format"] --> p2["docs/flows refresh"] --> p3["build_runner,<br>or hand it to a live watch"]
-    end
-
-    post -->|"all three ran"| ok["exit 0 — the whole changeset landed"]
-    post -.->|"any of them failed — reported on stderr"| ok
-```
-
-The dotted edge is the deliberate part: undoing a correct edit because a
-formatter failed is the worse outcome, so the tail reports its own failures on
-stderr and leaves the change in place. Which is why **the exit code carries the
-whole truth** — see [Shared flags & conventions](#shared-flags--conventions).
-
-Two commands build their changeset and call `apply` directly, because their
-*preview* is not the scaffolders' shape: `rename` prints moves and per-file
-reference counts, and `doctor --fix` repairs inside an audit. They still hand
-their changeset to the one applier — what they do not share is the reporting
-tail, which is why the machine result is assembled from the same
-`WriteReport`/`plannedBuild`/`appliedBuild` pieces rather than a second time.
-
----
-
-## Testing
-
-```bash
-dart run :xtask test    # dart test + the extension suite
-dart run :xtask check   # the local gates; CI runs the ci-* gate sets
-
-dart test                    # unit + command + E2E + reality (960 tests, ~45s)
-```
-
-Four tiers, each answering something the others cannot:
-
-**Unit** — pure functions over strings: casings, diffs, templates, `Construction`
-(the AST reader), `Changeset`. No disk.
-
-**Command, in-process** — `test/support/in_process.dart` runs `frx <args>` as a
-function call and captures what it writes, because the console is a swappable
-sink (`lib/src/util/console.dart`) rather than `stdout` directly. Before that,
-covering one command meant a fixture repo plus a subprocess, which is why
-fifteen of the twenty-seven had no test at all. `commands_test.dart` also runs
-six reads **both ways** — in process and through the real binary — and requires
-the same bytes, a usage error included, down to which stream it lands on. The
-sink is a test double, and a double that quietly behaves differently from the
-real thing is this repo's most expensive recurring bug.
-
-**E2E, subprocess** — `test/support/fixture.dart` builds a minimal-but-real
-monorepo in a temp dir and shells out to the real binary, asserting that
-add→remove and rename↔rename-back are **byte-clean** on the wired files. That
-property is invariant under a *systematic* error in the writer, which is what
-the next tier is for. `dart run bin/frx.dart` recompiles the CLI — `analyzer`
-and all — on every call (~4.9s), so the fixture builds a kernel snapshot once
-(~2.5s) under `.dart_tool/` and runs that (~0.2s each). It is rebuilt whenever
-a `lib/` or `bin/` source is newer, so it cannot mask an edit.
-
-**Reality** — `reality_test.dart` runs frx against the actual monorepo at `../`
-and asserts invariants rather than snapshots: every substate node has a file
-that exists, every route class auto_route *generated* appears as a page node,
-the unresolved kinds match an allowlist. It is the only tier that can disagree
-with frx about the world. Skipped outside the monorepo, so CI runs it in the
-flutter job where the packages are resolved.
-
-CI ([../.github/workflows/ci.yml](../.github/workflows/ci.yml)) runs the same
-gates on every push.
