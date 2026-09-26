@@ -127,7 +127,7 @@ class FrxRunner extends CommandRunner<int> {
   /// "you used it wrong" from a real failure.
   Future<int> runFrx(List<String> args) async {
     try {
-      return await run(_withConfigDefaults(args)) ?? 0;
+      return await run(args) ?? 0;
     } on UsageException catch (e) {
       console.err.writeln(e.message);
       console.err.writeln();
@@ -149,6 +149,16 @@ class FrxRunner extends CommandRunner<int> {
       return exitFailure;
     }
   }
+
+  /// Dispatches [args] with the `.frxrc` defaults applied.
+  ///
+  /// Here rather than in [runFrx], because [runFrx] is only the top of the
+  /// process: `batch` and `new` build a command line and hand it back to the
+  /// runner, and a default applied only on the way in from the shell was one
+  /// the project set and a batch quietly ignored.
+  @override
+  Future<int?> run(Iterable<String> args) =>
+      super.run(_withConfigDefaults(args.toList()));
 
   /// Applies `.frxrc` project defaults to [args] before dispatch — for the
   /// resolved command only, and only for flags the user didn't set.

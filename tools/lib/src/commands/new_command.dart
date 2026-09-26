@@ -1,5 +1,6 @@
 import 'package:args/command_runner.dart';
 
+import '../config/frx_config.dart';
 import '../scaffold/artifact_templates.dart';
 import '../util/console.dart';
 import '../util/prompt.dart' as prompt;
@@ -32,15 +33,15 @@ class NewCommand extends Command<int> {
 
   @override
   Future<int> run() async {
+    final root = argResults?['root'] as String?;
     final List<String> args;
     try {
-      args = _build();
+      args = _build(FrxConfig.load(startDir: root));
     } on prompt.AbortException {
       console.out.writeln('\nAborted.');
       return 64;
     }
 
-    final root = argResults?['root'] as String?;
     if (root != null) {
       args.addAll(['--root', root]);
     }
@@ -49,11 +50,13 @@ class NewCommand extends Command<int> {
       ..writeln()
       ..writeln('> frx ${args.join(' ')}')
       ..writeln();
+    // Through the runner, which applies `.frxrc` to what it dispatches: the
+    // echoed line is the one a user would type, and typed, it gets them too.
     return await runner!.run(args) ?? 0;
   }
 
   /// Prompts for one artifact and returns the argv for its command.
-  List<String> _build() {
+  List<String> _build(FrxConfig config) {
     final type = prompt.choose('What to scaffold', {
       'substate': 'AsyncRedux substate wired into AppState',
       'page': 'Page + @RoutePage() connector + route',
@@ -81,11 +84,16 @@ class NewCommand extends Command<int> {
           'search': 'query + IList<int> view + SetQueryAction',
           'table': 'byId IMap table + view + Add…/Retrieve… actions',
         });
-        return ['add-substate', name, '-k', kind, ..._buildRunner()];
+        return ['add-substate', name, '-k', kind, ..._buildRunner(config)];
 
       case 'page':
         final public = prompt.confirm('Public (reachable while logged out)?');
-        return ['add-page', name, if (public) '--public', ..._buildRunner()];
+        return [
+          'add-page',
+          name,
+          if (public) '--public',
+          ..._buildRunner(config),
+        ];
 
       case 'action':
         final state = prompt.ask(
@@ -122,7 +130,7 @@ class NewCommand extends Command<int> {
           'add-tabs',
           name,
           for (final t in tabs) ...['-t', t],
-          ..._buildRunner(),
+          ..._buildRunner(config),
         ];
 
       case 'model':
@@ -135,7 +143,7 @@ class NewCommand extends Command<int> {
           name,
           if (json) '--json',
           for (final c in cases) ...['-c', c],
-          ..._buildRunner(),
+          ..._buildRunner(config),
         ];
 
       case 'enum':
@@ -151,12 +159,21 @@ class NewCommand extends Command<int> {
         ];
 
       case 'retrofit' || 'theme-extension':
-        return ['add-$type', name, ..._buildRunner()];
+        return ['add-$type', name, ..._buildRunner(config)];
       default: // widget, connector, service — name-only.
         return ['add-$type', name];
     }
   }
 
-  List<String> _buildRunner() =>
-      prompt.confirm('Run build_runner after?', def: true) ? ['-b'] : const [];
+  /// Asks whether to run codegen — unless `.frxrc` has already turned it on,
+  /// when a "no" could not be honoured: `build-runner` has no negation, so the
+  /// runner would add the default to the built command anyway.
+  List<String> _buildRunner(FrxConfig config) {
+    if (config.buildRunner ?? false) {
+      return const [];
+    }
+    return prompt.confirm('Run build_runner after?', def: true)
+        ? ['-b']
+        : const [];
+  }
 }

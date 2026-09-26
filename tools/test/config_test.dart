@@ -1,9 +1,11 @@
 import 'dart:io';
 
 import 'package:args/args.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/command_runner.dart';
 import 'package:tools/src/config/frx_config.dart';
+import 'package:tools/src/util/console.dart';
 
 import 'support/fixture.dart';
 import 'support/in_process.dart';
@@ -147,6 +149,63 @@ void main() {
 
       final r = await runInProcess(fx, ['add-substate', 'demo', '--dry-run']);
       expect(r.exitCode, 0, reason: r.stderr);
+    });
+
+    // `batch` and `new` hand the commands they build back to the runner. A
+    // default applied only to the typed command line was one the project set
+    // and a batch quietly ignored.
+    test('the runner applies them however a command reaches it', () async {
+      fx.file('.frxrc').writeAsStringSync('{"substateKind": "search"}');
+
+      final captured = CapturedConsole();
+      final code = await withConsole(
+        captured,
+        () => FrxRunner().run([
+          'add-substate',
+          'demo',
+          '--dry-run',
+          '--root',
+          fx.root.path,
+        ]),
+      );
+      expect(code, 0, reason: captured.errors);
+      expect(captured.output, contains('kind: search'));
+    });
+
+    test('an intent in a batch gets them', () async {
+      fx.file('.frxrc').writeAsStringSync('{"substateKind": "table"}');
+      // Outside the fixture, which the batch writes into.
+      final declaration =
+          File(p.join(fx.root.parent.path, '${p.basename(fx.root.path)}.json'))
+            ..writeAsStringSync(
+              '{"intents": [{"command": "add-substate", "args": ["cart"]}]}',
+            );
+      addTearDown(declaration.deleteSync);
+
+      final r = await runInProcess(fx, [
+        'batch',
+        declaration.path,
+        '--dry-run',
+      ]);
+      expect(r.exitCode, 0, reason: r.stderr);
+      expect(
+        r.stdout,
+        contains('retrieve_cart_action.dart'),
+        reason: 'a table slice, as .frxrc asked',
+      );
+    });
+
+    test('the wizard does not ask what .frxrc has already turned on', () async {
+      // A "no" could not be honoured: `build-runner` has no negation, so the
+      // default would be applied to the command the wizard built anyway.
+      fx.file('.frxrc').writeAsStringSync('{"buildRunner": true}');
+
+      // 1 substate, a name the fixture already has (so the command refuses
+      // before any codegen), the first kind — and nothing after it.
+      final r = await runInProcess(fx, ['new'], input: '1\nlog_in\n1\n');
+      expect(r.stdout, isNot(contains('build_runner')));
+      expect(r.stdout, isNot(contains('Aborted')));
+      expect(r.stdout, contains('> frx add-substate log_in -k value'));
     });
   });
 }
