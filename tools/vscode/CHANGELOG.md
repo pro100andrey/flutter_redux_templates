@@ -369,6 +369,20 @@ changes are marked as such.
   of generated suffixes. Adding a navigation hop in an app with no pages said
   there was nothing to diagram; it says what it cannot do. *(Extension)*
 
+- **`doctor --root` names files the same way from anywhere.** Some checks
+  named a file relative to the repository and others relative to the working
+  directory, so a finding read `../../app/lib/...` or `app/lib/...` depending
+  on where doctor was started. Every message now names files from the
+  repository root, and the extension tells "issues found" from "could not
+  audit" by the CLI's own `EXIT.found` rather than by guessing at the code.
+  *(CLI + extension)*
+
+- **`upgrade --check` exits 1 only when an update is available.** A failed
+  or refused upgrade exited 1 too, so a script gating on `--check` could not
+  tell "there is a newer frx" from "could not find out". A failure or a
+  refusal now exits 70 and prints `✗ …`, as every other command's refusal
+  does. *(CLI)*
+
 ### Changed
 
 - **Note for 0.3.7: `graph --fail-on-orphans` gates on more than it did.**
