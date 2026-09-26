@@ -41,7 +41,7 @@ export async function showFlow(app: App, page: string | undefined): Promise<void
   const ready = await project.resolveTarget(context, paths.findWorkspaceRoot());
   if (!ready) return;
 
-  const target = page ?? (await ui.pickPage(await app.graph(ready), 'Flow — page'));
+  const target = page ?? (await ui.pickPage(await app.graph(ready), 'Flow — page', 'nothing to diagram'));
   if (!target) return;
 
   // The CLI's own document for the page, which draws a large page in pieces

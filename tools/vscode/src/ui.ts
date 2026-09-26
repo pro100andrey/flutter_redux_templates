@@ -77,7 +77,7 @@ export function nameError(v: string, what = 'Name'): string | undefined {
  * `SetValueAction`), a field (`profile.email`). Still never a leading `-`, for
  * the reason [nameError] gives.
  */
-export function referenceError(v: string): string | undefined {
+function referenceError(v: string): string | undefined {
   const t = v.trim();
   if (!t) return 'Name is required.';
   return /^[A-Za-z_$][\w$. -]*$/.test(t)
@@ -198,14 +198,18 @@ export async function pickArtifact(
  * Pick an EXISTING page, with type-to-filter over the app's graph. Rows show
  * the page's name plus its route's path. Returns the name (the casing the CLI
  * resolves), or undefined if cancelled / nothing to pick.
+ *
+ * @param nothing what an app with no pages leaves the caller unable to do —
+ *   `nothing to diagram` — since the Flow view and `add-nav` both ask
  */
 export async function pickPage(
   graph: AppGraph | null,
   title: string,
+  nothing: string,
 ): Promise<string | undefined> {
   const items = pagesOf(graph).map((p) => ({ label: p.name, description: p.path || p.route }));
   if (!items.length) {
-    vscode.window.showWarningMessage('FRX: no routes found — nothing to diagram.');
+    vscode.window.showWarningMessage(`FRX: no routes found — ${nothing}.`);
     return undefined;
   }
   const pick = await vscode.window.showQuickPick(items, {

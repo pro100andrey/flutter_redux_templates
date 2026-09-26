@@ -61,7 +61,7 @@ const SKIP = new Set([
  * The pub-workspace test stays because it is the one the *build* needs:
  * `build_runner --workspace` is only valid in a workspace root.
  */
-export function isProjectRoot(dir: string): boolean {
+function isProjectRoot(dir: string): boolean {
   try {
     if (!/^workspace:/m.test(fs.readFileSync(path.join(dir, 'pubspec.yaml'), 'utf8'))) {
       return false;
@@ -187,8 +187,11 @@ export function projectRootFor(fromPath: string): string | null {
   return below.length === 1 ? below[0] : null;
 }
 
-/** Whether [inner] is [outer] or sits underneath it. */
-function contains(outer: string, inner: string): boolean {
+/**
+ * Whether [inner] is [outer] or sits underneath it — by path segments, so
+ * `/x/app2` is not inside `/x/app`, which a string prefix says it is.
+ */
+export function contains(outer: string, inner: string): boolean {
   const rel = path.relative(outer, inner);
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
 }

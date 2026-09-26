@@ -23,6 +23,7 @@ import { RefreshScheduler, isGenerated } from './refresh';
 import { FrxRenameProvider } from './rename_provider';
 import { FrxTreeProvider } from './tree';
 import * as upgradeCheck from './upgrade_check';
+import * as paths from './paths';
 import { FrxWatch } from './watch';
 import { LAYOUT, MARKER_PATH } from './generated/contract';
 
@@ -207,7 +208,7 @@ export class ProjectSession implements Session {
     // sees what happens outside the editor (a git checkout), these see what
     // happens inside it.
     const inProject = (uris: readonly vscode.Uri[]): void => {
-      const hit = uris.find((u) => u.fsPath.startsWith(this.root));
+      const hit = uris.find((u) => paths.contains(this.root, u.fsPath));
       if (hit) onFsEvent(hit);
     };
     out.push(

@@ -74,10 +74,19 @@ test('pickArtifact: free-text fallback yields an unknown kind', async () => {
   assert.deepStrictEqual(await ui.pickArtifact(graphOf([]), 'T'), { name: 'typedName', kind: undefined });
 });
 
+test('pickPage: an app with no pages says what that leaves the caller unable to do', async () => {
+  reset();
+  let warned = '';
+  stub(vscode.window, 'showWarningMessage', async (m: string) => void (warned = m));
+  assert.strictEqual(await ui.pickPage(graphOf([LOG_IN]), 'Navigate from', 'nothing to navigate between'), undefined);
+  // It said "nothing to diagram" to `add-nav` as well.
+  assert.strictEqual(warned, 'FRX: no routes found — nothing to navigate between.');
+});
+
 test('pickPage: the page nodes, by the name the CLI resolves', async () => {
   reset();
   vscode._quickPick = (items: any[]) => items[1];
-  const picked = await ui.pickPage(graphOf([LOG_IN, page('logIn', '/login'), page('home', '')]), 'T');
+  const picked = await ui.pickPage(graphOf([LOG_IN, page('logIn', '/login'), page('home', '')]), 'T', 'x');
   assert.deepStrictEqual(vscode._lastQuickPick!.items, [
     { label: 'logIn', description: '/login' },
     { label: 'home', description: 'XRoute' },

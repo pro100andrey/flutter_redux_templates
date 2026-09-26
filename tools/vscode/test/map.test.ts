@@ -340,10 +340,10 @@ test('an edgeless node sinks below the connected ones', () => {
   assert.deepStrictEqual(p.state.map((n) => n.title), ['zCart', 'aWait']);
 });
 
-test('no graph at all draws an empty picture rather than throwing', () => {
-  const p = picture(null);
+test('an empty app draws an empty picture rather than throwing', () => {
+  const p = picture(graphOf({}));
   assert.deepStrictEqual(p, { actors: [], state: [], edges: [], gaps: [], crossings: 0 });
-  assert.match(buildHtml(p), /none/);
+  assert.match(buildHtml(p), /id="picture"/);
 });
 
 test('two kinds of relation between one pair are drawn once', () => {

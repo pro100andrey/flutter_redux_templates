@@ -115,6 +115,27 @@ test('build_runner output does not refresh; a source change does, once', async (
   session.dispose();
 });
 
+test('a file created in a sibling folder is not this project\'s', async () => {
+  // `/x/app2` starts with `/x/app`: a string prefix called it inside.
+  offline();
+  captureWatchers();
+  let created: (e: any) => void = () => {};
+  stub(vscode.workspace, 'onDidCreateFiles', (h: (e: any) => void) => ((created = h), { dispose() {} }));
+  const session = new ProjectSession(context(), project());
+  await session.refresh();
+  let refreshes = 0;
+  session.graph.refresh = async () => (refreshes++, null);
+
+  created({ files: [vscode.Uri.file(`${session.root}2/business/lib/redux/p/state.dart`)] });
+  await new Promise((r) => setTimeout(r, 900));
+  assert.strictEqual(refreshes, 0);
+
+  created({ files: [vscode.Uri.file(`${session.root}/business/lib/redux/p/state.dart`)] });
+  await new Promise((r) => setTimeout(r, 900));
+  assert.strictEqual(refreshes, 1);
+  session.dispose();
+});
+
 test('closing a session stops the reads it has in flight', async () => {
   // A hung `frx graph` held the refresh behind it for good, and nothing a
   // session owned was stopped when it closed.

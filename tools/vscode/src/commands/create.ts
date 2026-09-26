@@ -129,9 +129,9 @@ export async function addNav(app: App): Promise<void> {
   const { inv, targetDir } = target;
 
   const graph = await app.graph(target);
-  const from = await ui.pickPage(graph, 'Navigate from');
+  const from = await ui.pickPage(graph, 'Navigate from', 'nothing to navigate between');
   if (from === undefined) return;
-  const to = await ui.pickPage(graph, `Navigate from "${from}" to`);
+  const to = await ui.pickPage(graph, `Navigate from "${from}" to`, 'nothing to navigate to');
   if (to === undefined) return;
   if (from === to) {
     vscode.window.showWarningMessage('FRX: a page cannot navigate to itself.');

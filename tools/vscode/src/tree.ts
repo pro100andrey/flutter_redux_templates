@@ -301,7 +301,7 @@ export function ownedBySubstate(graph: AppGraph): Map<string, GraphNode[]> {
  * The ids frx found nothing reaching, mapped to why, for per-row lookup —
  * actions nothing dispatches and selectors nothing reads.
  */
-export function orphanReasons(graph: AppGraph): Map<string, string> {
+function orphanReasons(graph: AppGraph): Map<string, string> {
   return new Map(graph.orphans.map((o) => [o.node, o.why]));
 }
 

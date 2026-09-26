@@ -71,9 +71,8 @@ export class FrxWatch {
     this._log = new BuildLogParser(_root, packages, (findings) => {
       diag.publishByFile(this._buildDiagnostics, findings, (f) => {
         if (!f.file) return null;
-        const range = new vscode.Range(f.line - 1, f.column - 1, f.line - 1, f.column - 1);
         const d = new vscode.Diagnostic(
-          range,
+          diag.rangeFor(f),
           `build_runner: ${f.message}`,
           f.severity === 'error'
             ? vscode.DiagnosticSeverity.Error

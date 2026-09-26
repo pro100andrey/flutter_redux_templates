@@ -192,9 +192,7 @@ function unreadableHtml(): string {
  * its actions still draws one — which is the difference between a shape and a
  * hairball.
  */
-export function picture(graph: AppGraph | null, root = ''): Picture {
-  if (!graph) return { actors: [], state: [], edges: [], gaps: [], crossings: 0 };
-
+export function picture(graph: AppGraph, root = ''): Picture {
   const byId = new Map(graph.nodes.map((n) => [n.id, n]));
   /** The node an id is drawn as: itself, or the substate that owns it. */
   const drawnAs = (id: string): string | null => {
