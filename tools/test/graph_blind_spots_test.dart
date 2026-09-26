@@ -286,6 +286,51 @@ class App { build() => ListConnector(); }
       final g = read();
       expect(g.nodes.where((n) => n.name.contains('[')), isEmpty);
     });
+
+    test('through an import prefix reaches its action', () {
+      final g = _graphOf({
+        '$_redux/app_state.dart': _todosAppState,
+        '$_redux/todos/actions/save_action.dart': _action('SaveAction'),
+        'app/lib/widgets/save_connector.dart': '''
+import 'package:business/redux/todos/actions/save_action.dart' as a;
+class SaveConnector { void s() => dispatch(a.SaveAction()); }
+''',
+        'app/lib/app.dart': '''
+import 'widgets/save_connector.dart';
+class App { build() => SaveConnector(); }
+''',
+      });
+      final edge = _edges(
+        g,
+        from: 'consumer:SaveConnector',
+        to: 'action:todos.SaveAction',
+      ).single;
+      expect(edge.inferred, isFalse);
+      expect(_orphanIds(g), isNot(contains('action:todos.SaveAction')));
+    });
+
+    test('as a call result is a declared blind spot, never dropped', () {
+      final g = _graphOf({
+        '$_redux/app_state.dart': _todosAppState,
+        'app/lib/widgets/make_connector.dart': '''
+class MakeConnector {
+  void a() => dispatch(_build());
+  void b() => dispatch(widget.make());
+}
+''',
+        'app/lib/app.dart': '''
+import 'widgets/make_connector.dart';
+class App { build() => MakeConnector(); }
+''',
+      });
+      for (final expr in ['_build()', 'widget.make()']) {
+        final gap = g.unresolved.where((u) => u.expr == expr);
+        expect(gap, hasLength(1), reason: expr);
+        expect(gap.single.kind, 'dispatch-target');
+        expect(gap.single.owner, 'consumer:MakeConnector');
+      }
+      expect(g.nodes.where((n) => n.name.contains('_build')), isEmpty);
+    });
   });
 
   group('an action imported', () {

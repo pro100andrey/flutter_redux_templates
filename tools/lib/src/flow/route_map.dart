@@ -83,6 +83,7 @@ class NavEdge {
     required this.via,
     this.to,
     this.toRoute,
+    this.expr,
     this.condition,
     this.fromAction = false,
     this.inferred = false,
@@ -100,6 +101,10 @@ class NavEdge {
 
   /// The `GoAction` factory: `push`, `pop`, `replace`, …
   final String method;
+
+  /// The dispatch as the source spells it — `GoAction.pop` — for a reader
+  /// quoting it. Not part of the JSON: [method] is what the map draws.
+  final String? expr;
 
   /// What triggers the hop — the view-model callback (`onPressedRegister`) or,
   /// when the navigation happens inside a reducer, the action's class name.
@@ -129,6 +134,7 @@ class NavEdge {
     to: page,
     toRoute: toRoute,
     method: method,
+    expr: expr,
     via: via,
     condition: condition,
     fromAction: fromAction,

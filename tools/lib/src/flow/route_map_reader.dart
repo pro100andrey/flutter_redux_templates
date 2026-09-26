@@ -104,16 +104,13 @@ class RouteMapReader {
     required String via,
     bool fromAction = false,
   }) {
-    const prefix = 'GoAction.';
-    final method = step.target.startsWith(prefix)
-        ? step.target.substring(prefix.length)
-        : step.target;
     final route = step.route;
     return NavEdge(
       from: from,
       to: route == null ? null : PageArtifact.fromRouteType(route)?.name.camel,
       toRoute: route,
-      method: method,
+      method: step.navigationMethod,
+      expr: step.target,
       via: via,
       condition: step.condition,
       fromAction: fromAction,

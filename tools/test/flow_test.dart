@@ -1061,21 +1061,6 @@ class SomeAction extends Action {
   });
 
   group('a push with arguments', () {
-    /// The dispatch steps a connector-shaped source yields.
-    List<DispatchStep> stepsOf(String body) {
-      final root = Directory.systemTemp.createTempSync('frx_flow_args_');
-      addTearDown(() => root.deleteSync(recursive: true));
-      File(p.join(root.path, 'app/lib/navigation/app_router.dart'))
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync('class AppRouter {}');
-      final file = File(p.join(root.path, 'app/lib/connectors/c.dart'))
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync(body);
-      return FlowReader(
-        FrxWorkspace.locate(startDir: root.path),
-      ).dispatchesIn(file).steps;
-    }
-
     test('carries what was handed to the route, not just its type', () {
       final steps = stepsOf('''
 class _Factory extends VmFactory<AppState, CatalogPageConnector, _Vm> {
@@ -1113,4 +1098,73 @@ class _Factory {
       expect(steps.single.routeArgs, isNull);
     });
   });
+
+  group('what a dispatch constructs', () {
+    DispatchStep stepOf(String expression) =>
+        stepsOf('void f() => dispatch($expression);').single;
+
+    test('a class, by the name it is constructed under', () {
+      final step = stepOf('SaveAction()');
+      expect(step.className, 'SaveAction');
+      expect(step.constructor, isNull);
+      expect(step.opaque, isFalse);
+    });
+
+    test('a named constructor or a factory is still its class', () {
+      final step = stepOf('RefreshAction.forOperator(id)');
+      expect(step.className, 'RefreshAction');
+      expect(step.constructor, 'forOperator');
+      expect(step.target, 'RefreshAction.forOperator');
+    });
+
+    test('through an import prefix, the class and not the prefix', () {
+      for (final (expression, ctor) in [
+        ('a.SaveAction()', null),
+        ('a.SaveAction.named()', 'named'),
+        ('const a.SaveAction()', null),
+      ]) {
+        final step = stepOf(expression);
+        expect(step.className, 'SaveAction', reason: expression);
+        expect(step.constructor, ctor, reason: expression);
+        expect(step.opaque, isFalse, reason: expression);
+      }
+    });
+
+    test('a navigation is known by its class, prefixed or not', () {
+      for (final expression in ['GoAction.pop()', 'nav.GoAction.pop()']) {
+        final step = stepOf(expression);
+        expect(step.isNavigation, isTrue, reason: expression);
+        expect(step.navigationMethod, 'pop', reason: expression);
+      }
+    });
+
+    test('a call result is a value, not a class', () {
+      for (final expression in ['_build()', 'widget.make()', 'make(id)']) {
+        final step = stepOf(expression);
+        expect(step.opaque, isTrue, reason: expression);
+        expect(step.className, isNull, reason: expression);
+        expect(step.target, expression);
+      }
+    });
+
+    test('a private class is a class', () {
+      expect(stepOf('_Started()').className, '_Started');
+      expect(stepOf('_Started()').opaque, isFalse);
+    });
+  });
+}
+
+/// The dispatch steps a connector-shaped source yields.
+List<DispatchStep> stepsOf(String body) {
+  final root = Directory.systemTemp.createTempSync('frx_flow_args_');
+  addTearDown(() => root.deleteSync(recursive: true));
+  File(p.join(root.path, 'app/lib/navigation/app_router.dart'))
+    ..parent.createSync(recursive: true)
+    ..writeAsStringSync('class AppRouter {}');
+  final file = File(p.join(root.path, 'app/lib/connectors/c.dart'))
+    ..parent.createSync(recursive: true)
+    ..writeAsStringSync(body);
+  return FlowReader(
+    FrxWorkspace.locate(startDir: root.path),
+  ).dispatchesIn(file).steps;
 }

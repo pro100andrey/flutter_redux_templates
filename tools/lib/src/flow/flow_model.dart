@@ -44,6 +44,8 @@ class DispatchStep {
   const DispatchStep({
     required this.kind,
     required this.target,
+    this.className,
+    this.constructor,
     this.route,
     this.routeArgs,
     this.awaited = false,
@@ -55,9 +57,26 @@ class DispatchStep {
   /// How it was dispatched.
   final DispatchKind kind;
 
-  /// The dispatched action — a class name (`RegistrationAction`) or a factory
-  /// call (`GoAction.push`).
+  /// The dispatched action as the source spells it — a class name
+  /// (`RegistrationAction`), a factory call (`GoAction.push`), or the whole
+  /// expression when the step is [opaque].
+  ///
+  /// For display: a diagram should say which constructor was called. What a
+  /// reader looks an action up by is [className].
   final String target;
+
+  /// The class the dispatched expression constructs — `RefreshAction` for
+  /// `RefreshAction.forOperator(…)`, `SaveAction` for `a.SaveAction()` — or
+  /// null when it constructs nothing frx can name: an [opaque] value, or a
+  /// navigation read off its route alone.
+  ///
+  /// A named constructor or a static factory still makes an instance of the
+  /// class in front of it, and it is the class that has a file and a node.
+  final String? className;
+
+  /// The named constructor or static factory called on [className] —
+  /// `forOperator`, `push` — or null for the unnamed constructor.
+  final String? constructor;
 
   /// For a navigation dispatch, the destination route type (`LogInRoute`).
   final String? route;
@@ -86,29 +105,20 @@ class DispatchStep {
   /// construction — a parameter, a field, a call's result — so no class can
   /// be read off it, and [target] is only the expression's source.
   ///
-  /// Said rather than guessed at: read as a class name, `dispatch(action)`
-  /// was a dispatch of a class called `action`, which the graph either
-  /// invented a node for or dropped. Either way the action really dispatched
-  /// read as reached by nobody. A step marked opaque is a blind spot, and
-  /// the graph declares it as one.
+  /// Said rather than guessed at: read as a class name, `dispatch(action)` is
+  /// a dispatch of a class called `action`, which the graph can only invent a
+  /// node for or drop — and either way the action really dispatched reads as
+  /// reached by nobody. A step marked opaque is a blind spot, and the graph
+  /// declares it as one.
   final bool opaque;
 
   /// True when this dispatch navigates rather than mutating state.
-  bool get isNavigation => route != null || target.startsWith('GoAction');
+  bool get isNavigation => route != null || className == 'GoAction';
 
-  /// The class the dispatched expression constructs — [target] up to its
-  /// first `.`, so `RefreshConsoleAction.forOperator(…)` names
-  /// `RefreshConsoleAction`.
-  ///
-  /// [target] keeps the spelling the source has, because a diagram should say
-  /// which constructor was called. But a named constructor or a static factory
-  /// still makes an instance of the class in front of it, and it is the class
-  /// that has a file and a node: looked up by the full spelling, every
-  /// `X.named()` was a dispatch of something frx could not find.
-  String get className {
-    final dot = target.indexOf('.');
-    return dot < 0 ? target : target.substring(0, dot);
-  }
+  /// For a navigation, how it navigated: the `GoAction` factory that ran —
+  /// `push`, `pop` — or [target] for a hop made some other way.
+  String get navigationMethod =>
+      className == 'GoAction' ? constructor ?? target : target;
 
   Map<String, Object?> toJson() => {
     'kind': kind.name,

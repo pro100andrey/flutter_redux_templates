@@ -475,45 +475,45 @@ class DispatchVisitor extends RecursiveAstVisitor<void> {
     Expression? arg,
     String? branch,
   ) {
-    var target = arg?.toSource() ?? '?';
+    final built = arg == null ? null : _constructionOf(arg);
     String? route;
     String? routeArgs;
-    // A value rather than something built where it is dispatched — see
-    // [DispatchStep.opaque].
-    final opaque =
-        arg != null &&
-        arg is! MethodInvocation &&
-        arg is! InstanceCreationExpression;
-
-    if (arg is MethodInvocation) {
-      if (arg.target != null) {
-        // A factory such as `GoAction.push(const LogInRoute())`.
-        target = '${arg.target!.toSource()}.${arg.methodName.name}';
-        final inner = arg.argumentList.arguments
-            .whereType<Expression>()
-            .firstOrNull;
-        if (inner != null) {
-          route = _routeTypeOf(inner);
-          if (route != null) {
-            routeArgs = _routeArgsOf(inner);
-          }
+    // A factory such as `GoAction.push(const LogInRoute())` says where it goes
+    // in its first argument.
+    if (arg is MethodInvocation && arg.target != null) {
+      final inner = arg.argumentList.arguments
+          .whereType<Expression>()
+          .firstOrNull;
+      if (inner != null) {
+        route = _routeTypeOf(inner);
+        if (route != null) {
+          routeArgs = _routeArgsOf(inner);
         }
-      } else {
-        // `RegistrationAction(...)` — a constructor, as far as we can tell.
-        target = arg.methodName.name;
       }
-    } else if (arg is InstanceCreationExpression) {
-      // `const ResetAction()` — the one spelling the parser *knows* is a
-      // constructor. Read as source it carried the keyword, and
-      // `const ResetAction()` is not the name of anything.
-      final type = arg.constructorName.type.name.lexeme;
-      final named = arg.constructorName.name?.name;
-      target = named == null ? type : '$type.$named';
     }
+    // A value rather than something built where it is dispatched — see
+    // [DispatchStep.opaque]. A navigation is not one: its route says where it
+    // goes, whatever built it.
+    final opaque = built == null && route == null;
 
     return DispatchStep(
       kind: kind,
-      target: target,
+      target: switch (arg) {
+        null => '?',
+        _ when opaque => arg.toSource(),
+        MethodInvocation(target: final receiver?, :final methodName) =>
+          '${receiver.toSource()}.${methodName.name}',
+        MethodInvocation(:final methodName) => methodName.name,
+        // Read as source it carried the keyword, and `const ResetAction()` is
+        // not the name of anything.
+        InstanceCreationExpression(:final constructorName) => [
+          constructorName.type.name.lexeme,
+          ?constructorName.name?.name,
+        ].join('.'),
+        _ => arg.toSource(),
+      },
+      className: built?.className,
+      constructor: built?.constructor,
       route: route,
       routeArgs: routeArgs,
       awaited: node.parent is AwaitExpression,
@@ -525,6 +525,49 @@ class DispatchVisitor extends RecursiveAstVisitor<void> {
       opaque: opaque,
     );
   }
+
+  /// The class [e] constructs and the constructor it names, or null when [e]
+  /// builds nothing frx can name — a call's result, a value.
+  ///
+  /// Parse-only, so `SaveAction()` and `save()` are one shape, and a
+  /// type-cased name is what tells a construction from a call: the convention
+  /// Dart code keeps and frx already keys on. An import prefix is lower-case
+  /// and stands in front of the class, `a.SaveAction()`; a static factory or a
+  /// named constructor stands behind it, `GoAction.push()`. `const
+  /// ResetAction()` is the one spelling the parser *knows* is a constructor.
+  static ({String className, String? constructor})? _constructionOf(
+    Expression e,
+  ) => switch (e) {
+    InstanceCreationExpression(:final constructorName) => (
+      className: constructorName.type.name.lexeme,
+      constructor: constructorName.name?.name,
+    ),
+    MethodInvocation(target: null, :final methodName)
+        when _isTypeName(methodName.name) =>
+      (className: methodName.name, constructor: null),
+    MethodInvocation(target: SimpleIdentifier(:final name), :final methodName)
+        when _isTypeName(name) =>
+      (className: name, constructor: methodName.name),
+    MethodInvocation(target: SimpleIdentifier(), :final methodName)
+        when _isTypeName(methodName.name) =>
+      (className: methodName.name, constructor: null),
+    MethodInvocation(
+      target: PrefixedIdentifier(:final identifier),
+      :final methodName,
+    )
+        when _isTypeName(identifier.name) =>
+      (className: identifier.name, constructor: methodName.name),
+    _ => null,
+  };
+
+  /// `SaveAction`, `_Started` — an upper-case letter first, past the
+  /// underscores that make a class private.
+  static bool _isTypeName(String name) {
+    final bare = name.replaceFirst(_leadingUnderscores, '');
+    return bare.isNotEmpty && bare[0] != bare[0].toLowerCase();
+  }
+
+  static final _leadingUnderscores = RegExp('^_+');
 
   /// The nearest named argument between this dispatch and the callback root —
   /// `onChanged` for a dispatch inside `FieldVm(onChanged: …)`. Null when the

@@ -202,14 +202,14 @@ class _GraphRead {
     String at, {
     required String owner,
   }) {
-    if (step.opaque) {
+    final className = step.className;
+    if (step.opaque || className == null) {
       _opaqueDispatch(step, at, owner: owner);
       return null;
     }
-    if (_resolve(step, file, at) case final known?) {
+    if (_resolve(className, file, at) case final known?) {
       return (id: known.action.id, inferred: known.inferred);
     }
-    final className = step.className;
     final id = 'action:$className';
     graph
       ..addNode(
@@ -242,9 +242,9 @@ class _GraphRead {
     return (id: id, inferred: false);
   }
 
-  /// The modelled action [step] dispatches, or null when there is none to
-  /// name — the one rule both the routed walk and the sweep of every file
-  /// resolve a dispatch by.
+  /// The modelled action a dispatch of [className] means, or null when there
+  /// is none to name — the one rule both the routed walk and the sweep of
+  /// every file resolve a dispatch by.
   ///
   /// [file] is where the dispatcher's imports say the class lives, then the
   /// dispatcher's own file [at]. Failing both, a class name exactly one
@@ -255,11 +255,10 @@ class _GraphRead {
   /// reads as "nothing dispatches this". Two candidates stay unresolved;
   /// picking one would be a guess.
   ({GraphAction action, bool inferred})? _resolve(
-    DispatchStep step,
+    String className,
     File? file,
     String at,
   ) {
-    final className = step.className;
     final read =
         (file == null ? null : actions.at(file, className)) ??
         actions.at(File(at), className);
@@ -374,7 +373,7 @@ class _GraphRead {
             kind: 'pop-destination',
             owner: 'page:${e.from}',
             at: 'page:${e.from}',
-            expr: 'GoAction.${e.method}',
+            expr: e.expr,
             why: e.kind == .pop
                 ? 'pop with no single pusher — the destination is whatever is '
                       'on the stack, which the source does not state'
@@ -597,7 +596,8 @@ class _GraphRead {
         // to resolve or skip, and the routed walk never sees one written
         // outside a `_Vm(...)`. Silent here, it was a live action on the
         // orphan list with no word of why.
-        if (step.opaque) {
+        final className = step.className;
+        if (step.opaque || className == null) {
           _opaqueDispatch(
             step,
             consumer.file.path,
@@ -606,8 +606,8 @@ class _GraphRead {
           continue;
         }
         final known = _resolve(
-          step,
-          read.actionFiles[step.className],
+          className,
+          read.actionFiles[className],
           consumer.file.path,
         );
         if (known != null) {
