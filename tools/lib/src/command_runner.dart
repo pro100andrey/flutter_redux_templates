@@ -168,15 +168,22 @@ class FrxRunner extends CommandRunner<int> {
 
   /// The `--root <dir>` / `--root=<dir>` value in [args], if any — so `.frxrc`
   /// is looked up from the same place the command searches.
+  ///
+  /// The last one, as `args` reads a repeated option: `batch` appends its own
+  /// `--root` after whatever an intent carried, and the first would have
+  /// applied one project's defaults to a command writing into another.
   static String? _rootArg(List<String> args) {
+    String? root;
     for (var i = 0; i < args.length; i++) {
-      if (args[i] == '--root' && i + 1 < args.length) {
-        return args[i + 1];
+      if (args[i] == '--') {
+        break;
       }
-      if (args[i].startsWith('--root=')) {
-        return args[i].substring('--root='.length);
+      if (args[i] == '--root' && i + 1 < args.length) {
+        root = args[++i];
+      } else if (args[i].startsWith('--root=')) {
+        root = args[i].substring('--root='.length);
       }
     }
-    return null;
+    return root;
   }
 }

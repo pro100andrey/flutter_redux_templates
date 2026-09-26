@@ -205,6 +205,26 @@ void main() {
       expect(captured.output, contains('kind: search'));
     });
 
+    test('the project written into is the one whose .frxrc applies', () async {
+      // args takes the last of two --root options, and batch appends its own
+      // after an intent's. The lookup took the first, so a command wrote into
+      // one project with another's defaults.
+      final other = TempTree('frx_other_')
+        ..put('.frxrc', '{"substateKind": "table"}');
+
+      final r = await runInProcess(fx, [
+        'add-substate',
+        'demo',
+        '--dry-run',
+        '--root',
+        other.root.path,
+        '--root',
+        fx.root.path,
+      ]);
+      expect(r.exitCode, 0, reason: r.stderr);
+      expect(r.stdout, contains('kind: value'));
+    });
+
     test('an intent in a batch gets them', () async {
       fx.file('.frxrc').writeAsStringSync('{"substateKind": "table"}');
       // Outside the fixture, which the batch writes into.
@@ -235,7 +255,7 @@ void main() {
       final r = await runInProcess(fx, ['new'], input: '1\nlog_in\n1\n');
       expect(r.stdout, isNot(contains('build_runner')));
       expect(r.stdout, isNot(contains('Aborted')));
-      expect(r.stdout, contains('> frx add-substate log_in -k value'));
+      expect(r.stdout, contains('> frx add-substate log_in --root'));
     });
   });
 }
