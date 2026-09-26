@@ -166,6 +166,32 @@ extension type SelectLogIn(AppState _state) implements Selector {
     expectParses(unwired.source);
   });
 
+  test('a getter added to an empty facade type opens a line of its own', () {
+    // The type's `}` shares a line with its `{`, and inserting before the `}`
+    // as if it opened a line wrote `{  String get x…;\n}` under `--no-format`.
+    final empty = tmp('''
+import 'app_state.dart';
+
+extension type SelectCart(AppState _state) {}
+''');
+    final r = SelectorsSource(empty).addSelector(
+      selectorType: 'SelectCart',
+      getterName: 'total',
+      returnType: 'int',
+      expr: '_state.cart.total',
+    );
+    expect(
+      r.source,
+      contains(
+        'extension type SelectCart(AppState _state) {\n'
+        '  /// Returns total\n'
+        '  int get total => _state.cart.total;\n'
+        '}\n',
+      ),
+    );
+    expectParses(r.source);
+  });
+
   test('unwire reports not-found for an absent selector', () {
     final r = source.unwire(field: 'nope', pascal: 'Nope', snake: 'nope');
     expect(r.found, isFalse);

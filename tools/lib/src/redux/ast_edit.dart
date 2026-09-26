@@ -176,6 +176,44 @@ Edit _removeRun(String source, AstNode first, AstNode last) {
   return Edit.replace(start, end, '');
 }
 
+/// Appends [member] to [body] — a class's, a mixin's or an extension type's —
+/// as its last declaration, on lines of its own.
+///
+/// [member] is written unindented, lines joined by `\n`: a doc line and the
+/// getter under it, say. Each line is indented one level; an empty one stays
+/// empty, so a leading blank line sets a field apart from the methods above.
+///
+/// Five editors each wrote `decl.end - 1` and a text that assumed the `}`
+/// opened its own line. In an empty body it does not — `mixin Selectors {}` —
+/// and under `--no-format` that wrote `{  X get x;\n}`. Where the `}` shares
+/// a line with what precedes it, the member opens a new line after that and
+/// the `}` gets one of its own.
+Edit appendMember(ClassBody body, String member) {
+  final lines = member
+      .split('\n')
+      .map((line) => line.isEmpty ? line : '  $line')
+      .join('\n');
+  if (body is EmptyClassBody) {
+    // `class Foo;` — a body with no braces grows them.
+    final semicolon = body.semicolon;
+    return Edit.replace(semicolon.offset, semicolon.end, ' {\n$lines\n}');
+  }
+
+  final close = (body as BlockClassBody).rightBracket;
+  // What the `}` follows: a comment before it counts, so none is swallowed.
+  var before = close.previous!.end;
+  for (Token? c = close.precedingComments; c != null; c = c.next) {
+    before = c.end;
+  }
+  final lineInfo = (body.root as CompilationUnit).lineInfo;
+  final lineStart = lineInfo.getOffsetOfLine(
+    lineInfo.getLocation(close.offset).lineNumber - 1,
+  );
+  return before <= lineStart
+      ? Edit.insert(lineStart, '$lines\n')
+      : Edit.replace(before, close.offset, '\n$lines\n');
+}
+
 /// Removes a whole top-level [directive] (e.g. an `import`), consuming the line
 /// break that follows so no blank line is left behind.
 Edit removeDirective(String source, Directive directive) =>

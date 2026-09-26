@@ -118,16 +118,15 @@ class SelectorsSource extends FileSource {
       edits.add(Edit.replace(existing.offset, existing.end, block.trimRight()));
       changes.add('extension type $type (replaced)');
     } else {
-      // Fresh: add the facade getter just before the mixin's closing `}`
-      // (node.end - 1, so we don't depend on a `rightBracket` accessor), and
-      // append the new extension type at end of file.
+      // Fresh: add the facade getter as the mixin's last member, and append
+      // the new extension type at end of file.
       edits.add(
-        Edit.insert(selectors.end - 1, '  $type get $field => $type(state);\n'),
+        appendMember(selectors.body, '$type get $field => $type(state);'),
       );
       changes.add('${SelectorShape.mixinType}.$field => $type(state)');
       if (select != null) {
         edits.add(
-          Edit.insert(select.end - 1, '  $type get $field => $type(_state);\n'),
+          appendMember(select.body, '$type get $field => $type(_state);'),
         );
         changes.add('${SelectorShape.facadeType}.$field => $type(_state)');
       }
@@ -218,8 +217,7 @@ class SelectorsSource extends FileSource {
       );
     }
 
-    // Before the type's closing `}` (node.end - 1, matching how [wire] inserts
-    // the facade getters), so `dart format` places it among the others.
+    // The type's last member, as [wire] adds the facade getters.
     //
     // With the `///` line: every other getter in the facade carries one — the
     // four written by hand in the template and every one `add-substate`
@@ -228,10 +226,10 @@ class SelectorsSource extends FileSource {
     // `comment_references` is on and a return type like `DateTime?` is not a
     // resolvable one.
     final edits = <Edit>[
-      Edit.insert(
-        ext.end - 1,
-        '  /// Returns $getterName\n'
-        '  $returnType get $getterName => $expr;\n',
+      appendMember(
+        ext.body,
+        '/// Returns $getterName\n'
+        '$returnType get $getterName => $expr;',
       ),
     ];
 

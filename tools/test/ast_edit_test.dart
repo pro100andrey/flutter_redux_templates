@@ -315,6 +315,55 @@ class C {
     });
   });
 
+  group('appendMember', () {
+    String append(String src, String member) {
+      final body = _firstOf<ClassBody>(src);
+      return applyEdits(src, [appendMember(body, member)]);
+    }
+
+    test('an empty body gets the member on a line of its own', () {
+      // `decl.end - 1` and a text that assumed the `}` opened its own line
+      // wrote `{  int get x => 1;\n}` here, under `--no-format`.
+      final out = append('mixin Selectors {}\n', 'int get x => 1;');
+      expect(out, 'mixin Selectors {\n  int get x => 1;\n}\n');
+      expectParses(out);
+    });
+
+    test('a closing brace on its own line keeps it', () {
+      const src = 'class A {\n  int a = 0;\n}\n';
+      expect(
+        append(src, '/// Returns x\nint get x => 1;'),
+        'class A {\n  int a = 0;\n  /// Returns x\n  int get x => 1;\n}\n',
+      );
+    });
+
+    test('a one-line body is opened up', () {
+      final out = append(
+        'extension type E(int _i) { int get a => _i; }\n',
+        'int get b => _i;',
+      );
+      expect(
+        out,
+        'extension type E(int _i) { int get a => _i;\n  int get b => _i;\n}\n',
+      );
+      expectParses(out);
+    });
+
+    test('a leading blank line sets the member apart', () {
+      const src = 'class A {\n  void f() {}\n}\n';
+      expect(
+        append(src, '\nfinal int x;'),
+        'class A {\n  void f() {}\n\n  final int x;\n}\n',
+      );
+    });
+
+    test('a comment before the brace is kept', () {
+      final out = append('class A { /* end */ }\n', 'int get x => 1;');
+      expect(out, contains('/* end */'));
+      expectParses(out);
+    });
+  });
+
   group('removeListItems', () {
     String without(String src, List<int> indices) {
       final list = _firstOf<ListLiteral>(src);

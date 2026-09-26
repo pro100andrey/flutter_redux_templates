@@ -112,7 +112,7 @@ class NavSource {
     }
     edits
       ..add(_namedParamInsertion(ctor, 'required this.$callback'))
-      ..add(Edit.insert(vm.end - 1, '\n  final $signature $callback;\n'));
+      ..add(appendMember(vm.body, '\nfinal $signature $callback;'));
     changes.add('_Vm.$callback ($signature)');
 
     // `_Vm fromStore() => _Vm(onTapItem: (id) => dispatch(…))`.
@@ -198,7 +198,7 @@ class NavSource {
           Edit.insert(superKey.offset, 'required this.$callback, ')
         else
           _namedParamInsertion(ctor, 'required this.$callback'),
-        Edit.insert(cls.end - 1, '\n  final $signature $callback;\n'),
+        appendMember(cls.body, '\nfinal $signature $callback;'),
       ]),
       changes: ['$pageClass.$callback ($signature)'],
     );
