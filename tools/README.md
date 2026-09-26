@@ -52,7 +52,8 @@ find the repo root. Pass `--root <dir>` to override.
 
 ## Command map
 
-Every command has a short alias (in parentheses).
+Every command but `create` and `completions` has a short alias, in the second
+column. `frx --help` lists the commands, and `frx <command> --help` every flag.
 
 | Command | | What it does |
 | --- | --- | --- |
