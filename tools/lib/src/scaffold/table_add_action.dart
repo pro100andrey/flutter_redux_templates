@@ -1,4 +1,5 @@
 import '../redux/ast_edit.dart';
+import '../redux/selector_accessors.dart' show typeArgumentsOf;
 
 /// The `Add<Pascal>Action` a table substate is scaffolded with, retyped to
 /// what its table now holds.
@@ -15,9 +16,16 @@ abstract final class TableAddAction {
 
   /// `IMap<K, V>` split into its key and value types, or null for anything
   /// else — a table typed some other way has no action shape to follow.
+  ///
+  /// Split by depth, as the facade's accessors are: `IMap<Id<Task>, Task>`
+  /// has a key with a `<` in it, and a pattern that refused one left the
+  /// action behind.
   static ({String key, String value})? tableTypes(String type) {
-    final m = _map.firstMatch(type.trim());
-    return m == null ? null : (key: m[1]!.trim(), value: m[2]!.trim());
+    final trimmed = type.trim();
+    final args = trimmed.startsWith('IMap<') ? typeArgumentsOf(trimmed) : null;
+    return args == null || args.length != 2
+        ? null
+        : (key: args[0], value: args[1]);
   }
 
   /// [source] with its placeholders retyped to [key] and [value], and
@@ -46,7 +54,6 @@ abstract final class TableAddAction {
     return addImports(retyped, imports).source;
   }
 
-  static final _map = RegExp(r'^IMap<\s*([^,<>]+?)\s*,\s*(.+)>$');
   static final _items = RegExp(r'IList<\s*Object\s*>\s+_items');
   static final _byId = RegExp(r'IMap<\s*int\s*,\s*Object\s*>\s*\.fromValues');
   static final _idOf = RegExp(r'int\s+_idOf\(\s*Object\s+item\s*\)');

@@ -31,6 +31,34 @@ class AddTasksAction extends ReduxAction<AppState> {
 ''';
 
 void main() {
+  group('tableTypes', () {
+    test('splits a map into its key and value', () {
+      expect(TableAddAction.tableTypes('IMap<int, Task>'), (
+        key: 'int',
+        value: 'Task',
+      ));
+      expect(TableAddAction.tableTypes('IMap<int, IList<Task>>'), (
+        key: 'int',
+        value: 'IList<Task>',
+      ));
+    });
+
+    test('a generic key is a key like any other', () {
+      // The pattern refused any `<` in the key, so a table keyed on a generic
+      // id type had no action to follow its retype.
+      expect(TableAddAction.tableTypes('IMap<Id<Task>, Task>'), (
+        key: 'Id<Task>',
+        value: 'Task',
+      ));
+    });
+
+    test('anything but a map has no action shape', () {
+      expect(TableAddAction.tableTypes('IList<Task>'), isNull);
+      expect(TableAddAction.tableTypes('IMap<int, Task>?'), isNull);
+      expect(TableAddAction.tableTypes('IMapOfSets<int, Task>'), isNull);
+    });
+  });
+
   group('retype', () {
     test('several imports each land in sorted position', () {
       // Both sort after the last package import, so computed against one
