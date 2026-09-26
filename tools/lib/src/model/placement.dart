@@ -99,7 +99,12 @@ typedef PlacementFinding = ({
   int? column,
 });
 
-/// Every placement finding in [repo], minus the [silenced] rules.
+/// Every placement finding in [repo], minus the [silenced] rules — and, when
+/// [only] is given, of those rules alone.
+///
+/// [only] is for a caller that wants one kind of finding rather than the
+/// audit's: named by what it wants, so a rule added later does not reach it
+/// the way it would through a list of what to leave out.
 ///
 /// One sweep of the three lib trees frx already sweeps, with a cheap textual
 /// pre-filter before each parse: the point of the rules is to be affordable on
@@ -108,7 +113,11 @@ typedef PlacementFinding = ({
 List<PlacementFinding> placementFindings(
   FrxWorkspace repo, {
   Set<PlacementRule> silenced = const {},
+  Set<PlacementRule>? only,
 }) {
+  bool applies(PlacementRule rule) =>
+      (only?.contains(rule) ?? true) && !silenced.contains(rule);
+
   final findings = <PlacementFinding>[];
   final facade = p.canonicalize(repo.selectorsFile.path);
   final connectors = p.canonicalize(repo.appConnectors.path);
@@ -129,7 +138,7 @@ List<PlacementFinding> placementFindings(
       // app package has its own `navigation/go_action.dart` — a navigation
       // action, not a substate's — and a rule that reported it would be wrong
       // about a file the architecture puts exactly where it belongs.
-      if (!silenced.contains(PlacementRule.actionOutsideActionsDir) &&
+      if (applies(PlacementRule.actionOutsideActionsDir) &&
           p.basename(path).endsWith('_action.dart') &&
           p.isWithin(businessLib, path) &&
           !_isInActionsDir(path, reduxDir)) {
@@ -150,12 +159,12 @@ List<PlacementFinding> placementFindings(
       // judgement is not: it decides whether to look, never what to report.
       final source = sourceIndex.sourceOf(entity);
       final wantsSelectors =
-          !silenced.contains(PlacementRule.selectorOutsideFacade) &&
+          applies(PlacementRule.selectorOutsideFacade) &&
           path != facade &&
           source.contains('extension') &&
           source.contains('Select');
       final wantsConnector =
-          !silenced.contains(PlacementRule.connectorOutsideConnectors) &&
+          applies(PlacementRule.connectorOutsideConnectors) &&
           !p.isWithin(connectors, path) &&
           source.contains('@${PageArtifact.routePageAnnotation}');
       if (!wantsSelectors && !wantsConnector) {

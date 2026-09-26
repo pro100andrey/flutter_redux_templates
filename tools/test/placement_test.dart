@@ -219,6 +219,31 @@ class StrayPageConnector {}
     );
   });
 
+  test('a caller can ask for one rule and get only that one', () {
+    // The graph wants selector findings alone. Asked by silencing every other
+    // rule, a rule added later would reach it unasked.
+    put('business/lib/redux/log_in/set_email_action.dart', 'class X {}');
+    put('ui/lib/pages/stray_page.dart', '''
+@RoutePage()
+class StrayPageConnector {}
+''');
+    put('app/lib/stray_selector.dart', '''
+extension type SelectStray(AppState _state) implements Selector {
+  int get count => 0;
+}
+''');
+    expect(rulesFrom(scan()), hasLength(3));
+    expect(
+      rulesFrom(
+        placementFindings(
+          FrxWorkspace(root),
+          only: {PlacementRule.selectorOutsideFacade},
+        ),
+      ),
+      {PlacementRule.selectorOutsideFacade},
+    );
+  });
+
   group('through the audit', () {
     late Fixture fx;
 

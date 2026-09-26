@@ -1055,11 +1055,8 @@ class _GraphRead {
   // not that frx can now follow it.
   late final List<PlacementFinding> misplacedSelectors = placementFindings(
     workspace,
-    silenced: const {
-      PlacementRule.actionOutsideActionsDir,
-      PlacementRule.connectorOutsideConnectors,
-    },
-  ).toList();
+    only: const {PlacementRule.selectorOutsideFacade},
+  );
 
   late final Set<String> misplacedSelectorFiles = {
     for (final f in misplacedSelectors) p.canonicalize(f.file),
