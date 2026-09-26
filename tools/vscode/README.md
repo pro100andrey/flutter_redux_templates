@@ -20,8 +20,9 @@ scaffolding CLI:
 
 The CLI does the real work (file generation + AST wiring). This extension adds
 the affordances a terminal can't: it resolves the CLI even when VSCode has no
-shell PATH, prompts before overwriting, opens the new file, and runs (or, with
-watch on, skips) `build_runner`.
+shell PATH, prompts before overwriting, opens the new file, and decides once,
+before the run, whether the CLI's own `-b` generates code — never while the
+watch is on.
 
 ---
 
@@ -141,12 +142,13 @@ worked out and where it deliberately guesses "used".
 A substate only offers an expand arrow when something is under it; async_redux's
 own `wait` field owns nothing of ours and stays a leaf.
 
-The view reads **`frx graph --json`** — one read where two `list-*` calls used
-to go, carrying the same rows plus what each substate owns and the facts a flat
-list drops. It refreshes after every add/remove, on external edits to the
-redux / navigation / connectors sources (file-watcher, debounced), or via its
-title-bar ↻; the graph is cached per refresh, so expanding rows costs nothing.
-The read happens at the refresh, not when the section is next opened: VS Code
+The view draws from **one `frx graph --json` per session** — the read the
+[Map](#map--the-structural-picture) and the pickers share, carrying the rows two
+`list-*` calls used to plus what each substate owns and the facts a flat list
+drops. The session reads it again after every add/remove, on external edits to
+the redux / navigation / connectors sources (file-watcher, debounced), or on the
+title-bar ↻, and whatever draws from it redraws; expanding rows costs nothing.
+The read happens at the change, not when the section is next opened: VS Code
 asks only a visible, expanded section for its rows, so a section collapsed
 while the last change landed used to run `frx graph` on the click that opened
 it and show its rows a CLI run later.
@@ -156,8 +158,9 @@ it and show its rows a CLI run later.
 When a command needs an **existing** substate (Add action / field / selector)
 or artifact (Rename / Remove) and you didn't launch it from the tree or a lens
 (which pre-fill the target), FRX shows a **type-to-filter quick pick** of what
-actually exists, read live from `frx list-substates` / `list-routes`. Start
-typing to filter; it falls back to a free-text box if the list can't be read.
+actually exists, listed from the session's graph — no read of its own; a command
+aimed at another project reads that one's. Start typing to filter; it falls back
+to a free-text box when there is nothing to list.
 
 Rename / Remove take either kind, so their picker is **grouped**:
 
@@ -166,8 +169,8 @@ Rename / Remove take either kind, so their picker is **grouped**:
   logIn            LogInState
   session          SessionState
 ── Pages ──
-  LogIn            /login
-  Splash           /splash
+  logIn            /login
+  splash           /splash
 ```
 
 Picking from a group also tells FRX *which* kind you meant, so it passes
@@ -180,9 +183,11 @@ scaffolders: it previews the removal plan — files to delete, wiring to undo
 (`AppState` field, selectors, `AutoRoute` entry, auth-area membership) — in the
 same [plan document](#rename-f2) rename uses, and only applies it (CLI
 `remove --apply`) after you press ✓ Apply on that tab. Ambiguous names (both a
-substate and a page exist) prompt for which
-one. build_runner then finishes the job, honouring the watch state and the
-`frx.runBuildRunner` setting.
+substate and a page exist) prompt for which one. Whether code is generated is
+decided just before that apply, the way every writing command decides it — see
+[build_runner](#build_runner-one-decision-before-the-run) — and the CLI's `-b`
+runs the build the change needs; one that fails is reported with the removal
+that did happen.
 
 ### Rename (F2)
 
@@ -346,7 +351,8 @@ The first tab page opens afterwards, since that is the one you flesh out first.
 substate's `@freezed` state: enter `name:type` (e.g. `email:String?`,
 `count:int`, `tags:IList<String>`), a `@Default(…)` for a non-nullable type, and
 optionally a `Set<Field>Action` setter. The field is spliced into the factory
-via AST and freezed regenerates (honouring the watch / `frx.runBuildRunner`).
+via AST, and freezed regenerates as [build_runner](#build_runner-one-decision-before-the-run)
+says.
 
 ### The right-click gesture
 
@@ -467,7 +473,9 @@ diagrams — and the links between them work.
 
 **FRX: Map** (overlay, palette, or the tree's title bar) opens a webview whose
 purpose is **orientation**: arriving in unfamiliar code and seeing how the app is
-put together. It is drawn from **one** `frx graph --json` read.
+put together. It is drawn from the session's `frx graph --json` — the read the
+tree and the pickers share — and an open Map redraws whenever that read
+changes.
 
 ```mermaid
 flowchart LR
@@ -639,7 +647,8 @@ changes this" is never under a grey line where the bundle is dense.
 
 **Every node opens its source** — a substate its state file, a page its connector,
 a selector the exact getter (every selector in the app shares one file, so the
-file alone answers "which file" and not "which one"). **↻ Refresh** re-reads.
+file alone answers "which file" and not "which one"). **↻ Refresh** re-reads
+the session's graph, so the tree catches up too.
 
 **Unresolved edges are shown.** A diagram reads as exhaustive, so it owes the
 reader a statement of where its own edges are incomplete — the argument the CLI
@@ -695,10 +704,15 @@ shows the ambient health — `$(pass) doctor` when clean, `⚠ N` / red `✗ N`
 otherwise — and clicking it opens the Problems panel. The overlay's **Doctor**
 entry still streams the full report to the FRX output channel.
 
-Auto-fixable findings (a missing generated part, an orphan substate) get a
-**quick-fix lightbulb** — "generate missing code" / "remove orphan substate" —
-that runs `frx doctor --fix` and re-audits. Report-only findings (a route
-without a connector, say) carry no fix.
+Auto-fixable findings (a missing generated part, an orphan substate, stale
+`docs/flows` or `.claude/skills`) get a **quick-fix lightbulb** — "generate
+missing code", "remove orphan substate", "regenerate docs/flows", "update
+.claude/skills" — that runs `frx doctor --fix` and re-audits. Report-only
+findings (a route without a connector, say) carry no fix. The fix and the
+re-audit act on the project the audit read, whichever editor is active — with
+two projects open, "Doctor — fix" used to be able to repair one and re-audit
+the other — and a missing part is handed to a running watch rather than
+stopping it.
 
 **One fixable finding has no lightbulb, and cannot.** An
 [empty artifact folder](https://github.com/pro100andrey/flutter_redux_templates/blob/main/tools/README.md#the-folder-a-substate-leaves-behind) is
@@ -785,8 +799,8 @@ overlay row all call "restart" needed a second one behind it.
 
 - **Persisted per-workspace** — a watch left ON auto-resumes on the next VSCode
   reload (stored in `workspaceState`, not a shared setting).
-- **Skips the build_runner prompt** — while the watch is running, Add Substate /
-  Add Page don't offer to run `build_runner`; the watch regenerates on save.
+- **Skips the build_runner question** — while the watch is running, no writing
+  command asks or passes `-b`; the watch regenerates on save.
 - Watch logs stream to the **FRX watch** output channel (`FRX: Show watch
   output`, also in the overlay once the watch has run).
 - **Builder failures land in the Problems panel** — the watch output is parsed
@@ -804,10 +818,31 @@ overlay row all call "restart" needed a second one behind it.
   ones never do — see [Risk grading](#risk-grading).
 - **Opens the new file** so you can start editing immediately. Always: if you
   scaffolded it, you are about to edit it.
-- **build_runner integration** — generate the freezed part / auto_route class
-  right after (`frx.runBuildRunner`), unless the watch is already running.
+- **build_runner, decided before the run** — see below.
 - **Output channel** — CLI output streams to the **FRX** channel; it pops open
   automatically on failure.
+
+#### build_runner: one decision, before the run
+
+Every writing command runs the CLI with `--json`, and with `-b` when code is to
+be generated — so build_runner runs in the package the CLI wrote to, the way
+the CLI knows to, and a live watch outside the editor is handed the build just
+as it is from a terminal. The file that opens afterwards comes off the same
+result's absolute paths.
+
+Whether to pass `-b` is decided **once, before the command runs**: never for a
+command whose parser has no `-b` (the list comes from the CLI's generated
+contract), never while the watch toggle is running, and otherwise as
+`frx.runBuildRunner` says. In `ask` mode that is a question asked before
+anything is written — for a scaffold, a field, a rename or a removal alike, the
+last two once you press ✓ Apply. A build that fails after the write is reported
+as that — the change stands, the log is in the **FRX** channel — rather than as
+a command that did nothing.
+
+It used to be five policies that disagreed: the scaffolders ran build_runner
+themselves in a package guessed from the human report, **Add field** passed
+`-b` in ask mode without asking, rename read `ask` as never, and remove asked
+after the plan.
 
 ## How it runs the CLI
 
@@ -876,6 +911,12 @@ tells you which of the three you are on:
 $ /home/you/.local/state/Dart/install/bin/frx graph --json --root /repo   (cwd: /repo)
 ```
 
+**A read that never answers is stopped.** The graph, doctor, which, flow and
+upgrade-check reads carry a 120-second deadline, and a project session that
+closes stops the reads it started — before, one hung `frx graph` held every
+later refresh for the rest of the session. Writes carry none: `-b` builds
+inside the command, and that takes as long as it takes.
+
 Either install puts you on the fast path, and the extension finds both with no
 `PATH` edit:
 
@@ -891,16 +932,20 @@ The extension and the CLI share a version and are built on one tag, and the
 editor reads the CLI's contract — the `--kind` sets, the doctor remedy ids —
 out of generated constants. So a Marketplace update landing on a machine whose
 binary was never re-installed offers options that binary rejects, and the only
-symptom was "FRX failed (exit 64)". Once per session, when the binary is
-resolved, the two versions are compared by major.minor: a CLI that is behind
+symptom was "FRX failed (exit 64)". Once per session, when an installed binary
+is resolved, its `--version` and the extension's are compared by major.minor: a
+CLI that is behind
 gets a warning with an **Upgrade frx** action (`frx upgrade`, run from the
 editor); one that is ahead is told to update the extension.
 
-Once a day the extension also asks the installed binary `frx upgrade --check`
-and, when a newer release exists, offers to install it. Installed binaries
-only — the `dart run` fallback has nothing to upgrade — and never a word on
-failure: offline, the release endpoint down and a binary too old to know
-`--check` all look the same from here.
+Once a day the extension also asks the binary it resolved — installed, or the
+one `frx.path` names — `frx upgrade --check`, and when a newer release exists
+offers to install it. Never the `dart run` fallback, which has nothing to
+upgrade: that is told by where the invocation came from rather than by its
+command, since on Windows the fallback runs an absolute `dart.exe` and a check
+for the bare `dart` let it be asked. And never a word on failure: offline, the
+release endpoint down, a binary too old to know `--check` and a check past the
+read deadline all look the same from here.
 
 ## Project detection
 
@@ -920,7 +965,7 @@ gesture](#the-right-click-gesture) for why the entries that did are gone.
 | Setting | Default | Description |
 | --- | --- | --- |
 | `frx.path` | `""` | Explicit path to the `frx` executable. Empty → auto-resolve (see above). |
-| `frx.runBuildRunner` | `ask` | `always` \| `ask` \| `never` — generate code after scaffolding. Ignored while the watch toggle is running. |
+| `frx.runBuildRunner` | `ask` | `always` \| `ask` \| `never` — pass `-b` to a writing command that takes it; `ask` asks before the run. Ignored while the watch toggle is running. |
 | `frx.editorRename` | `true` | Let **F2** on a substate/page symbol rename the whole artifact via `frx rename`. Off → always use the Dart rename. |
 
 **Three, and each describes a real difference.** `frx.path` is the only way to
@@ -990,16 +1035,22 @@ tools/vscode/
 ├── extension.ts            # activation + wiring: services + command registration
 ├── src/
 │   ├── app.ts              # the `App` context every command handler receives
-│   ├── frx.ts              # resolve & run the CLI (Invocation/RunResult), output channel
-│   ├── queries.ts          # typed --json reads (graph/list-*/doctor/which/flow) + plan parse
-│   ├── paths.ts            # workspace-root / package-root finding
+│   ├── session.ts          # one project: its watch, tree, audit, lenses, watchers, refresh
+│   ├── graph_store.ts      # the session's one `frx graph` read, shared by tree, Map, pickers
+│   ├── refresh.ts          # the one place a refresh starts; what counts as generated
+│   ├── project.ts          # which project a command acts on, and the frx it acts with
+│   ├── frx.ts              # resolve & run the CLI (Invocation/RunResult, deadline/abort), output channel
+│   ├── proc.ts             # starting a process: which file `dart` is, how a .bat launches
+│   ├── upgrade_check.ts    # CLI ↔ extension version check, the daily `upgrade --check`
+│   ├── queries.ts          # typed --json reads (graph/doctor/which/flow) + plan parse
+│   ├── paths.ts            # locating the project
 │   ├── discover.ts         # finding the installed CLI (pure: PATH + dart install)
 │   ├── layout.ts           # ordering the picture's columns to reduce crossings (pure)
 │   ├── naming.ts           # casing (camel / pascal / strip*) — pure
 │   ├── config.ts           # typed accessors for the frx.* settings
 │   ├── ui.ts               # prompts, confirms, pickSubstate/pickArtifact, fail
 │   ├── diagnostics.ts      # publishByFile (findings → DiagnosticCollection)
-│   ├── scaffold.ts         # the create-and-wire engine (runScaffold + build_runner)
+│   ├── scaffold.ts         # the create-and-wire engine (runScaffold + the -b decision)
 │   ├── doctor.ts           # doctor audit service (Problems + status chip) + run/fix
 │   ├── watch.ts            # build_runner watch process + status-bar toggle
 │   ├── buildlog.ts         # pure parser: watch output → Problems findings
@@ -1013,8 +1064,9 @@ tools/vscode/
 │   │   └── webview.d.ts    #   acquireVsCodeApi, as the page sees it
 │   ├── flow_view.ts        # FRX Flow: diagram → markdown → the built-in preview
 │   ├── plan_view.ts        # a rename/removal plan → markdown → the same preview
+│   ├── generated/          # contract.ts + graph.d.ts, generated from the CLI (`xtask contract`)
 │   └── commands/           # command handlers on the shared `app` context
-│       ├── create.ts       # substate / page / action / field / selector / tabs
+│       ├── create.ts       # every scaffolder, add-nav and add-package
 │       ├── artifact.ts     # rename / remove
 │       └── menu.ts         # the FRX action overlay
 ├── test/                   # node --test suite (see below)
