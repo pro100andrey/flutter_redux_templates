@@ -102,19 +102,18 @@ class _GraphRead {
           : null;
       graph.addNode(
         GraphNode(
-          id: 'substate:${s.field}',
+          id: NodeId.substate(s.field),
           kind: NodeKind.substate,
           name: s.field,
           file: file?.path,
-          fields: {
-            'type': s.type,
-            // The slice's own fields, off its state class, so a focus on
-            // `console.seq` can be refused when there is no such field —
-            // rather than answered with whatever touches the whole slice,
-            // which reads as "only the persistor" about a typo.
-            if (file != null && file.existsSync())
-              'fields': StateSource(file).fieldNames(className: s.type),
-          },
+          fields: {'type': s.type},
+          // The slice's own fields, off its state class, so a focus on
+          // `console.seq` can be refused when there is no such field —
+          // rather than answered with whatever touches the whole slice,
+          // which reads as "only the persistor" about a typo.
+          stateFields: file != null && file.existsSync()
+              ? StateSource(file).fieldNames(className: s.type)
+              : null,
         ),
       );
     }
@@ -141,7 +140,7 @@ class _GraphRead {
       if (!composed) {
         graph.unresolved.add(
           Unresolved(
-            kind: 'orphan-substate',
+            kind: .orphanSubstate,
             owner: a.id,
             at: a.file,
             expr: a.info.className,
@@ -161,7 +160,7 @@ class _GraphRead {
         graph.addEdge(
           GraphEdge(
             from: a.id,
-            to: 'substate:${w.substate}',
+            to: NodeId.substate(w.substate),
             kind: .writes,
             via: w.label,
           ),
@@ -196,7 +195,7 @@ class _GraphRead {
         case final known?) {
       return (id: known.action.id, inferred: known.inferred);
     }
-    final id = 'action:$className';
+    final id = NodeId.action(className);
     graph
       ..addNode(
         GraphNode(
@@ -208,7 +207,7 @@ class _GraphRead {
       )
       ..unresolved.add(
         Unresolved(
-          kind: 'dispatch-target',
+          kind: .dispatchTarget,
           owner: owner,
           at: at,
           expr: step.target,
@@ -240,7 +239,7 @@ class _GraphRead {
     }
     graph.unresolved.add(
       Unresolved(
-        kind: 'dispatch-target',
+        kind: .dispatchTarget,
         owner: owner,
         at: at,
         expr: step.target,
@@ -301,9 +300,10 @@ class _GraphRead {
   void _addPages() {
     final map = RouteMapReader(workspace, reader: flowReader).read();
     for (final page in map.pages) {
+      final id = NodeId.page(page.page);
       graph.addNode(
         GraphNode(
-          id: 'page:${page.page}',
+          id: id,
           kind: NodeKind.page,
           name: page.page,
           file: page.connectorFile,
@@ -320,12 +320,12 @@ class _GraphRead {
 
       final connectorFile = page.connectorFile;
       if (connectorFile != null) {
-        graph.own(connectorFile, 'page:${page.page}');
+        graph.own(connectorFile, id);
       } else {
         graph.unresolved.add(
           Unresolved(
-            kind: 'route-connector',
-            owner: 'page:${page.page}',
+            kind: .routeConnector,
+            owner: id,
             at: page.routeType,
             why:
                 'the route is registered but has no connector file, so nothing '
@@ -336,12 +336,14 @@ class _GraphRead {
     }
 
     for (final e in map.edges) {
-      if (e.to == null) {
+      final from = NodeId.page(e.from);
+      final to = e.to;
+      if (to == null) {
         graph.unresolved.add(
           Unresolved(
-            kind: 'pop-destination',
-            owner: 'page:${e.from}',
-            at: 'page:${e.from}',
+            kind: .popDestination,
+            owner: from,
+            at: from,
             expr: e.expr,
             why: e.kind == .pop
                 ? 'pop with no single pusher — the destination is whatever is '
@@ -353,8 +355,8 @@ class _GraphRead {
       }
       graph.addEdge(
         GraphEdge(
-          from: 'page:${e.from}',
-          to: 'page:${e.to}',
+          from: from,
+          to: NodeId.page(to),
           kind: .navigates,
           via: e.via,
           condition: e.condition,
@@ -365,7 +367,7 @@ class _GraphRead {
 
     for (final entry in map.flows.entries) {
       final flow = entry.value;
-      final id = 'page:${entry.key}';
+      final id = NodeId.page(entry.key);
       for (final useCase in flow.useCases) {
         // Resolved against the file that holds the dispatch, as the page walk
         // resolved it — a use case on a region against the region's imports —
@@ -389,7 +391,7 @@ class _GraphRead {
       }
 
       final name = artifactNameIn(_consumerAt(file).unit, file);
-      final id = 'service:$name';
+      final id = NodeId.service(name);
       graph
         ..addNode(
           GraphNode(
@@ -419,7 +421,7 @@ class _GraphRead {
       if (persistor == null) {
         continue;
       }
-      final id = 'persistor:${persistor.className}';
+      final id = NodeId.persistor(persistor.className);
       graph
         ..addNode(
           GraphNode(
@@ -441,7 +443,9 @@ class _GraphRead {
           if (!graph.hasSubstate(field)) {
             continue;
           }
-          graph.addEdge(GraphEdge(from: id, to: 'substate:$field', kind: kind));
+          graph.addEdge(
+            GraphEdge(from: id, to: NodeId.substate(field), kind: kind),
+          );
         }
       }
     }
@@ -657,7 +661,7 @@ class _GraphRead {
         graph.addEdge(
           GraphEdge(
             from: id,
-            to: 'substate:${r.substate}',
+            to: NodeId.substate(r.substate),
             kind: EdgeKind.reads,
             via: r.label,
           ),
@@ -714,7 +718,7 @@ class _GraphRead {
 
         graph.unresolved.add(
           Unresolved(
-            kind: 'selector-action',
+            kind: .selectorAction,
             owner: id,
             at: file.path,
             expr: 'isWaitingForType<$className>',
@@ -733,7 +737,7 @@ class _GraphRead {
       if (s.reads.isEmpty && s.waitsForActions.isEmpty && uses.isEmpty) {
         graph.unresolved.add(
           Unresolved(
-            kind: 'selector-body',
+            kind: .selectorBody,
             owner: id,
             at: file.path,
             expr: '${s.type}.${s.getter}',
@@ -837,13 +841,14 @@ class _GraphRead {
     final facade = p.canonicalize(workspace.selectorsFile.path);
     final ui = p.canonicalize(workspace.uiLib.path);
     for (final consumer in consumers.values) {
+      final owner = graph.ownerOf(consumer.path);
       if (consumer.path == facade ||
           p.isWithin(ui, consumer.path) ||
           misplacedSelectorFiles.contains(consumer.path) ||
           // Read by its own reader, which knows `persistDifference` compares
           // slices to save them. Swept again here, `newState.session.token`
-          // read as a use of the field.
-          (graph.ownerOf(consumer.path)?.startsWith('persistor:') ?? false)) {
+          // would read as a use of the field.
+          (owner != null && graph.node(owner)?.kind == NodeKind.persistor)) {
         continue;
       }
       _attribute(
@@ -855,7 +860,7 @@ class _GraphRead {
         (from, r) => graph.addEdge(
           GraphEdge(
             from: from,
-            to: 'substate:${r.substate}',
+            to: NodeId.substate(r.substate),
             kind: .reads,
             via: r.label,
           ),
@@ -991,7 +996,7 @@ class _GraphRead {
       final rel = p.relative(finding.file, from: workspace.root.path);
       graph.unresolved.add(
         Unresolved(
-          kind: 'misplaced-selector',
+          kind: .misplacedSelector,
           owner: 'file:$rel',
           at: finding.file,
           why:
@@ -1022,7 +1027,7 @@ class _GraphRead {
       final rel = p.relative(file.path, from: workspace.root.path);
       graph.unresolved.add(
         Unresolved(
-          kind: 'unparsed-file',
+          kind: .unparsedFile,
           why:
               '$rel does not parse. What frx says about it was read off the '
               'tree the analyzer recovered, so nodes and edges from this file '

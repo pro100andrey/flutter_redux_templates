@@ -11,6 +11,7 @@ import 'package:analyzer/dart/ast/visitor.dart';
 
 import '../flow/flow_model.dart';
 import '../model/selector_shape.dart';
+import 'graph_model.dart';
 import 'state_reads.dart';
 
 /// One getter on a `Select<Pascal>` extension type — or one method, which is
@@ -31,7 +32,7 @@ class SelectorGetter {
 
   /// The node id this getter is filed under — the declaring type, not the type
   /// it is called on, so two extensions on one selector stay distinct.
-  String get id => 'selector:$type.$getter';
+  String get id => NodeId.selector(type, getter);
 
   /// Character offset of the getter's name, for the node's line/column.
   final int offset;

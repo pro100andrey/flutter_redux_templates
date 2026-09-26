@@ -40,6 +40,30 @@ enum NodeKind {
   field,
 }
 
+/// Node ids — `<kind>:<name>` — spelled in one place, so no reader builds one
+/// by hand and none has to read a kind back out of one.
+abstract final class NodeId {
+  const NodeId._();
+
+  static String substate(String field) => _of(NodeKind.substate, field);
+  static String page(String page) => _of(NodeKind.page, page);
+
+  /// An action's id. A modelled action's name is qualified with its
+  /// substate — `ActionIndex` builds those — and a placeholder for one frx
+  /// could not pin to a file is the bare class.
+  static String action(String className) => _of(NodeKind.action, className);
+  static String selector(String type, String getter) =>
+      _of(NodeKind.selector, '$type.$getter');
+  static String service(String name) => _of(NodeKind.service, name);
+  static String persistor(String className) =>
+      _of(NodeKind.persistor, className);
+  static String consumer(String name) => _of(NodeKind.consumer, name);
+  static String field(String substate, String field) =>
+      _of(NodeKind.field, '$substate.$field');
+
+  static String _of(NodeKind kind, String name) => '${kind.name}:$name';
+}
+
 /// One artifact in the graph.
 class GraphNode {
   const GraphNode({
@@ -52,6 +76,7 @@ class GraphNode {
     this.column,
     this.resolved = true,
     this.fields = const {},
+    this.stateFields,
   });
 
   /// `action:logIn.SetEmailAction`, `page:logIn`, `substate:session`.
@@ -84,6 +109,12 @@ class GraphNode {
   /// pages, `type` for substates.
   final Map<String, Object?> fields;
 
+  /// For a substate with a state class of ours, the fields that class
+  /// declares — what a focus on `session.token` is checked against, and what
+  /// the dead-field verdict walks. Null for a framework slice, which has
+  /// nothing to list. `fields` in the JSON.
+  final List<String>? stateFields;
+
   Map<String, Object?> toJson() => {
     'id': id,
     'kind': kind.name,
@@ -94,6 +125,7 @@ class GraphNode {
     if (column != null) 'column': column,
     if (!resolved) 'resolved': false,
     ...fields,
+    if (stateFields != null) 'fields': stateFields,
   };
 }
 
@@ -177,6 +209,38 @@ class GraphEdge {
   };
 }
 
+/// What kind of gap an [Unresolved] entry is, by the name the JSON gives it.
+enum UnresolvedKind {
+  /// A dispatch frx could not pin to an action class in a file.
+  dispatchTarget('dispatch-target'),
+
+  /// A navigation whose destination the source does not state.
+  popDestination('pop-destination'),
+
+  /// A registered route with no connector file to read.
+  routeConnector('route-connector'),
+
+  /// An action under a folder `AppState` does not compose.
+  orphanSubstate('orphan-substate'),
+
+  /// An `isWaitingForType<T>` naming no single action.
+  selectorAction('selector-action'),
+
+  /// A selector whose body frx could follow in no way at all.
+  selectorBody('selector-body'),
+
+  /// A selector declared outside the facade.
+  misplacedSelector('misplaced-selector'),
+
+  /// A file read off the tree the analyzer recovered from broken source.
+  unparsedFile('unparsed-file');
+
+  const UnresolvedKind(this.wireName);
+
+  /// The name in the JSON — what the editor and scripts match on.
+  final String wireName;
+}
+
 /// Something frx saw but could not resolve.
 ///
 /// This is the part a consumer cannot reconstruct: without it, a connection frx
@@ -191,10 +255,7 @@ class Unresolved {
     this.expr,
   });
 
-  /// `dispatch-target`, `pop-destination`, `route-connector`,
-  /// `orphan-substate`, `selector-action`, `selector-body`,
-  /// `misplaced-selector`, `unparsed-file`.
-  final String kind;
+  final UnresolvedKind kind;
 
   /// Why frx stopped, in a sentence a human or an agent can act on.
   final String why;
@@ -215,7 +276,7 @@ class Unresolved {
   final String? expr;
 
   Map<String, Object?> toJson() => {
-    'kind': kind,
+    'kind': kind.wireName,
     'why': why,
     'owner': owner,
     if (at != null) 'at': at,
@@ -490,8 +551,8 @@ class AppGraph {
       if (n.kind != NodeKind.substate) {
         continue;
       }
-      final fields = n.fields['fields'];
-      if (fields is! List<String> || fields.isEmpty) {
+      final fields = n.stateFields;
+      if (fields == null || fields.isEmpty) {
         continue;
       }
 
@@ -534,7 +595,7 @@ class AppGraph {
         }
         out.add((
           node: GraphNode(
-            id: 'field:$substate.$field',
+            id: NodeId.field(substate, field),
             kind: NodeKind.field,
             name: '$substate.$field',
             substate: substate,
@@ -583,11 +644,13 @@ class AppGraph {
     GraphDirection direction = GraphDirection.both,
     String? field,
   }) {
+    final substate = node(id)?.name;
     final edges = field == null
         ? this.edges
         : [
             for (final e in this.edges)
-              if ((e.from != id && e.to != id) || _touchesField(e, id, field))
+              if ((e.from != id && e.to != id) ||
+                  _touchesField(e, substate, field))
                 e,
           ];
 
@@ -666,20 +729,19 @@ class AppGraph {
     if (node.kind != NodeKind.field) {
       return reached.contains(node.id);
     }
-    final substate = 'substate:${node.substate}';
+    final substate = NodeId.substate(node.substate!);
     return reached.contains(substate) &&
         (field == null ||
             substate != id ||
             node.name == '${node.substate}.$field');
   }
 
-  /// Whether an edge at `substate:<name>` concerns [field] of it.
+  /// Whether an edge at the node of [substate] concerns [field] of it.
   ///
   /// `via` on an edge into a substate is the place touched — `console.seq`,
   /// or `console` for the whole slice — and an edge with no `via` at all
   /// (the persistor's) touches the whole slice too.
-  static bool _touchesField(GraphEdge e, String id, String field) {
-    final substate = id.substring(id.indexOf(':') + 1);
+  static bool _touchesField(GraphEdge e, String? substate, String field) {
     final via = e.via;
     return via == null ||
         via == substate ||

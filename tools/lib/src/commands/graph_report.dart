@@ -48,7 +48,7 @@ class GraphReport {
         ..writeln('⚠ ${graph.unresolved.length} unresolved');
       for (final u in graph.unresolved) {
         final where = [
-          u.kind,
+          u.kind.wireName,
           if (u.expr != null) u.expr!,
           if (u.at != null) _short(u.at!),
         ].join('  ');
@@ -108,7 +108,7 @@ class GraphReport {
     if (n.kind != NodeKind.action || substate == null) {
       return n.name;
     }
-    final prefix = 'action:$substate.';
+    final prefix = NodeId.action('$substate.');
     return n.id.startsWith(prefix) ? n.id.substring(prefix.length) : n.name;
   }
 

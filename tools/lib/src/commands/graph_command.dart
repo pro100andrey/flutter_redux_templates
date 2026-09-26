@@ -175,11 +175,11 @@ class GraphCommand extends Command<int> {
     // reads as "only the persistor" about a typo.
     final field = _fieldSpelling.firstMatch(token);
     if (field != null) {
-      final id = 'substate:${Casing.parse(field[1]!).camel}';
+      final id = NodeId.substate(Casing.parse(field[1]!).camel);
       final node = graph.node(id);
       if (node != null) {
-        final fields = node.fields['fields'];
-        if (fields is! List) {
+        final fields = node.stateFields;
+        if (fields == null) {
           throw FrxRefusal(
             '${field[1]} is not a slice of ours — it has no state class to '
             'list the fields of.',
@@ -199,8 +199,8 @@ class GraphCommand extends Command<int> {
     // was read from the same AppState and router the resolver would locate
     // again, and a match is then a node by construction.
     String substateId(Casing name) =>
-        'substate:${SubstateArtifact(name).field}';
-    String pageId(Casing name) => 'page:${PageArtifact(name).name.camel}';
+        NodeId.substate(SubstateArtifact(name).field);
+    String pageId(Casing name) => NodeId.page(PageArtifact(name).name.camel);
     final match = NamingConvention.resolve(
       token,
       isSubstate: (name) => graph.node(substateId(name)) != null,

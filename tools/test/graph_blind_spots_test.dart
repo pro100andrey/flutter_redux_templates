@@ -72,9 +72,7 @@ void main() {
           id: 'substate:logIn',
           kind: NodeKind.substate,
           name: 'logIn',
-          fields: {
-            'fields': ['email', 'password'],
-          },
+          stateFields: ['email', 'password'],
         ),
         GraphNode(
           id: 'action:logIn.SetEmailAction',
@@ -239,7 +237,7 @@ class App { Widget build() => PanelConnector(); }
       final g = read();
       final gap = g.unresolved.where((u) => u.expr == 'given');
       expect(gap, hasLength(1));
-      expect(gap.single.kind, 'dispatch-target');
+      expect(gap.single.kind, UnresolvedKind.dispatchTarget);
       expect(gap.single.owner, 'consumer:PanelConnector');
       // And not a node for a class called `given`.
       expect(g.node('action:given'), isNull);
@@ -326,7 +324,7 @@ class App { build() => MakeConnector(); }
       for (final expr in ['_build()', 'widget.make()']) {
         final gap = g.unresolved.where((u) => u.expr == expr);
         expect(gap, hasLength(1), reason: expr);
-        expect(gap.single.kind, 'dispatch-target');
+        expect(gap.single.kind, UnresolvedKind.dispatchTarget);
         expect(gap.single.owner, 'consumer:MakeConnector');
       }
       expect(g.nodes.where((n) => n.name.contains('_build')), isEmpty);

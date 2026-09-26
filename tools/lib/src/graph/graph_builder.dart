@@ -35,10 +35,13 @@ class GraphBuilder {
 
   bool hasNode(String id) => _nodes.containsKey(id);
 
+  /// The node filed under [id], when one has been added.
+  GraphNode? node(String id) => _nodes[id];
+
   /// Whether `AppState` composes a substate called [field] — the test every
   /// edge into a substate makes, so a `copyWith` field that is not one draws
   /// nothing.
-  bool hasSubstate(String field) => hasNode('substate:$field');
+  bool hasSubstate(String field) => hasNode(NodeId.substate(field));
 
   /// Records that [file] belongs to the node [id].
   void own(String file, String id) => _owners[p.canonicalize(file)] = id;
@@ -58,7 +61,7 @@ class GraphBuilder {
       return owner;
     }
     final name = artifactNameIn(unit, file);
-    final id = 'consumer:$name';
+    final id = NodeId.consumer(name);
     addNode(
       GraphNode(id: id, kind: NodeKind.consumer, name: name, file: file.path),
     );

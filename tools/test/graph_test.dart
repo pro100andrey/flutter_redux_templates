@@ -789,7 +789,7 @@ class HauntAction extends Action {
       expect(node!.substate, isNull, reason: 'it belongs to no substate drawn');
       final gap = g.unresolved.firstWhere(
         (u) =>
-            u.kind == 'orphan-substate' &&
+            u.kind == UnresolvedKind.orphanSubstate &&
             u.owner == 'action:ghost.HauntAction',
         orElse: () => throw StateError('no gap: ${g.unresolved}'),
       );
@@ -926,7 +926,10 @@ class HauntAction extends Action {
         ).map((e) => e.to),
         ['substate:session'],
       );
-      expect(g.unresolved.map((u) => u.kind), isNot(contains('selector-body')));
+      expect(
+        g.unresolved.map((u) => u.kind),
+        isNot(contains(UnresolvedKind.selectorBody)),
+      );
     });
 
     test('a field access is not mistaken for a sibling reference', () {
@@ -1666,12 +1669,12 @@ class _Pong {}
     test('a substate node lists its fields', () {
       final g = _read();
       expect(
-        g.node('substate:session')!.fields['fields'],
+        g.node('substate:session')!.stateFields,
         containsAll(['token', 'locale']),
       );
       expect(
-        g.node('substate:wait')!.fields.containsKey('fields'),
-        isFalse,
+        g.node('substate:wait')!.stateFields,
+        isNull,
         reason: 'a framework slice has no state class of ours',
       );
     });
@@ -2345,7 +2348,7 @@ extension type SelectStray(AppState _state) implements Selector {
     test('is declared as a blind spot, naming the file', () {
       final gaps = read(
         stray: true,
-      ).unresolved.where((u) => u.kind == 'misplaced-selector');
+      ).unresolved.where((u) => u.kind == UnresolvedKind.misplacedSelector);
       expect(gaps, hasLength(1));
       expect(gaps.single.why, contains('stray_selectors.dart'));
     });
@@ -2365,7 +2368,7 @@ extension type SelectStray(AppState _state) implements Selector {
       expect(
         read(
           stray: false,
-        ).unresolved.where((u) => u.kind == 'misplaced-selector'),
+        ).unresolved.where((u) => u.kind == UnresolvedKind.misplacedSelector),
         isEmpty,
       );
     });
