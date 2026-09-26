@@ -33,6 +33,11 @@ export class FrxTreeItem extends vscode.TreeItem {
   /** The artifact's base name, in the casing the CLI resolves. */
   frxName?: string;
   frxKind?: ArtifactKind;
+  /**
+   * The project the row is of — the session's. What an inline action acts
+   * on, rather than whichever project the active editor's file is in.
+   */
+  frxRoot?: string;
   /** Set on a substate row: the id whose children are its actions/selectors. */
   substateOf?: string;
 }
@@ -176,6 +181,7 @@ export class FrxTreeProvider implements vscode.TreeDataProvider<FrxTreeItem> {
     item.contextValue = 'frxSubstate';
     item.frxName = n.name;
     item.frxKind = 'substate';
+    item.frxRoot = this._store.root;
     item.substateOf = expands ? n.name : undefined;
     item.iconPath = new vscode.ThemeIcon('symbol-field');
     this._openOn(item, n);
@@ -189,6 +195,7 @@ export class FrxTreeProvider implements vscode.TreeDataProvider<FrxTreeItem> {
     item.contextValue = 'frxField';
     item.frxName = field;
     item.frxKind = 'field';
+    item.frxRoot = this._store.root;
     item.iconPath = new vscode.ThemeIcon(dead ? 'warning' : 'symbol-variable');
     // The state file: every field of the slice is declared in it.
     this._openOn(item, { file: substate.file });
@@ -202,6 +209,7 @@ export class FrxTreeProvider implements vscode.TreeDataProvider<FrxTreeItem> {
     // The page's own name, which `remove` and `rename` resolve — not its route class.
     item.frxName = n.name;
     item.frxKind = 'page';
+    item.frxRoot = this._store.root;
     item.iconPath = new vscode.ThemeIcon('browser');
     this._openOn(item, n);
     return item;

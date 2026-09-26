@@ -77,6 +77,8 @@ export function ambiguousKinds(stderr: string): ArtifactKind[] {
 export interface ArtifactArg {
   frxName?: string;
   frxKind?: ArtifactKind;
+  /** A tree row's project — see `FrxTreeItem.frxRoot`. */
+  frxRoot?: string;
   name?: string;
   newName?: string;
   kind?: string;
@@ -89,7 +91,8 @@ export interface ArtifactArg {
  * kind is reached by typing its name, which is why the CLI auto-detects.
  */
 export async function removeArtifact(app: App, arg?: ArtifactArg): Promise<void> {
-  const target = await project.resolveTarget(app.context);
+  // A tree row names its own project; anything else acts on the usual one.
+  const target = await project.resolveTarget(app.context, arg?.frxRoot);
   if (!target) return;
   const { targetDir } = target;
 
@@ -131,7 +134,7 @@ export async function removeArtifact(app: App, arg?: ArtifactArg): Promise<void>
               placeHolder: 'Which to remove?',
             },
           );
-          if (pick) await removeArtifact(app, { frxName: name, frxKind: pick.label });
+          if (pick) await removeArtifact(app, { frxName: name, frxKind: pick.label, frxRoot: targetDir });
           return true;
         },
   });
@@ -149,7 +152,7 @@ export async function removeArtifact(app: App, arg?: ArtifactArg): Promise<void>
  * answer for the palette.
  */
 export async function renameArtifact(app: App, arg?: ArtifactArg): Promise<void> {
-  const target = await project.resolveTarget(app.context);
+  const target = await project.resolveTarget(app.context, arg?.frxRoot);
   if (!target) return;
   const { targetDir } = target;
 

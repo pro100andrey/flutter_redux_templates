@@ -162,10 +162,11 @@ export async function addNav(app: App): Promise<void> {
 
 /**
  * Add a ReduxAction into a substate: name + substate + kind. `presetState`
- * (from a tree substate item) skips the substate prompt.
+ * (from a tree substate item) skips the substate prompt; `root`, the row's
+ * project, is where it is added — not the active editor's project.
  */
-export async function addAction(app: App, presetState?: string): Promise<void> {
-  const target = await project.resolveTarget(app.context);
+export async function addAction(app: App, presetState?: string, root?: string): Promise<void> {
+  const target = await project.resolveTarget(app.context, root);
   if (!target) return;
   const { inv, targetDir } = target;
 
@@ -213,10 +214,11 @@ interface SetterPick extends vscode.QuickPickItem {
 
 /**
  * Add a field to an existing substate's freezed state (+ optional setter).
- * `presetState` (from the state-file lens) skips the substate prompt.
+ * `presetState` (from the state-file lens) skips the substate prompt; `root`
+ * as for [addAction].
  */
-export async function addField(app: App, presetState?: string): Promise<void> {
-  const target = await project.resolveTarget(app.context);
+export async function addField(app: App, presetState?: string, root?: string): Promise<void> {
+  const target = await project.resolveTarget(app.context, root);
   if (!target) return;
   const { inv, targetDir } = target;
 
@@ -284,10 +286,11 @@ export async function addField(app: App, presetState?: string): Promise<void> {
 
 /**
  * Add a computed getter to a substate's Select<Pascal> selector.
- * `presetState` (from a lens/tree) skips the substate prompt.
+ * `presetState` (from a lens/tree) skips the substate prompt; `root` as for
+ * [addAction].
  */
-export async function addSelector(app: App, presetState?: string): Promise<void> {
-  const target = await project.resolveTarget(app.context);
+export async function addSelector(app: App, presetState?: string, root?: string): Promise<void> {
+  const target = await project.resolveTarget(app.context, root);
   if (!target) return;
   const { inv, targetDir } = target;
 

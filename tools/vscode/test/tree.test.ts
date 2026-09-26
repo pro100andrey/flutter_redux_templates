@@ -292,6 +292,14 @@ test('a route carries the page\'s own name, which the CLI resolves, not the Rout
   assert.strictEqual(route.frxKind, 'page');
 });
 
+test("the rows an inline action runs on carry the session's project", async () => {
+  const { p } = provider(graphOf({ nodes: [{ ...SUB('logIn', 'LogInState'), fields: ['email'] }, PAGE('home')] }));
+  const [sub] = await of(p, 0);
+  const [route] = await of(p, 1);
+  const [field] = await p.getChildren(sub);
+  assert.deepStrictEqual([sub.frxRoot, route.frxRoot, field.frxRoot], ['/repo', '/repo', '/repo']);
+});
+
 test('the tree does not answer a failed read with another read', async () => {
   // `current()` reads again after a failure; the tree redraws on the store's
   // own event, so asking it here would loop for as long as frx is unreadable.

@@ -7,6 +7,7 @@ import { FAKE_INV, stub, vscode } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
 import artifact = require('../src/commands/artifact');
+import create = require('../src/commands/create');
 import frx = require('../src/frx');
 import plan = require('../src/plan_view');
 import project = require('../src/project');
@@ -106,6 +107,22 @@ test('a build that fails after the apply is reported with it, and the tree still
   assert.deepStrictEqual(errors, [], 'the removal happened; it is not a failed command');
   assert.match(warnings[0] ?? '', /removed "profile" — build_runner failed/);
   assert.strictEqual(a.refreshes, 1);
+});
+
+test("a tree row's inline actions act on the row's project, not the active editor's", async () => {
+  // With the session on A and a file of B in the editor, Remove on A's `home`
+  // ran `remove home --root B`.
+  const roots: unknown[] = [];
+  stub(project, 'resolveTarget', async (_c: unknown, root?: string) => (roots.push(root), null));
+  await artifact.removeArtifact(app(), { frxName: 'home', frxKind: 'page', frxRoot: '/a' });
+  await artifact.renameArtifact(app(), { frxName: 'home', frxKind: 'page', frxRoot: '/a' });
+  await create.addAction(app(), 'profile', '/a');
+  await create.addField(app(), 'profile', '/a');
+  await create.addSelector(app(), 'profile', '/a');
+  assert.deepStrictEqual(roots, ['/a', '/a', '/a', '/a', '/a']);
+
+  await artifact.removeArtifact(app());
+  assert.strictEqual(roots[5], undefined, 'the palette leaves it to the usual resolution');
 });
 
 test('the plan carries the warnings the report does — or stderr, from an older CLI', async () => {
