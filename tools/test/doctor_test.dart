@@ -7,7 +7,9 @@ import 'package:tools/src/ast/source_index.dart';
 import 'package:tools/src/audit/checks.dart';
 import 'package:tools/src/audit/finding.dart';
 import 'package:tools/src/command_runner.dart';
+import 'package:tools/src/commands/doctor_repair.dart';
 import 'package:tools/src/skills/skill_gen.dart';
+import 'package:tools/src/util/console.dart';
 import 'package:tools/src/util/version.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
 
@@ -57,31 +59,185 @@ void main() {
     );
   });
 
-  test('an orphan substate folder is fixable via orphan removal', () async {
-    // A state file whose type isn't composed into AppState.
-    fx.put(
-      'business/lib/redux/ghost/models/ghost_state.dart',
-      'class GhostState {}\n',
+  group('a substate folder AppState does not compose', () {
+    // A state file and an action somebody wrote, whose type is not composed
+    // into AppState. Dead or merely unwired is the one thing the audit cannot
+    // tell, and `--fix` deleted all of it without a preview.
+    void uncomposed() => fx
+      ..put(
+        'business/lib/redux/cart/models/cart_state.dart',
+        'class CartState {}\n',
+      )
+      ..put(
+        'business/lib/redux/cart/actions/add_item_action.dart',
+        'class AddItemAction {}\n',
+      );
+
+    test('is reported with the way out, and carries no fix', () async {
+      uncomposed();
+      final fs = await findings();
+      final f = fs.firstWhere(
+        (f) => '${f['message']}'.contains('redux/cart'),
+        orElse: () => {},
+      );
+      expect(f['fix'], isNull, reason: fs.toString());
+      expect(
+        '${f['message']}',
+        allOf(
+          contains('CartState is not composed into AppState'),
+          contains('frx remove cart --kind substate'),
+        ),
+      );
+    });
+
+    test('survives a --fix that has something else to repair', () async {
+      uncomposed();
+      standInGeneratedParts();
+      // Something fixable beside it, so the repair really runs.
+      Directory(
+        fx.path('business/lib/redux/scrap/models'),
+      ).createSync(recursive: true);
+
+      final res = await runInProcess(fx, ['doctor', '--fix']);
+      expect(res.stdout, contains('removed orphan redux/scrap'));
+      expect(
+        fx.file('business/lib/redux/cart/models/cart_state.dart').existsSync(),
+        isTrue,
+        reason: res.stdout,
+      );
+      expect(
+        fx
+            .file('business/lib/redux/cart/actions/add_item_action.dart')
+            .existsSync(),
+        isTrue,
+      );
+    });
+
+    test('is refused by the repair itself, when handed one', () async {
+      uncomposed();
+      final captured = CapturedConsole();
+      await withConsole(
+        captured,
+        () => repair(
+          FrxWorkspace(fx.root),
+          const [OrphanFix('cart')],
+          skillGen: SkillGen(FrxRunner().visibleCommands),
+        ),
+      );
+      expect(
+        fx.file('business/lib/redux/cart/models/cart_state.dart').existsSync(),
+        isTrue,
+      );
+      expect(
+        captured.errors,
+        allOf(contains('redux/cart'), contains('not repaired')),
+      );
+    });
+  });
+
+  group('a folder AppState still composes is never an orphan', () {
+    // The slice's files emptied out by hand while AppState, the facade and
+    // the change log still compose it. The orphan repair unwired all three —
+    // a live slot, stripped behind a line that said "removed orphan".
+    const store = '''
+class _StateChangeObserver {
+  void observe(AppState prev, AppState next) {
+    pending.changed = <String>[
+      if (prev.logIn != next.logIn) 'logIn',
+    ];
+  }
+}
+''';
+
+    void emptiedLogIn() {
+      standInGeneratedParts();
+      fx.put('business/lib/redux/store.dart', store);
+      fx.file('business/lib/redux/log_in/models/log_in_state.dart')
+        ..deleteSync()
+        ..parent.listSync().whereType<File>().forEach((f) => f.deleteSync());
+    }
+
+    test(
+      'an emptied one carries no fix, and --fix leaves its wiring',
+      () async {
+        emptiedLogIn();
+        final appState = fx.read('business/lib/redux/app_state.dart');
+        final selectors = fx.read('business/lib/redux/selectors.dart');
+
+        final fs = await findings();
+        expect(
+          fs.where((f) => f['fix'] == 'orphan'),
+          isEmpty,
+          reason: fs.toString(),
+        );
+        expect(
+          fs.any(
+            (f) => '${f['message']}'.contains('AppState.logIn (LogInState)'),
+          ),
+          isTrue,
+          reason: 'the missing state class is what is reported',
+        );
+
+        await runInProcess(fx, ['doctor', '--fix']);
+        expect(fx.read('business/lib/redux/app_state.dart'), appState);
+        expect(fx.read('business/lib/redux/selectors.dart'), selectors);
+        expect(fx.read('business/lib/redux/store.dart'), store);
+      },
     );
-    final fs = await findings();
-    expect(
-      fs.any(
-        (f) => f['fix'] == 'orphan' && '${f['message']}'.contains('ghost'),
-      ),
-      isTrue,
-      reason: fs.toString(),
-    );
+
+    test('nor is it one the repair will take when handed it', () async {
+      emptiedLogIn();
+      final appState = fx.read('business/lib/redux/app_state.dart');
+      final selectors = fx.read('business/lib/redux/selectors.dart');
+
+      final captured = CapturedConsole();
+      await withConsole(
+        captured,
+        () => repair(
+          FrxWorkspace(fx.root),
+          const [OrphanFix('log_in')],
+          skillGen: SkillGen(FrxRunner().visibleCommands),
+        ),
+      );
+      expect(captured.errors, contains('AppState still composes it'));
+      expect(fx.read('business/lib/redux/app_state.dart'), appState);
+      expect(fx.read('business/lib/redux/selectors.dart'), selectors);
+      expect(fx.read('business/lib/redux/store.dart'), store);
+      expect(
+        Directory(fx.path('business/lib/redux/log_in')).existsSync(),
+        isTrue,
+      );
+    });
+
+    test('composed by type under another field name, it is live', () async {
+      // `required LogInState session` composes `log_in/` by its type; its
+      // folder name matches no field, and the orphan check read it as dead.
+      standInGeneratedParts();
+      final appState = fx.file('business/lib/redux/app_state.dart');
+      appState.writeAsStringSync(
+        appState
+            .readAsStringSync()
+            .replaceFirst('LogInState logIn', 'LogInState session')
+            .replaceFirst('logIn: LogInState()', 'session: LogInState()'),
+      );
+      final fs = await findings();
+      expect(
+        fs.where((f) => '${f['message']}'.contains('redux/log_in')),
+        isEmpty,
+        reason: fs.toString(),
+      );
+    });
   });
 
   test(
     '--fix unwires an orphan the way remove does, change log included',
     () async {
-      // Taken out of AppState by hand: the folder, its facade block and its
-      // change-log line are what is left composing it.
+      // Taken out of AppState by hand, and its sources with it: build_runner
+      // output, its facade block and its change-log line are what is left.
       fx
         ..put(
-          'business/lib/redux/ghost/models/ghost_state.dart',
-          'class GhostState {}\n',
+          'business/lib/redux/ghost/models/ghost_state.freezed.dart',
+          "part of 'ghost_state.dart';\n",
         )
         ..put('business/lib/redux/store.dart', '''
 class _StateChangeObserver {
@@ -114,6 +270,11 @@ class _StateChangeObserver {
       final store = fx.read('business/lib/redux/store.dart');
       expect(store, isNot(contains('ghost')));
       expect(store, contains("'connectivity'"));
+      expect(
+        res.stdout,
+        allOf(contains('Selectors'), contains('Store')),
+        reason: "an edit to somebody else's file is said, not implied",
+      );
     },
   );
 
@@ -320,15 +481,95 @@ class _StateChangeObserver {
         expect('${f['message']}', contains('1 file(s) remain'));
         expect('${f['file']}', endsWith('set_name_action.dart'));
 
+        // An empty carcass beside it, so `--fix` has a remedy to apply and
+        // the repair really runs: with every part stood in and nothing else
+        // fixable, it stopped at "nothing here is auto-fixable" and this
+        // half passed without the repair ever being asked.
+        final empty = carcass('scrap');
         standInGeneratedParts();
-        await runInProcess(fx, ['doctor', '--fix']);
+        final res = await runInProcess(fx, ['doctor', '--fix']);
+        expect(res.stdout, contains('removed orphan redux/scrap'));
+        expect(empty.existsSync(), isFalse);
         expect(
           dir.existsSync(),
           isTrue,
           reason: 'the fix must leave code alone',
         );
+
+        // And the repair's own guard, for a caller that hands it the folder.
+        final captured = CapturedConsole();
+        await withConsole(
+          captured,
+          () => repair(
+            FrxWorkspace(fx.root),
+            const [OrphanFix('my_profile')],
+            skillGen: SkillGen(FrxRunner().visibleCommands),
+          ),
+        );
+        expect(captured.errors, contains('set_name_action.dart'));
+        expect(
+          fx
+              .file(
+                'business/lib/redux/my_profile/actions/'
+                'set_name_action.dart',
+              )
+              .existsSync(),
+          isTrue,
+        );
       },
     );
+
+    test('one holding only build_runner output is fixable', () async {
+      final dir = carcass(
+        'my_profile',
+        holding: ['models/my_profile_state.freezed.dart'],
+      );
+      final fs = await findings();
+      final f = fs.firstWhere(
+        (f) => '${f['message']}'.contains('my_profile'),
+        orElse: () => {},
+      );
+      expect(f['fix'], 'orphan', reason: fs.toString());
+      expect('${f['message']}', contains('only build_runner output'));
+
+      standInGeneratedParts();
+      await runInProcess(fx, ['doctor', '--fix']);
+      expect(dir.existsSync(), isFalse);
+    });
+
+    test(
+      'one frx cannot name is removed, and stops nothing after it',
+      () async {
+        // `_scratch` spells no substate, and the repair parsed it for the
+        // unwiring: a FormatException that exited 255 and skipped every remedy
+        // after it, and the re-check.
+        final scratch = carcass('_scratch');
+        final after = carcass('my_profile');
+        standInGeneratedParts();
+
+        final res = await runInProcess(fx, ['doctor', '--fix']);
+        expect(res.exitCode, 0, reason: res.stderr);
+        expect(scratch.existsSync(), isFalse);
+        expect(after.existsSync(), isFalse);
+        expect(res.stdout, contains('Re-checking'));
+      },
+    );
+
+    test('one remedy that refuses does not stop the others', () async {
+      final kept = carcass('my_profile', holding: ['actions/a_action.dart']);
+      final empty = carcass('scrap');
+      final captured = CapturedConsole();
+      await withConsole(
+        captured,
+        () => repair(
+          FrxWorkspace(fx.root),
+          const [OrphanFix('my_profile'), OrphanFix('scrap')],
+          skillGen: SkillGen(FrxRunner().visibleCommands),
+        ),
+      );
+      expect(kept.existsSync(), isTrue);
+      expect(empty.existsSync(), isFalse, reason: captured.errors);
+    });
 
     test('a folder that is not a substate is left alone', () async {
       // `common/`, `models/` and `services/` are shared, hold no state file by

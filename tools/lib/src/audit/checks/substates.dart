@@ -6,12 +6,14 @@ import '../../ast/positions.dart';
 import '../../model/substate_artifact.dart';
 import '../../redux/app_state_source.dart';
 import '../../redux/store_source.dart';
+import '../../util/generated_files.dart';
 import '../../util/refusal.dart';
 import '../../workspace/frx_workspace.dart';
 import '../finding.dart';
 
 /// Substates composed into `AppState` must have their state file + freezed
-/// part; substate folders that aren't composed are orphans.
+/// part; substate folders that aren't composed are orphans, and only the ones
+/// holding nothing somebody wrote are `--fix`'s to remove.
 void checkSubstates(FrxWorkspace repo, List<Finding> into) {
   final AppStateSource source;
   try {
@@ -24,7 +26,6 @@ void checkSubstates(FrxWorkspace repo, List<Finding> into) {
   }
 
   final substates = source.readSubstates();
-  final wiredTypes = substates.map((s) => s.type).toSet();
 
   for (final s in substates) {
     // `wait`/framework fields have no substate folder — skip non-…State types.
@@ -59,27 +60,141 @@ void checkSubstates(FrxWorkspace repo, List<Finding> into) {
     }
   }
 
-  // Orphan substate folders (a *_state.dart whose type isn't in AppState),
-  // and — when even that file is gone — what the folder has become.
+  // Every other folder under `redux/` is AppState's or nobody's, and only one
+  // proved to be nobody's is an orphan — see [isComposed]. A folder AppState
+  // still reaches is live wiring whatever is left inside it; what is missing
+  // of it is the loop above's to report.
   for (final dir in repo.substateDirsIn()) {
     final base = p.basename(dir.path);
-    final stateFile = SubstateArtifact.stateFileIn(dir.parent, base).path;
-    if (!File(stateFile).existsSync()) {
-      _checkSubstateCarcass(dir, base, into);
+    if (isComposed(base, substates)) {
       continue;
     }
 
-    final expectedType = SubstateArtifact.parse(base).stateType;
-    if (!wiredTypes.contains(expectedType)) {
+    final files = dir.listSync(recursive: true).whereType<File>().toList();
+    final written = [
+      for (final f in files)
+        if (!isGenerated(f.path)) f,
+    ];
+    final stateFile = SubstateArtifact.stateFileIn(dir.parent, base);
+    if (stateFile.existsSync()) {
+      _reportUncomposed(base, stateFile.path, into);
+    } else if (written.isEmpty) {
+      _reportCarcass(base, files, into);
+    } else {
+      // Something somebody wrote is still in there. Report it and stop:
+      // deleting it is exactly the decision an automatic fix must not make
+      // for you, the way a placement fix would move a deliberately placed
+      // file.
       into.add(
         Finding.warn(
-          'redux/$base — $expectedType is not composed into AppState.',
-          file: stateFile,
-          fix: OrphanFix(base),
+          'redux/$base — no ${base}_state.dart, but ${written.length} '
+          'file(s) remain: what a removed substate left behind.',
+          file: written
+              .firstWhere(
+                (f) => f.path.endsWith('.dart'),
+                orElse: () => written.first,
+              )
+              .path,
         ),
       );
     }
   }
+}
+
+/// Whether `AppState` composes the substate folder [folder], by either of the
+/// two ways it can: a field whose name spells the folder, or a field whose
+/// declared type is the state class the folder's name spells.
+///
+/// Both, because each reader keys on a different one: [checkSubstates] finds
+/// a field's folder by the field's *name*, and a state class kept under a
+/// field named otherwise is composed by its *type*. Either way the folder is
+/// live, and unwiring "its" field by name would strip a slot the app reads.
+///
+/// Asked by the audit before it calls a folder an orphan and by `--fix`
+/// before it removes one, so the two cannot disagree about which is live.
+bool isComposed(String folder, List<Substate> substates) {
+  final expected = substateNamed(folder);
+  for (final s in substates) {
+    if (!s.isSubstate) {
+      continue;
+    }
+    if (substateNamed(s.field)?.folder == folder ||
+        (expected != null && s.type == expected.stateType)) {
+      return true;
+    }
+  }
+  return false;
+}
+
+/// The substate [name] spells, or null when it spells none: a folder called
+/// `_scratch` or `2fa` is walked like any other, and has no casing to derive.
+SubstateArtifact? substateNamed(String name) {
+  try {
+    return SubstateArtifact.parse(name);
+  } on FormatException {
+    return null;
+  }
+}
+
+/// A folder holding a state file that `AppState` does not compose.
+///
+/// Reported, never fixed. The state file and whatever sits beside it —
+/// actions, a hand-written model — are somebody's work, and whether it is
+/// dead or merely unwired is the one thing the audit cannot tell. Deleting it
+/// is `remove`'s job, which previews first; wiring it back is the other
+/// answer.
+void _reportUncomposed(String base, String stateFile, List<Finding> into) {
+  final artifact = substateNamed(base);
+  into.add(
+    Finding.warn(
+      artifact == null
+          ? 'redux/$base — holds a state file AppState does not compose, '
+                'under a name frx cannot address: rename it, or delete it by '
+                'hand.'
+          : 'redux/$base — ${artifact.stateType} is not composed into '
+                'AppState. Wire it back, or delete it deliberately with '
+                '`frx remove $base --kind substate`.',
+      file: stateFile,
+    ),
+  );
+}
+
+/// A folder under `redux/` shaped like a substate whose state file is gone,
+/// holding nothing somebody wrote — no file at all, or only build_runner
+/// output that no source will ever regenerate.
+///
+/// The state file is the only evidence that a folder is a substate, and both
+/// readers keyed on it: the orphan check skipped such a folder, and `remove`
+/// declines to delete one (its guard exists so a forced `--kind substate`
+/// cannot nuke a sibling like `common/`). So the folder became unreportable
+/// and undeletable at the same moment — a carcass. This is the audit's own
+/// hole rather than a new surface: the scan already walks these directories,
+/// and nothing else can say which empty folder is an artifact. A generic
+/// empty-directory sweep is `find -type d -empty`, which is cheaper and would
+/// fire on every scratch folder in the tree.
+///
+/// Git tracks no empty directory, so this never reaches CI. It is a standing
+/// property of a working copy the way an orphaned watch is one of the machine
+/// — and, unlike that one, a fact about the file tree, so it stays in
+/// `--json` and the editor's re-audit on file events picks it up.
+///
+/// Nothing to lose, so `--fix` may take the whole branch. The scan reached
+/// this folder by walking `redux/` through [FrxWorkspace.isSubstateDir], so
+/// `common/`, `models/` and `services/` never arrive here — the guard `remove`
+/// needs against a name it was *handed* has no counterpart here.
+void _reportCarcass(String base, List<File> generated, List<Finding> into) {
+  into.add(
+    Finding.warn(
+      generated.isEmpty
+          ? 'redux/$base — an empty artifact folder: no ${base}_state.dart, '
+                'and no file under it at all.'
+          : 'redux/$base — no ${base}_state.dart, only build_runner output '
+                '(${generated.length} file(s)) generated from one.',
+      // Nothing of anybody's to anchor on: `--fix` removes it, but the
+      // Problems panel cannot squiggle a directory, so no lightbulb offers it.
+      fix: OrphanFix(base),
+    ),
+  );
 }
 
 /// The persistor's change log must name the substates `AppState` composes.
@@ -169,54 +284,4 @@ void checkChangeLog(FrxWorkspace repo, List<Finding> into) {
       );
     }
   }
-}
-
-/// A folder under `redux/` shaped like a substate whose state file is gone.
-///
-/// The state file is the only evidence that a folder is a substate, and both
-/// readers keyed on it: the orphan check above skipped such a folder, and
-/// `remove` declines to delete one (its guard exists so a forced
-/// `--kind substate` cannot nuke a sibling like `common/`). So the folder
-/// became unreportable and undeletable at the same moment — a carcass. This
-/// is the audit's own hole rather than a new surface: the scan already walks
-/// these directories, and nothing else can say which empty folder is an
-/// artifact. A generic empty-directory sweep is `find -type d -empty`, which
-/// is cheaper and would fire on every scratch folder in the tree.
-///
-/// Git tracks no empty directory, so this never reaches CI. It is a standing
-/// property of a working copy the way an orphaned watch is one of the machine
-/// — and, unlike that one, a fact about the file tree, so it stays in
-/// `--json` and the editor's re-audit on file events picks it up.
-void _checkSubstateCarcass(Directory dir, String base, List<Finding> into) {
-  final left = dir.listSync(recursive: true).whereType<File>().toList();
-
-  // Nothing to lose, so `--fix` may take the whole branch. The scan reached
-  // this folder by walking `redux/` through [FrxWorkspace.isSubstateDir], so
-  // `common/`, `models/` and `services/` never arrive here — the guard
-  // `remove` needs against a name it was *handed* has no counterpart here.
-  if (left.isEmpty) {
-    into.add(
-      Finding.warn(
-        'redux/$base — an empty artifact folder: no ${base}_state.dart, and '
-        'no file under it at all.',
-        // No file to anchor on: `--fix` removes it, but the Problems panel
-        // cannot squiggle a directory, so no lightbulb offers it.
-        fix: OrphanFix(base),
-      ),
-    );
-    return;
-  }
-
-  // Something is still in there. Report it and stop: deleting it is exactly
-  // the decision an automatic fix must not make for you, the way a placement
-  // fix would move a deliberately placed file.
-  into.add(
-    Finding.warn(
-      'redux/$base — no ${base}_state.dart, but ${left.length} file(s) '
-      'remain: what a removed substate left behind.',
-      file: left
-          .firstWhere((f) => f.path.endsWith('.dart'), orElse: () => left.first)
-          .path,
-    ),
-  );
 }
