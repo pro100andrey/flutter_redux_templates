@@ -1,6 +1,8 @@
 import 'package:test/test.dart';
 
 import 'support/fixture.dart';
+import 'support/in_process.dart';
+import 'support/parses.dart';
 
 /// `add-field --force` on a field that already exists: rewrite its declaration
 /// rather than answering "already present".
@@ -209,6 +211,45 @@ void main() {
       expect(fx.read(path), contains('Task byId(String id)'));
     });
 
+    test(
+      'an accessor doc naming a type both halves share is retyped once',
+      () async {
+        // The value pass and the key pass both found `[int]` in
+        // `/// Returns [int] value by id` and replaced it twice over one range:
+        // `[Stringk]`. The line names the value; the key is not in it.
+        await tableSubstate();
+        const path = 'business/lib/redux/selectors.dart';
+        fx
+            .file(path)
+            .writeAsStringSync(
+              fx
+                  .read(path)
+                  .replaceFirst(
+                    'IMap<int, Object> get table',
+                    'IMap<int, int> get table',
+                  )
+                  .replaceFirst('[Object] value by id', '[int] value by id')
+                  .replaceFirst('Object byId(int id)', 'int byId(int id)'),
+            );
+
+        final res = await runInProcess(fx, [
+          'add-field',
+          'tasks',
+          'table:IMap<String, Task>',
+          '-d',
+          'IMapConst<String, Task>({})',
+          '--force',
+          '--no-format',
+        ]);
+        expect(res.exitCode, 0, reason: res.stderr);
+
+        final after = fx.read(path);
+        expect(after, contains('/// Returns [Task] value by id'));
+        expect(after, contains('Task byId(String id)'));
+        expectParses(after);
+      },
+    );
+
     test('a named parameter is carried too, not left behind', () async {
       await tableSubstate();
       const path = 'business/lib/redux/selectors.dart';
@@ -302,6 +343,39 @@ void main() {
 
       expect(fx.read(path), contains('Object mine(int id)'));
     });
+  });
+
+  test('a getter doc that names no type is left as written', () async {
+    // `add-selector` writes `/// Returns <getter>`, with no `[…]` reference.
+    // Matched as a bare substring, retyping `points` from `int` to `double`
+    // turned it into `/// Returns podoubles`.
+    Future<void> inProcess(List<String> args) async {
+      final res = await runInProcess(fx, args);
+      expect(res.exitCode, 0, reason: '${args.join(' ')}\n${res.stderr}');
+    }
+
+    await inProcess([
+      'add-field',
+      'log_in',
+      'points:int',
+      '-d',
+      '0',
+      '--no-format',
+    ]);
+    await inProcess([
+      'add-field',
+      'log_in',
+      'points:double',
+      '-d',
+      '0.0',
+      '--force',
+      '--no-format',
+    ]);
+
+    final selectors = fx.read('business/lib/redux/selectors.dart');
+    expect(selectors, contains('double get points'));
+    expect(selectors, contains('/// Returns points\n'));
+    expect(selectors, isNot(contains('podoubles')));
   });
 
   test('a type this project defines brings its import', () async {
