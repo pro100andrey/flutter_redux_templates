@@ -1,12 +1,12 @@
 import 'dart:io';
 
-import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:path/path.dart' as p;
 
 import '../ast/ast_edit.dart';
 import '../ast/file_source.dart';
+import '../ast/source_index.dart';
 import '../workspace/frx_workspace.dart';
 
 /// One line of the persistor's change log: the field it compares, and the name
@@ -190,9 +190,7 @@ class StoreSource extends FileSource {
     required String was,
     required String field,
   }) {
-    final blocks = _blocksIn(
-      parseString(content: content, throwIfDiagnostics: false).unit,
-    );
+    final blocks = _blocksIn(parseText(content));
     if (blocks.length != 1) {
       return content;
     }

@@ -5,11 +5,11 @@
 /// exported from here, because that is where every caller found them.
 library;
 
-import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 
 import 'directives.dart';
+import 'source_index.dart';
 
 export 'edit_outcome.dart';
 
@@ -348,9 +348,7 @@ typedef ImportProbe = bool Function(String body);
     return (source: source, changes: const []);
   }
 
-  final imports = importsOf(
-    parseString(content: source, throwIfDiagnostics: false).unit,
-  );
+  final imports = importsOf(parseText(source));
   final body = applyEdits(source, [
     for (final imp in imports) Edit.replace(imp.offset, imp.end, ''),
   ]);
@@ -397,7 +395,7 @@ typedef ImportProbe = bool Function(String body);
   var result = source;
   final changes = <String>[];
   for (final uri in uris) {
-    final unit = parseString(content: result, throwIfDiagnostics: false).unit;
+    final unit = parseText(result);
     if (importNamed(importsOf(unit), uri) != null) {
       continue;
     }

@@ -38,7 +38,6 @@ library;
 
 import 'dart:io';
 
-import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:path/path.dart' as p;
@@ -46,6 +45,7 @@ import 'package:path/path.dart' as p;
 import 'ast_edit.dart';
 import 'directives.dart';
 import 'library_resolver.dart';
+import 'source_index.dart';
 
 /// Removes the imports of [source] that nothing in it needs any more.
 ///
@@ -70,7 +70,7 @@ import 'library_resolver.dart';
     return (source: source, changes: const []);
   }
 
-  final unit = parseString(content: source, throwIfDiagnostics: false).unit;
+  final unit = parseText(source);
   final imports = importsOf(unit);
   if (imports.isEmpty) {
     return (source: source, changes: const []);
@@ -257,10 +257,7 @@ class _Supply {
       return const {};
     }
 
-    final unit = parseString(
-      content: file.readAsStringSync(),
-      throwIfDiagnostics: false,
-    ).unit;
+    final unit = parseText(file.readAsStringSync());
     final names = declaredNamesIn(unit);
 
     final from = p.dirname(path);

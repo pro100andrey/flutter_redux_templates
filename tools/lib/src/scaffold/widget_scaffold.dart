@@ -1,6 +1,6 @@
-import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/token.dart';
 
+import '../ast/source_index.dart';
 import '../model/widget_artifact.dart';
 import '../util/casing.dart';
 
@@ -54,10 +54,7 @@ class WidgetScaffold {
       dir: 'probe',
     );
     final own = {probe.className, probe.vmClassName};
-    final unit = parseString(
-      content: probe.widget(),
-      throwIfDiagnostics: false,
-    ).unit;
+    final unit = parseText(probe.widget());
     return {
       for (Token token = unit.beginToken; !token.isEof; token = token.next!)
         if (token.type == TokenType.IDENTIFIER &&

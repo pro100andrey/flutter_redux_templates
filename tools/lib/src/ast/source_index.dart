@@ -1,10 +1,11 @@
 /// Reading and parsing a Dart file, in one place.
 ///
-/// Twenty call sites across nine files call `parseString` directly, none of
-/// them caching, and the cost lands where it is felt: `frx graph` parses an
-/// action file four times, `frx doctor` parses the router three times and walks
+/// Parsing is the dear part of reading a file, and parsed wherever it is
+/// needed the cost lands where it is felt: `frx graph` would parse an action
+/// file four times, `frx doctor` the router three times while walking
 /// `app/lib`, `ui/lib` and `business/lib` twice apiece. The editor re-runs the
 /// audit on filesystem events, so that is paid while somebody is typing.
+/// Text that is not a file on disk has [parseText].
 ///
 /// The reader tier — flow, graph, routing, redux — and the audit both read
 /// through it.
@@ -249,6 +250,17 @@ class SourceIndex {
 
 /// A file's text and the tree parsed from exactly that text.
 typedef Snapshot = ({String source, CompilationUnit unit});
+
+/// The tree of [source] — text in hand rather than a file the index caches —
+/// recovered past any syntax error instead of thrown on.
+///
+/// The one spelling of "parse text, tolerate errors" outside the index: a
+/// string an editor is midway through rewriting, a template's output, a
+/// library read for its exported names. None is worth caching, and none is
+/// where strictness belongs — a file frx edits was already read clean through
+/// [SourceIndex.snapshotToEdit], and what an editor re-parses is its own text.
+CompilationUnit parseText(String source) =>
+    parseString(content: source, throwIfDiagnostics: false).unit;
 
 const _zoneKey = #frxSourceIndex;
 
