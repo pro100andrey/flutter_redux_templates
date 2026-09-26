@@ -6,9 +6,7 @@ import 'support/in_process.dart';
 /// `add-action --state` names a substate the way `add-field`'s first argument
 /// does, and is held to the same test: the slice has a state file.
 void main() {
-  late Fixture fx;
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
 
   test('a folder under redux that is not a substate is refused', () async {
     // `common`, `models` and `services` sit beside the substates, and only the

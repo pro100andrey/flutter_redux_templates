@@ -1,11 +1,10 @@
-import 'dart:io';
-
 import 'package:analyzer/dart/analysis/utilities.dart';
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/graph/graph_model.dart';
 import 'package:tools/src/graph/graph_reader.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
+
+import 'support/temp_tree.dart';
 
 /// Shapes of ordinary, live code the graph used to put on its "nothing
 /// reaches" list.
@@ -34,15 +33,12 @@ abstract class AppState with _$AppState {
 
 /// Writes [files] into a fresh workspace and reads its graph.
 AppGraph _graphOf(Map<String, String> files) {
-  final root = Directory.systemTemp.createTempSync('frx_graph_blind_');
-  addTearDown(() => root.deleteSync(recursive: true));
+  final tree = TempTree('frx_graph_blind_');
   final all = {'app/lib/navigation/app_router.dart': _emptyRouter, ...files};
   for (final MapEntry(:key, :value) in all.entries) {
-    File(p.join(root.path, key))
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync(value);
+    tree.put(key, value);
   }
-  return GraphReader(FrxWorkspace.locate(startDir: root.path)).read();
+  return GraphReader(FrxWorkspace.locate(startDir: tree.root.path)).read();
 }
 
 /// A do-nothing action class called [name].

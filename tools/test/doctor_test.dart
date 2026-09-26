@@ -626,9 +626,10 @@ mixin WaitingAction on ReduxAction<AppState> {
       // Plant something a *different* check reports. Asserting on a tree where
       // the other checks are silent anyway proves nothing about isolation —
       // every finding would be the substate check's by default.
-      File(p.join(fx.root.path, 'business/lib/redux/log_in/stray.dart'))
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync('extension type SelectStray(AppState _s) {}\n');
+      fx.put(
+        'business/lib/redux/log_in/stray.dart',
+        'extension type SelectStray(AppState _s) {}\n',
+      );
       final repo = FrxWorkspace(fx.root);
 
       bool mentionsStray(List<Finding> fs) =>

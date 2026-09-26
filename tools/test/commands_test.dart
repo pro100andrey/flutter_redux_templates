@@ -100,9 +100,7 @@ void main() {
         // that *must* go last — the app's own `WaitingAction` — was absent from
         // the command whose job is to say what combines with what. It reads the
         // repo now, which is what `--root` had been accepted and ignored for.
-        fx.file('business/lib/redux/common/action.dart')
-          ..parent.createSync(recursive: true)
-          ..writeAsStringSync('''
+        fx.put('business/lib/redux/common/action.dart', '''
 mixin WaitingAction on ReduxAction<AppState> {
   @override
   Future<void> before() async {
@@ -398,9 +396,10 @@ mixin MarksRowBusy on Action {
         // route class for an unregistered page, so there is nothing to push.
         // Ordered after the connector check, which is why this needs a
         // connector on disk to reach it at all.
-        File(fx.path('app/lib/connectors/stray_page_connector.dart'))
-          ..parent.createSync(recursive: true)
-          ..writeAsStringSync('@RoutePage()\nclass StrayPageConnector {}\n');
+        fx.put(
+          'app/lib/connectors/stray_page_connector.dart',
+          '@RoutePage()\nclass StrayPageConnector {}\n',
+        );
         final r = await runInProcess(fx, ['add-nav', 'log_in', 'stray']);
         expect(r.exitCode, 70);
         expect(r.stderr, contains('not registered'));

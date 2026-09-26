@@ -1,9 +1,8 @@
-import 'dart:io';
-
 import 'package:test/test.dart';
 import 'package:tools/src/redux/app_state_source.dart';
 
 import 'support/parses.dart';
+import 'support/temp_tree.dart';
 
 const _appState = r'''
 import 'package:async_redux/async_redux.dart';
@@ -31,16 +30,13 @@ abstract class AppState with _$AppState {
 ''';
 
 void main() {
-  late Directory dir;
   late AppStateSource source;
 
-  setUp(() {
-    dir = Directory.systemTemp.createTempSync('frx_appstate_');
-    final file = File('${dir.path}/app_state.dart')
-      ..writeAsStringSync(_appState);
-    source = AppStateSource(file);
-  });
-  tearDown(() => dir.deleteSync(recursive: true));
+  setUp(
+    () => source = AppStateSource(
+      TempTree('frx_appstate_').put('app_state.dart', _appState),
+    ),
+  );
 
   test('readSubstates lists the composed fields in source order', () {
     final subs = source.readSubstates();

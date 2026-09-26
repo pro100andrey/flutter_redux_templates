@@ -12,9 +12,7 @@ import 'support/in_process.dart';
 /// that fired on it would fire on the tool's own output. CI wants a yes or no
 /// all the same, and reading it out of a report is how a gate rots.
 void main() {
-  late Fixture fx;
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
 
   test('exits 1 when something is unreached', () async {
     // The fixture's connectors are stubs, so no selector is read by anything.

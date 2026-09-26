@@ -1,12 +1,10 @@
-import 'dart:io';
-
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/model/page_artifact.dart';
 import 'package:tools/src/routing/routes_source.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
 
 import 'support/parses.dart';
+import 'support/temp_tree.dart';
 
 const _appRouter = '''
 import 'package:auto_route/auto_route.dart';
@@ -44,19 +42,28 @@ RouteUnwireResult _unwire(RoutesSource source, String routeType) =>
       repo: FrxWorkspace(source.file.parent),
     );
 
+/// A router registering exactly [routes], in a tree of its own.
+RoutesSource _sourceOf(String routes) => RoutesSource(
+  TempTree('frx_routes_').put('app_router.dart', '''
+class AppRouter extends RootStackRouter {
+  @override
+  List<AutoRoute> get routes => [
+$routes
+  ];
+}
+'''),
+);
+
 void main() {
   _fullPathTests();
   _routeSubclassTests();
-  late Directory dir;
   late RoutesSource source;
 
-  setUp(() {
-    dir = Directory.systemTemp.createTempSync('frx_routes_');
-    final file = File('${dir.path}/app_router.dart')
-      ..writeAsStringSync(_appRouter);
-    source = RoutesSource(file);
-  });
-  tearDown(() => dir.deleteSync(recursive: true));
+  setUp(
+    () => source = RoutesSource(
+      TempTree('frx_routes_').put('app_router.dart', _appRouter),
+    ),
+  );
 
   test('readRoutes lists the registered routes with their paths', () {
     final routes = source.readRoutes();
@@ -166,24 +173,9 @@ class AppRouter extends RootStackRouter {
 }
 
 void _fullPathTests() {
-  RoutesSource sourceOf(String routes) {
-    final dir = Directory.systemTemp.createTempSync('frx_paths_');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    final file = File(p.join(dir.path, 'app_router.dart'))
-      ..writeAsStringSync('''
-class AppRouter extends RootStackRouter {
-  @override
-  List<AutoRoute> get routes => [
-$routes
-  ];
-}
-''');
-    return RoutesSource(file);
-  }
-
   group('fullPath', () {
     test('a tab child hangs off its shell', () {
-      final routes = sourceOf('''
+      final routes = _sourceOf('''
     AutoRoute(page: AccountRoute.page, path: '/account', children: [
       AutoRoute(page: ProfileRoute.page, path: 'profile'),
     ]),
@@ -195,7 +187,7 @@ $routes
     });
 
     test('a child path starting with / ignores its shell', () {
-      final routes = sourceOf('''
+      final routes = _sourceOf('''
     AutoRoute(page: AccountRoute.page, path: '/account', children: [
       AutoRoute(page: RootRoute.page, path: '/root'),
     ]),
@@ -209,7 +201,7 @@ $routes
     });
 
     test('an empty child path is the shell itself', () {
-      final routes = sourceOf('''
+      final routes = _sourceOf('''
     AutoRoute(page: AccountRoute.page, path: '/account', children: [
       AutoRoute(page: ProfileRoute.page, path: ''),
     ]),
@@ -222,7 +214,7 @@ $routes
     });
 
     test('a child of a pathless shell says so instead of guessing', () {
-      final routes = sourceOf('''
+      final routes = _sourceOf('''
     AutoRoute(page: ShellRoute.page, children: [
       AutoRoute(page: TabRoute.page, path: 'tab'),
     ]),
@@ -237,7 +229,7 @@ $routes
     });
 
     test('a relative path at top level is not treated as nested', () {
-      final routes = sourceOf(
+      final routes = _sourceOf(
         "    AutoRoute(page: HomeRoute.page, path: 'home'),\n",
       ).readRoutes();
       // No shell above it, so nothing is missing — it is the path as written.
@@ -245,14 +237,14 @@ $routes
     });
 
     test('a top-level route is its own full path', () {
-      final routes = sourceOf(
+      final routes = _sourceOf(
         "    AutoRoute(page: HomeRoute.page, path: '/home'),\n",
       ).readRoutes();
       expect(routes.single.fullPath, '/home');
     });
 
     test('two levels of nesting compose all the way down', () {
-      final routes = sourceOf('''
+      final routes = _sourceOf('''
     AutoRoute(page: ShopRoute.page, path: '/shop', children: [
       AutoRoute(page: AccountRoute.page, path: 'account', children: [
         AutoRoute(page: ProfileRoute.page, path: 'profile'),
@@ -268,24 +260,9 @@ $routes
 }
 
 void _routeSubclassTests() {
-  RoutesSource sourceOf(String routes) {
-    final dir = Directory.systemTemp.createTempSync('frx_route_kinds_');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    final file = File(p.join(dir.path, 'app_router.dart'))
-      ..writeAsStringSync('''
-class AppRouter extends RootStackRouter {
-  @override
-  List<AutoRoute> get routes => [
-$routes
-  ];
-}
-''');
-    return RoutesSource(file);
-  }
-
   group('route subclasses', () {
     test('every page-carrying subclass registers a route', () {
-      final routes = sourceOf('''
+      final routes = _sourceOf('''
     AutoRoute(page: HomeRoute.page, path: '/home'),
     CustomRoute<void>(
       page: SettingsRoute.page,
@@ -318,7 +295,7 @@ $routes
     });
 
     test('a RedirectRoute registers no page', () {
-      final routes = sourceOf('''
+      final routes = _sourceOf('''
     AutoRoute(page: HomeRoute.page, path: '/home'),
     RedirectRoute(path: '/old-home', redirectTo: '/home'),
 ''').readRoutes();
@@ -329,7 +306,7 @@ $routes
     });
 
     test('a CustomRoute unwires like any other route', () {
-      final source = sourceOf('''
+      final source = _sourceOf('''
     AutoRoute(page: HomeRoute.page, path: '/home'),
     CustomRoute<void>(page: SettingsRoute.page, path: '/settings', opaque: false),
 ''');
@@ -345,7 +322,7 @@ $routes
       // `readRoutes` saw the tab and the unwiring did not: `remove feed` said
       // "route FeedRoute not registered — nothing to unwire", deleted the
       // connector and left the route naming it.
-      final source = sourceOf('''
+      final source = _sourceOf('''
     AutoRoute(page: MainRoute.page, path: '/main', children: [
       AutoRoute(page: FeedRoute.page, path: 'feed'),
       AutoRoute(page: ProfileRoute.page, path: 'profile'),

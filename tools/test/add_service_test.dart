@@ -6,9 +6,7 @@ import 'support/in_process.dart';
 /// `add-service` strips a trailing `Service` from the name — `Sync` and
 /// `SyncService` are one artifact — and strips it once.
 void main() {
-  late Fixture fx;
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
 
   test('the files are where the classes and the import say', () async {
     // Stripped once for the classes and again for the paths, a name ending in

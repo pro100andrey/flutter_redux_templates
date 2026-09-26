@@ -1,12 +1,12 @@
 import 'dart:io';
 
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/ast/ast_edit.dart';
 import 'package:tools/src/routing/nav_source.dart';
 import 'package:tools/src/util/refusal.dart';
 
 import 'support/parses.dart';
+import 'support/temp_tree.dart';
 
 /// A connector exactly as `frx add-page` writes one — the shape every hop
 /// starts from, and the one the wiring has to handle without help.
@@ -63,11 +63,8 @@ class ItemPageConnector extends StatelessWidget {
 }
 ''';
 
-File _tmp(String name, String content) {
-  final dir = Directory.systemTemp.createTempSync('frx_nav_');
-  addTearDown(() => dir.deleteSync(recursive: true));
-  return File(p.join(dir.path, name))..writeAsStringSync(content);
-}
+File _tmp(String name, String content) =>
+    TempTree('frx_nav_').put(name, content);
 
 /// A hop from `CatalogPage`, over [connector] and [page] written to disk —
 /// the editor reads both through the index, as the command has it do.
@@ -253,12 +250,10 @@ class ItemPageConnector extends StatelessWidget {
     test('with no page file there is nothing to half-wire', () {
       // The command skips the page when it is not there, so the connector
       // needs no argument for it either.
-      final dir = Directory.systemTemp.createTempSync('frx_nav_');
-      addTearDown(() => dir.deleteSync(recursive: true));
       final wired =
           NavSource(
             connector: _tmp('catalog_page_connector.dart', _connector),
-            page: File(p.join(dir.path, 'catalog_page.dart')),
+            page: TempTree('frx_nav_').file('catalog_page.dart'),
           ).wireConnector(
             callback: 'onTapItem',
             routeType: 'ItemRoute',

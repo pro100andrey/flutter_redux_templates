@@ -16,10 +16,7 @@ import 'support/in_process.dart';
 /// `flow --routes` draws, and `list-routes` handed the editor a path to
 /// nothing.
 void main() {
-  late Fixture fx;
-
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
 
   /// Moves [page]'s connector into `connectors/auth/` and points the router's
   /// import at it — the move a developer makes by hand, which compiles.

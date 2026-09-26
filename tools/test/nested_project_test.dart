@@ -16,30 +16,24 @@ import 'support/in_process.dart';
 /// `frx doctor` run inside such a project reported an orphan belonging to the
 /// repository above it, and `--fix` deleted it.
 void main() {
-  late Fixture outer;
+  final outer = useFixture();
   late Directory inner;
 
   setUp(() {
-    outer = Fixture.create();
     // An orphan in the outer repo: a substate folder with a state file, never
     // composed into its `AppState`. This is what `--fix` used to reach for.
-    File(
-        p.join(
-          outer.root.path,
-          'business/lib/redux/ghost/models/ghost_state.dart',
-        ),
-      )
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync('class GhostState {}\n');
+    outer.put(
+      'business/lib/redux/ghost/models/ghost_state.dart',
+      'class GhostState {}\n',
+    );
 
     // An inner project: a router, and no business tree at all.
-    inner = Directory(p.join(outer.root.path, 'example'))..createSync();
-    File(p.join(inner.path, 'app/lib/navigation/app_router.dart'))
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync(outer.read('app/lib/navigation/app_router.dart'));
+    inner = Directory(outer.path('example'));
+    outer.put(
+      'example/app/lib/navigation/app_router.dart',
+      outer.read('app/lib/navigation/app_router.dart'),
+    );
   });
-
-  tearDown(() => outer.dispose());
 
   Future<List<Map<String, Object?>>> findings() async {
     final r = await runInProcess(outer, [

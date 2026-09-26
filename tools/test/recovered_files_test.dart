@@ -15,16 +15,11 @@ import 'support/in_process.dart';
 /// answers confidently, and nothing said which answers came from a file that
 /// does not compile.
 void main() {
-  late Fixture fx;
-
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
 
   /// An action whose reducer is missing its closing brace.
   void breakAnAction() {
-    fx.file('business/lib/redux/log_in/actions/broken_action.dart')
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync('''
+    fx.put('business/lib/redux/log_in/actions/broken_action.dart', '''
 class BrokenAction extends Action {
   @override
   AppState reduce() {
@@ -90,9 +85,10 @@ class BrokenAction extends Action {
     // A file the placement sweep's text pre-filter selects, so the audit really
     // does parse it. An action file it never parses is the graph's to report —
     // the bound this finding is deliberately scoped to.
-    fx.file('ui/lib/stray.dart')
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync('extension type SelectStray(AppState _state) {\n');
+    fx.put(
+      'ui/lib/stray.dart',
+      'extension type SelectStray(AppState _state) {\n',
+    );
 
     final r = await runInProcess(fx, ['doctor', '--json']);
     final about = ((jsonDecode(r.stdout) as Map)['findings'] as List)

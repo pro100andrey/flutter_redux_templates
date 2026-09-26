@@ -10,6 +10,8 @@ import 'package:tools/src/redux/app_state_source.dart';
 import 'package:tools/src/routing/routes_source.dart';
 import 'package:tools/src/util/casing.dart';
 
+import 'support/temp_tree.dart';
+
 void main() {
   group('SubstateArtifact', () {
     final a = SubstateArtifact.parse('forgot password');
@@ -97,20 +99,14 @@ void main() {
   });
 
   group('TargetResolver.resolve', () {
-    late Directory dir;
+    late TempTree tree;
+    setUp(() => tree = TempTree('frx_resolver_'));
 
-    setUp(() => dir = Directory.systemTemp.createTempSync('frx_resolver_'));
-    tearDown(() => dir.deleteSync(recursive: true));
+    AppStateSource appStateWith(String body) =>
+        AppStateSource(tree.put('app_state.dart', body));
 
-    AppStateSource appStateWith(String body) {
-      final f = File('${dir.path}/app_state.dart')..writeAsStringSync(body);
-      return AppStateSource(f);
-    }
-
-    RoutesSource routesWith(String body) {
-      final f = File('${dir.path}/app_router.dart')..writeAsStringSync(body);
-      return RoutesSource(f);
-    }
+    RoutesSource routesWith(String body) =>
+        RoutesSource(tree.put('app_router.dart', body));
 
     const appState = r'''
 @freezed

@@ -49,10 +49,7 @@ dev_dependencies:
 ''';
 
 void main() {
-  late Fixture fx;
-
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
 
   /// Removes an optional package from the fixture, which ships the full set.
   ///

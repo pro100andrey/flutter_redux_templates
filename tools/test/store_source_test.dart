@@ -15,10 +15,7 @@ import 'support/parses.dart';
 /// this list existed, so a substate it created was invisible to the trace from
 /// the moment it was created, and a renamed one kept printing its old name.
 void main() {
-  late Fixture fx;
-
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
 
   /// Writes an observer holding [fields], in the shape the template ships.
   void store(
@@ -26,9 +23,7 @@ void main() {
     String prev = 'prev',
     String next = 'next',
   }) {
-    fx.file('business/lib/redux/store.dart')
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync('''
+    fx.put('business/lib/redux/store.dart', '''
 class _StateChangeObserver {
   void observe(AppState $prev, AppState $next) {
     pending.changed = <String>[
@@ -58,9 +53,7 @@ ${fields.map((f) => "      if ($prev.$f != $next.$f) '$f',").join('\n')}
     });
 
     test('a list that only rhymes is not it', () {
-      fx.file('business/lib/redux/store.dart')
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync('''
+      fx.put('business/lib/redux/store.dart', '''
 final xs = <String>[
   if (prev.logIn != next.logIn) 'logIn',
   if (a.b != c.d) 'mixed',
@@ -121,15 +114,14 @@ final xs = <String>[
       // A field and a stale label naming it, side by side at the end of a list
       // `dart format` collapsed onto one line: each removal alone claims the
       // comma between them, and applied together they took the `]`.
-      fx.file('business/lib/redux/store.dart')
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync(
-          'void observe() {\n'
-          "  pending.changed = <String>[if (prev.cart != next.cart) 'cart', "
-          "if (prev.signIn != next.signIn) 'logIn', "
-          "if (prev.logIn != next.logIn) 'logIn'];\n"
-          '}\n',
-        );
+      fx.put(
+        'business/lib/redux/store.dart',
+        'void observe() {\n'
+            "  pending.changed = <String>[if (prev.cart != next.cart) 'cart', "
+            "if (prev.signIn != next.signIn) 'logIn', "
+            "if (prev.logIn != next.logIn) 'logIn'];\n"
+            '}\n',
+      );
       final out = source().unwire(field: 'logIn');
       expect(out.changes, hasLength(2));
       expect(
@@ -271,9 +263,7 @@ void observe() {
       // `final changed = <String>[…]; pending.changed = changed;` had no block
       // at all — indistinguishable from opting out — and a lone rhyming
       // assignment elsewhere then silently became one.
-      fx.file('business/lib/redux/store.dart')
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync('''
+      fx.put('business/lib/redux/store.dart', '''
 void observe(AppState prev, AppState next) {
   final changed = <String>[
     if (prev.logIn != next.logIn) 'logIn',
@@ -288,9 +278,7 @@ void observe(AppState prev, AppState next) {
     test('a returned list of the same shape is not the block', () {
       // The block is a value *given* to the pending record. A helper that
       // returns one is the commonest way to rhyme with it.
-      fx.file('business/lib/redux/store.dart')
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync('''
+      fx.put('business/lib/redux/store.dart', '''
 List<String> diff(Foo a, Foo b) => <String>[
   if (a.dark != b.dark) 'dark',
 ];

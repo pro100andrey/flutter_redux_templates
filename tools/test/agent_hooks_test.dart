@@ -1,28 +1,19 @@
-import 'dart:io';
-
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/audit/checks.dart';
 import 'package:tools/src/audit/finding.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
+
+import 'support/temp_tree.dart';
 
 /// A hook whose script is not where the settings file says fails *open*: the
 /// tool call it exists to refuse simply succeeds, and nothing anywhere says so.
 /// That is the one failure mode a guard must not have, and the only way to see
 /// it is to look.
 void main() {
-  late Directory root;
+  late TempTree tree;
+  setUp(() => tree = TempTree('frx_hooks_'));
 
-  setUp(() => root = Directory.systemTemp.createTempSync('frx_hooks_'));
-  tearDown(() => root.deleteSync(recursive: true));
-
-  void put(String rel, String body) {
-    File(p.join(root.path, rel))
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync(body);
-  }
-
-  void settings(String command) => put('.claude/settings.json', '''
+  void settings(String command) => tree.put('.claude/settings.json', '''
 {
   "hooks": {
     "PreToolUse": [
@@ -37,13 +28,13 @@ void main() {
 
   List<Finding> run() {
     final found = <Finding>[];
-    checkAgentHooks(FrxWorkspace(root), found);
+    checkAgentHooks(FrxWorkspace(tree.root), found);
     return found;
   }
 
   test('a hook whose script is there says nothing', () {
     settings(r'$CLAUDE_PROJECT_DIR/.claude/hooks/guard.sh');
-    put('.claude/hooks/guard.sh', '#!/bin/bash\n');
+    tree.put('.claude/hooks/guard.sh', '#!/bin/bash\n');
     expect(run(), isEmpty);
   });
 
@@ -61,7 +52,7 @@ void main() {
     // the directory holding `.claude/`, which is already the project, so the
     // prefix is counted twice and the hook resolves to nothing.
     settings(r'$CLAUDE_PROJECT_DIR/apps/tm_console/.claude/hooks/guard.sh');
-    put('.claude/hooks/guard.sh', '#!/bin/bash\n');
+    tree.put('.claude/hooks/guard.sh', '#!/bin/bash\n');
     final found = run();
     expect(found, hasLength(1));
     expect(found.single.message, contains('apps/tm_console/.claude/hooks'));
@@ -69,7 +60,7 @@ void main() {
 
   test('a path relative to the project resolves too', () {
     settings('.claude/hooks/guard.sh');
-    put('.claude/hooks/guard.sh', '#!/bin/bash\n');
+    tree.put('.claude/hooks/guard.sh', '#!/bin/bash\n');
     expect(run(), isEmpty);
   });
 
@@ -79,14 +70,14 @@ void main() {
   });
 
   test('settings without a hooks block is not a finding', () {
-    put('.claude/settings.json', '{ "model": "opus" }');
+    tree.put('.claude/settings.json', '{ "model": "opus" }');
     expect(run(), isEmpty);
   });
 
   test('unreadable settings are reported rather than skipped', () {
     // Invalid JSON means *every* hook it declares is off, which is a bigger
     // silence than one missing script.
-    put('.claude/settings.json', '{ "hooks": ');
+    tree.put('.claude/settings.json', '{ "hooks": ');
     final found = run();
     expect(found, hasLength(1));
     expect(found.single.message, contains('not valid JSON'));
@@ -109,7 +100,8 @@ void main() {
   });
 
   test('every declared hook is checked, not just the first', () {
-    put('.claude/settings.json', r'''
+    tree
+      ..put('.claude/settings.json', r'''
 {
   "hooks": {
     "PreToolUse": [
@@ -120,8 +112,8 @@ void main() {
     ]
   }
 }
-''');
-    put('.claude/hooks/a.sh', '#!/bin/bash\n');
+''')
+      ..put('.claude/hooks/a.sh', '#!/bin/bash\n');
     final found = run();
     expect(found, hasLength(1));
     expect(found.single.message, contains('PostToolUse'));

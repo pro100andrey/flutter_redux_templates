@@ -1,20 +1,15 @@
-import 'dart:io';
-
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/ast/vm_reader.dart';
+
+import 'support/temp_tree.dart';
 
 /// Reading a render model out of source is what the view-model equality check
 /// from: the fields decide the sample values and which variants are worth
 /// showing, and `props` decides whether the model tells the truth in `==`.
 void main() {
   /// Every view-model in [source], read as the audit reads one: from a file.
-  List<ViewModel> models(String source) {
-    final dir = Directory.systemTemp.createTempSync('frx_vm_');
-    addTearDown(() => dir.deleteSync(recursive: true));
-    final file = File(p.join(dir.path, 'card.dart'))..writeAsStringSync(source);
-    return viewModelsOfFile(file);
-  }
+  List<ViewModel> models(String source) =>
+      viewModelsOfFile(TempTree('frx_vm_').put('card.dart', source));
 
   /// The view-model [className] in [source], or null.
   ViewModel? find(String source, String className) =>

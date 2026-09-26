@@ -12,6 +12,8 @@ import 'package:tools/src/engine/dart_process.dart';
 import 'package:tools/src/util/console.dart';
 import 'package:tools/src/util/refusal.dart';
 
+import 'support/temp_tree.dart';
+
 /// A second build_runner asks a running one to exit, so every path through
 /// [runBuild] has to stand down while a watch is up.
 void main() {
@@ -127,19 +129,15 @@ void main() {
     // What a probe project measured: `frx batch -b` stood down for a watch
     // running in a different repository two directories away, reported
     // "handing the build to it", exited 0, and generated nothing here.
-    final elsewhere = Directory.systemTemp.createTempSync('frx_other_');
-    final script = File(p.join(elsewhere.path, 'build_runner_far.sh'))
-      ..writeAsStringSync('sleep 20\n');
+    final elsewhere = TempTree('frx_other_');
+    final script = elsewhere.put('build_runner_far.sh', 'sleep 20\n');
     final live = await Process.start('sh', [
       script.path,
       'watch',
-    ], workingDirectory: elsewhere.path);
-    addTearDown(() {
-      live.kill(ProcessSignal.sigkill);
-      if (elsewhere.existsSync()) {
-        elsewhere.deleteSync(recursive: true);
-      }
-    });
+    ], workingDirectory: elsewhere.root.path);
+    // Registered after the tree's, so it runs first: the watch goes before
+    // the directory it runs in.
+    addTearDown(() => live.kill(ProcessSignal.sigkill));
     await Future<void>.delayed(const Duration(milliseconds: 400));
 
     expect(
@@ -153,7 +151,7 @@ void main() {
       reason: 'it is watching somewhere else, so it is not our build partner',
     );
     expect(
-      buildRunnerWatchPid(within: elsewhere.path),
+      buildRunnerWatchPid(within: elsewhere.root.path),
       live.pid,
       reason: 'and it is very much the build partner of the tree it is in',
     );
@@ -224,23 +222,24 @@ void main() {
   });
 
   group('with a stand-in dart', () {
-    late Directory dir;
+    late TempTree tree;
     late File log;
 
     /// An executable that records each command line it is given, one per
     /// line, then runs [then].
     DartTool standIn({String then = 'exit 0', int? lineLimit}) {
-      final script = File(p.join(dir.path, 'dart'))
-        ..writeAsStringSync('#!/bin/sh\necho "\$@" >> "${log.path}"\n$then\n');
+      final script = tree.put(
+        'dart',
+        '#!/bin/sh\necho "\$@" >> "${log.path}"\n$then\n',
+      );
       Process.runSync('chmod', ['+x', script.path]);
       return DartTool(script.path, lineLimit: lineLimit);
     }
 
     setUp(() {
-      dir = Directory.systemTemp.createTempSync('frx_dart_stand_in_');
-      log = File(p.join(dir.path, 'calls.log'));
+      tree = TempTree('frx_dart_stand_in_');
+      log = tree.file('calls.log');
     });
-    tearDown(() => dir.deleteSync(recursive: true));
 
     test(
       'a format too long for one command line is split into several',
@@ -269,7 +268,7 @@ void main() {
       final built = await withDartTool(
         standIn(then: 'cat >/dev/null'),
         () => runBuild(
-          BuildStep.build(dir.path, nextHint: 'regenerate the parts'),
+          BuildStep.build(tree.root.path, nextHint: 'regenerate the parts'),
           enabled: true,
           watching: false,
           report: false,

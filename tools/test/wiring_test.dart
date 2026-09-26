@@ -6,6 +6,8 @@ import 'package:tools/src/ast/ast_edit.dart';
 import 'package:tools/src/commands/wiring.dart';
 import 'package:tools/src/util/console.dart';
 
+import 'support/temp_tree.dart';
+
 /// An [EditOutcome] with no source module behind it. The point of naming the
 /// shape is that the derivations do not care which one produced it.
 class _Outcome implements EditOutcome {
@@ -24,17 +26,14 @@ class _Outcome implements EditOutcome {
 }
 
 void main() {
-  late Directory dir;
   late File file;
   late File other;
 
   setUp(() {
-    dir = Directory.systemTemp.createTempSync('frx_wiring_');
-    file = File('${dir.path}/a.dart')..writeAsStringSync('before a\n');
-    other = File('${dir.path}/b.dart')..writeAsStringSync('before b\n');
+    final tree = TempTree('frx_wiring_');
+    file = tree.put('a.dart', 'before a\n');
+    other = tree.put('b.dart', 'before b\n');
   });
-
-  tearDown(() => dir.deleteSync(recursive: true));
 
   String narrating(void Function() body) {
     final captured = CapturedConsole();

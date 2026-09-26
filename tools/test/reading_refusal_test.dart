@@ -1,9 +1,8 @@
-import 'dart:io';
-
 import 'package:test/test.dart';
 
 import 'support/fixture.dart';
 import 'support/in_process.dart';
+import 'support/temp_tree.dart';
 
 /// `flow` and `graph` refuse the way every other command does: `✗ <message>`
 /// on stderr and 70, from the runner.
@@ -13,10 +12,7 @@ import 'support/in_process.dart';
 /// reader reached the runner, one the command raised itself did not — and
 /// whoever reads stderr could not tell which rule a line followed.
 void main() {
-  late Fixture fx;
-
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
 
   Future<void> refuses(List<String> args, String message) async {
     final r = await runInProcess(fx, args);
@@ -27,16 +23,15 @@ void main() {
   }
 
   group('flow', () {
-    test('outside a project', () {
-      final empty = Directory.systemTemp.createTempSync('frx_no_project_');
-      addTearDown(() => empty.deleteSync(recursive: true));
-      return refuses([
+    test(
+      'outside a project',
+      () => refuses([
         'flow',
         '--routes',
         '--root',
-        empty.path,
-      ], 'Could not find the monorepo root');
-    });
+        TempTree('frx_no_project_').root.path,
+      ], 'Could not find the monorepo root'),
+    );
 
     test('a page that is not there', () async {
       await refuses(['flow', 'nowhere'], 'no page "nowhere"');
@@ -56,15 +51,14 @@ void main() {
   });
 
   group('graph', () {
-    test('outside a project', () {
-      final empty = Directory.systemTemp.createTempSync('frx_no_project_');
-      addTearDown(() => empty.deleteSync(recursive: true));
-      return refuses([
+    test(
+      'outside a project',
+      () => refuses([
         'graph',
         '--root',
-        empty.path,
-      ], 'Could not find the monorepo root');
-    });
+        TempTree('frx_no_project_').root.path,
+      ], 'Could not find the monorepo root'),
+    );
 
     test('a focus that names nothing', () async {
       await refuses(['graph', '--focus', 'nope'], 'nothing in the graph');

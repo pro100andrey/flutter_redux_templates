@@ -15,9 +15,7 @@ import 'support/in_process.dart';
 /// 3 action, 4 tabs, 5 model, 6 enum, 7 widget, 8 connector, 9 service,
 /// 10 retrofit, 11 theme-extension.
 void main() {
-  late Fixture fx;
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
 
   test('substate: kind and no build_runner become add-substate -k', () async {
     final r = await runInProcess(

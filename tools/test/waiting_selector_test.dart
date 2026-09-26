@@ -15,10 +15,7 @@ import 'support/in_process.dart';
 /// the template, where four of six computed selectors are this idiom by hand,
 /// one per waiting action.
 void main() {
-  late Fixture fx;
-
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
 
   String selectors() => fx.read('business/lib/redux/selectors.dart');
 

@@ -8,6 +8,7 @@ import 'package:tools/src/workspace/frx_workspace.dart';
 
 import 'support/fixture.dart';
 import 'support/in_process.dart';
+import 'support/temp_tree.dart';
 
 /// Code that is wired, compiles, and sits in the wrong place.
 ///
@@ -17,19 +18,11 @@ import 'support/in_process.dart';
 /// near misses: the file the architecture puts exactly where it belongs, and
 /// the prose that mentions an annotation without carrying one.
 void main() {
-  late Directory root;
-
-  setUp(() => root = Directory.systemTemp.createTempSync('frx_placement_'));
-  tearDown(() => root.deleteSync(recursive: true));
-
-  void put(String rel, String content) {
-    File(p.join(root.path, rel))
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync(content);
-  }
+  late TempTree tree;
+  setUp(() => tree = TempTree('frx_placement_'));
 
   List<PlacementFinding> scan({Set<PlacementRule> silenced = const {}}) =>
-      placementFindings(FrxWorkspace(root), silenced: silenced);
+      placementFindings(FrxWorkspace(tree.root), silenced: silenced);
 
   Set<PlacementRule> rulesFrom(List<PlacementFinding> found) =>
       found.map((f) => f.rule).toSet();
@@ -44,8 +37,9 @@ extension type SelectLogIn(AppState _state) implements Selector {
 
   group('a selector outside the facade', () {
     test('is reported', () {
-      put('business/lib/redux/selectors.dart', facadeSource);
-      put('business/lib/redux/log_in/extra_selectors.dart', '''
+      tree
+        ..put('business/lib/redux/selectors.dart', facadeSource)
+        ..put('business/lib/redux/log_in/extra_selectors.dart', '''
 extension type SelectLogInExtra(AppState _state) implements Selector {
   bool get isReady => _state.logIn.email != null;
 }
@@ -61,8 +55,9 @@ extension type SelectLogInExtra(AppState _state) implements Selector {
       // case it exists for: dropping `implements Selector` is the easiest half
       // to forget, and it is the half that actually puts the getters on the
       // facade. Recognition has to be wider than generation.
-      put('business/lib/redux/selectors.dart', facadeSource);
-      put('business/lib/redux/log_in/stray_selectors.dart', '''
+      tree
+        ..put('business/lib/redux/selectors.dart', facadeSource)
+        ..put('business/lib/redux/log_in/stray_selectors.dart', '''
 extension type SelectStray(AppState _state) {
   String? get email => _state.logIn.email;
 }
@@ -77,8 +72,9 @@ extension type SelectStray(AppState _state) {
       // it lands on every consumer that mixes it in. Widening the name test
       // once dropped this case, which is the direction that matters least to
       // get right and most to notice.
-      put('business/lib/redux/selectors.dart', facadeSource);
-      put('app/lib/more.dart', '''
+      tree
+        ..put('business/lib/redux/selectors.dart', facadeSource)
+        ..put('app/lib/more.dart', '''
 extension MoreSelectors on Selectors {
   bool get ready => true;
 }
@@ -87,8 +83,9 @@ extension MoreSelectors on Selectors {
     });
 
     test('so is a composite on a substate selector, not just on Select', () {
-      put('business/lib/redux/selectors.dart', facadeSource);
-      put('app/lib/extras.dart', '''
+      tree
+        ..put('business/lib/redux/selectors.dart', facadeSource)
+        ..put('app/lib/extras.dart', '''
 extension SelectLogInExtras on SelectLogIn {
   bool get canSubmit => email != null;
 }
@@ -97,8 +94,9 @@ extension SelectLogInExtras on SelectLogIn {
     });
 
     test('so is a composite added as an extension on Select', () {
-      put('business/lib/redux/selectors.dart', facadeSource);
-      put('app/lib/composites.dart', '''
+      tree
+        ..put('business/lib/redux/selectors.dart', facadeSource)
+        ..put('app/lib/composites.dart', '''
 extension SelectComposites on Select {
   bool get canEnterApp => true;
 }
@@ -107,7 +105,7 @@ extension SelectComposites on Select {
     });
 
     test('the facade itself is not reported', () {
-      put('business/lib/redux/selectors.dart', facadeSource);
+      tree.put('business/lib/redux/selectors.dart', facadeSource);
       expect(scan(), isEmpty);
     });
 
@@ -116,8 +114,9 @@ extension SelectComposites on Select {
       // new word. `Selectable` is an ordinary Dart name that happens to begin
       // with the same six letters, and `on String` is not a selector however
       // the extension is called.
-      put('business/lib/redux/selectors.dart', facadeSource);
-      put('ui/lib/widgets/selectable.dart', '''
+      tree
+        ..put('business/lib/redux/selectors.dart', facadeSource)
+        ..put('ui/lib/widgets/selectable.dart', '''
 extension type Selectable(String _s) {
   String get label => _s;
 }
@@ -132,14 +131,14 @@ extension StringSelectHelpers on String {
 
   group('an action file outside its actions directory', () {
     test('is reported', () {
-      put('business/lib/redux/log_in/set_email_action.dart', 'class X {}');
+      tree.put('business/lib/redux/log_in/set_email_action.dart', 'class X {}');
       final found = scan();
       expect(rulesFrom(found), {PlacementRule.actionOutsideActionsDir});
       expect(found.single.message, contains('redux/<substate>/actions/'));
     });
 
     test('one in the right place is not', () {
-      put(
+      tree.put(
         'business/lib/redux/log_in/actions/set_email_action.dart',
         'class X {}',
       );
@@ -148,7 +147,10 @@ extension StringSelectHelpers on String {
 
     test('one under a non-substate folder is reported', () {
       // `redux/services/actions/` is not a substate's actions directory.
-      put('business/lib/redux/services/actions/poll_action.dart', 'class X {}');
+      tree.put(
+        'business/lib/redux/services/actions/poll_action.dart',
+        'class X {}',
+      );
       expect(rulesFrom(scan()), {PlacementRule.actionOutsideActionsDir});
     });
 
@@ -157,19 +159,19 @@ extension StringSelectHelpers on String {
       // substate's, and the architecture puts it exactly there. A rule that
       // reported it would be wrong about a correct file — which is the whole
       // reason this one is scoped to the business package.
-      put('app/lib/navigation/go_action.dart', 'class GoAction {}');
+      tree.put('app/lib/navigation/go_action.dart', 'class GoAction {}');
       expect(scan(), isEmpty);
     });
 
     test("generated output is nobody's placement decision", () {
-      put('business/lib/redux/stray_action.freezed.dart', 'class X {}');
+      tree.put('business/lib/redux/stray_action.freezed.dart', 'class X {}');
       expect(scan(), isEmpty);
     });
   });
 
   group('an annotated connector outside the connectors package', () {
     test('is reported', () {
-      put('ui/lib/pages/stray_page.dart', '''
+      tree.put('ui/lib/pages/stray_page.dart', '''
 @RoutePage()
 class StrayPageConnector extends StatelessWidget {}
 ''');
@@ -179,7 +181,7 @@ class StrayPageConnector extends StatelessWidget {}
     });
 
     test('one in the connectors package is not', () {
-      put('app/lib/connectors/log_in_page_connector.dart', '''
+      tree.put('app/lib/connectors/log_in_page_connector.dart', '''
 @RoutePage()
 class LogInPageConnector extends StatelessWidget {}
 ''');
@@ -190,7 +192,7 @@ class LogInPageConnector extends StatelessWidget {}
       // `app_router.dart`'s own doc comment says `@RoutePage()`. A check that
       // cannot tell prose from code reports the file that is most certainly in
       // the right place.
-      put('app/lib/navigation/app_router.dart', '''
+      tree.put('app/lib/navigation/app_router.dart', '''
 /// Generated into `app_router.gr.dart` from the `@RoutePage()` connectors.
 class AppRouter extends RootStackRouter {}
 ''');
@@ -199,8 +201,9 @@ class AppRouter extends RootStackRouter {}
   });
 
   test('each rule can be silenced on its own', () {
-    put('business/lib/redux/log_in/set_email_action.dart', 'class X {}');
-    put('ui/lib/pages/stray_page.dart', '''
+    tree
+      ..put('business/lib/redux/log_in/set_email_action.dart', 'class X {}')
+      ..put('ui/lib/pages/stray_page.dart', '''
 @RoutePage()
 class StrayPageConnector {}
 ''');
@@ -245,10 +248,7 @@ extension type SelectStray(AppState _state) implements Selector {
   });
 
   group('through the audit', () {
-    late Fixture fx;
-
-    setUp(() => fx = Fixture.create());
-    tearDown(() => fx.dispose());
+    final fx = useFixture();
 
     Future<List<Map<String, Object?>>> audit() async {
       final r = await runInProcess(fx, ['doctor', '--json']);
@@ -258,9 +258,10 @@ extension type SelectStray(AppState _state) implements Selector {
     }
 
     test('a placement finding is a warning carrying no fix', () async {
-      fx.file('business/lib/redux/log_in/set_email_action.dart')
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync('class SetEmailAction {}\n');
+      fx.put(
+        'business/lib/redux/log_in/set_email_action.dart',
+        'class SetEmailAction {}\n',
+      );
 
       final placement = (await audit())
           .where((f) => f['rule'] == 'action-outside-actions-dir')
@@ -281,9 +282,10 @@ extension type SelectStray(AppState _state) implements Selector {
       // build. Asserted as "the same as before", not "zero" — the fixture has
       // ungenerated parts of its own, which are errors and should stay errors.
       final before = (await runInProcess(fx, ['doctor', '--json'])).exitCode;
-      fx.file('business/lib/redux/log_in/set_email_action.dart')
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync('class SetEmailAction {}\n');
+      fx.put(
+        'business/lib/redux/log_in/set_email_action.dart',
+        'class SetEmailAction {}\n',
+      );
       final after = await runInProcess(fx, ['doctor', '--json']);
       expect(after.exitCode, before);
       expect(
@@ -294,12 +296,15 @@ extension type SelectStray(AppState _state) implements Selector {
     });
 
     test('.frxrc silences one rule and leaves the others', () async {
-      fx.file('business/lib/redux/log_in/set_email_action.dart')
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync('class SetEmailAction {}\n');
-      fx.file('ui/lib/pages/stray_page.dart')
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync('@RoutePage()\nclass StrayPageConnector {}\n');
+      fx
+        ..put(
+          'business/lib/redux/log_in/set_email_action.dart',
+          'class SetEmailAction {}\n',
+        )
+        ..put(
+          'ui/lib/pages/stray_page.dart',
+          '@RoutePage()\nclass StrayPageConnector {}\n',
+        );
 
       expect(
         (await audit()).map((f) => f['rule']).whereType<String>().toSet(),

@@ -7,6 +7,8 @@ import 'package:test/test.dart';
 import 'package:tools/src/upgrade/executable_swap.dart';
 import 'package:tools/src/upgrade/upgrade.dart';
 
+import 'support/temp_tree.dart';
+
 /// Upgrading the binary in place.
 ///
 /// Against a real HTTP server rather than a stubbed client: the parts that can
@@ -16,14 +18,14 @@ import 'package:tools/src/upgrade/upgrade.dart';
 /// test exercises the same bytes-to-binary path a user gets and reaches nothing
 /// outside localhost.
 void main() {
-  late Directory root;
+  late TempTree tree;
   late HttpServer server;
   late String base;
 
   /// Everything a release consists of: an archive per asset, and the
   /// `checksums.txt` the upgrade refuses to proceed without.
   Future<void> publish(String version, String slug, String payload) async {
-    final staging = Directory(p.join(root.path, 'staging'))
+    final staging = Directory(p.join(tree.root.path, 'staging'))
       ..createSync(recursive: true);
     final exe = File(
       p.join(staging.path, Platform.isWindows ? 'frx.exe' : 'frx'),
@@ -31,7 +33,7 @@ void main() {
 
     final ext = Platform.isWindows ? '.zip' : '.tar.gz';
     final asset = 'frx-$version-$slug$ext';
-    final assetFile = File(p.join(root.path, 'serve', asset))
+    final assetFile = File(p.join(tree.root.path, 'serve', asset))
       ..parent.createSync(recursive: true);
 
     // `-C <dir>` *before* the member, which is the form both GNU tar and
@@ -55,13 +57,11 @@ void main() {
     );
 
     final digest = sha256.convert(assetFile.readAsBytesSync());
-    File(p.join(root.path, 'serve', 'checksums.txt'))
-      ..createSync(recursive: true)
-      ..writeAsStringSync('$digest  $asset\n');
+    tree.put('serve/checksums.txt', '$digest  $asset\n');
   }
 
   setUp(() async {
-    root = Directory.systemTemp.createTempSync('frx_upgrade_test_');
+    tree = TempTree('frx_upgrade_test_');
     server = await HttpServer.bind(InternetAddress.loopbackIPv4, 0);
     base = 'http://127.0.0.1:${server.port}';
     server.listen((req) async {
@@ -69,14 +69,18 @@ void main() {
       // Location names the tag — because that redirect is what the upgrader
       // reads, and a JSON stub would test a code path that does not exist.
       if (req.uri.path == '/releases/latest') {
-        final tag = File(p.join(root.path, 'latest.txt')).readAsStringSync();
+        final tag = File(
+          p.join(tree.root.path, 'latest.txt'),
+        ).readAsStringSync();
         req.response
           ..statusCode = HttpStatus.found
           ..headers.set('location', '$base/releases/tag/$tag');
         await req.response.close();
         return;
       }
-      final file = File(p.join(root.path, 'serve', p.basename(req.uri.path)));
+      final file = File(
+        p.join(tree.root.path, 'serve', p.basename(req.uri.path)),
+      );
       if (!file.existsSync()) {
         req.response.statusCode = HttpStatus.notFound;
         await req.response.close();
@@ -84,7 +88,7 @@ void main() {
       }
       // A mirror that labels `.tar.gz` with `Content-Encoding: gzip` — the
       // misconfiguration that made Dart inflate what curl stores verbatim.
-      if (File(p.join(root.path, 'gzip-encoding')).existsSync() &&
+      if (File(p.join(tree.root.path, 'gzip-encoding')).existsSync() &&
           req.uri.path.endsWith('.tar.gz')) {
         req.response.headers.set('content-encoding', 'gzip');
       }
@@ -93,22 +97,13 @@ void main() {
     });
   });
 
-  tearDown(() async {
-    await server.close(force: true);
-    root.deleteSync(recursive: true);
-  });
+  tearDown(() => server.close(force: true));
 
-  void latest(String tag) =>
-      File(p.join(root.path, 'latest.txt')).writeAsStringSync(tag);
+  void latest(String tag) => tree.put('latest.txt', tag);
 
   /// A stand-in for the installed binary, in a directory the test owns.
-  File installed(String contents) {
-    final f =
-        File(p.join(root.path, 'bin', Platform.isWindows ? 'frx.exe' : 'frx'))
-          ..parent.createSync(recursive: true)
-          ..writeAsStringSync(contents);
-    return f;
-  }
+  File installed(String contents) =>
+      tree.put(p.join('bin', Platform.isWindows ? 'frx.exe' : 'frx'), contents);
 
   Upgrader upgrader(String current, File exe) => Upgrader(
     currentVersion: current,
@@ -158,7 +153,7 @@ void main() {
     // "tampered with" against a mirror `install.sh` reads without complaint.
     latest('v0.4.0');
     await publish('0.4.0', Upgrader.platformSlug!, 'served through a mirror');
-    File(p.join(root.path, 'gzip-encoding')).writeAsStringSync('on');
+    File(p.join(tree.root.path, 'gzip-encoding')).writeAsStringSync('on');
     final exe = installed('old');
 
     final result = await upgrader('0.3.0', exe).run();
@@ -174,7 +169,7 @@ void main() {
     // succeeds and the rename cannot: the target is a non-empty directory.
     latest('v0.4.0');
     await publish('0.4.0', Upgrader.platformSlug!, 'new');
-    final blocked = Directory(p.join(root.path, 'bin', 'frx'))
+    final blocked = Directory(p.join(tree.root.path, 'bin', 'frx'))
       ..createSync(recursive: true);
     File(p.join(blocked.path, 'occupied')).writeAsStringSync('in the way');
 
@@ -273,7 +268,7 @@ void main() {
     // arrived corrupt, or one somebody swapped.
     final ext = Platform.isWindows ? '.zip' : '.tar.gz';
     File(
-      p.join(root.path, 'serve', 'frx-0.4.0-${Upgrader.platformSlug}$ext'),
+      p.join(tree.root.path, 'serve', 'frx-0.4.0-${Upgrader.platformSlug}$ext'),
     ).writeAsBytesSync(utf8.encode('not the archive you verified'));
     final exe = installed('old');
 
@@ -302,7 +297,7 @@ void main() {
       // name; a manifest that does not list the file does not verify it.
       latest('v0.4.0');
       await publish('0.4.0', Upgrader.platformSlug!, 'unlisted');
-      final checksums = File(p.join(root.path, 'serve', 'checksums.txt'));
+      final checksums = File(p.join(tree.root.path, 'serve', 'checksums.txt'));
       final listed = checksums.readAsStringSync().trim().split(RegExp(r'\s+'));
       checksums.writeAsStringSync('${listed.first}  old-${listed.last}\n');
       final exe = installed('old');
@@ -325,7 +320,7 @@ void main() {
     // `sha256sum -b` writes `<digest> *<name>`; install.sh accepts it too.
     latest('v0.4.0');
     await publish('0.4.0', Upgrader.platformSlug!, 'binary mode');
-    final checksums = File(p.join(root.path, 'serve', 'checksums.txt'));
+    final checksums = File(p.join(tree.root.path, 'serve', 'checksums.txt'));
     final listed = checksums.readAsStringSync().trim().split(RegExp(r'\s+'));
     checksums.writeAsStringSync('${listed.first} *${listed.last}\n');
     final exe = installed('old');
@@ -341,8 +336,9 @@ void main() {
       // chmod's exit code went unread: a staged copy it failed on was renamed
       // over a working frx, leaving a binary on PATH that cannot be run.
       final exe = installed('working');
-      final fresh = File(p.join(root.path, 'fresh'))..writeAsStringSync('new');
-      final chmod = File(p.join(root.path, 'failing-chmod'))
+      final fresh = File(p.join(tree.root.path, 'fresh'))
+        ..writeAsStringSync('new');
+      final chmod = File(p.join(tree.root.path, 'failing-chmod'))
         ..writeAsStringSync(
           '#!/bin/sh\necho "operation not permitted" >&2\nexit 1\n',
         );
@@ -367,7 +363,7 @@ void main() {
   test('a release with no checksums.txt is refused', () async {
     latest('v0.4.0');
     await publish('0.4.0', Upgrader.platformSlug!, 'good');
-    File(p.join(root.path, 'serve', 'checksums.txt')).deleteSync();
+    File(p.join(tree.root.path, 'serve', 'checksums.txt')).deleteSync();
     final exe = installed('old');
 
     await expectLater(
@@ -395,7 +391,7 @@ void main() {
     // `resolvedExecutable` is the SDK's own binary there, and replacing it with
     // a copy of frx is the one outcome nobody could want.
     latest('v0.4.0');
-    final sdk = File(p.join(root.path, 'bin', 'dart'))
+    final sdk = File(p.join(tree.root.path, 'bin', 'dart'))
       ..parent.createSync(recursive: true)
       ..writeAsStringSync('the dart sdk');
 

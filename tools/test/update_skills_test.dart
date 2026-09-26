@@ -11,10 +11,7 @@ import 'support/in_process.dart';
 /// `frx update-skills` — the one derived artifact a generated project could not
 /// re-derive, and the ownership manifest that lets it be swept safely.
 void main() {
-  late Fixture fx;
-
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
 
   Directory skills() => Directory(fx.path('.claude/skills'));
 

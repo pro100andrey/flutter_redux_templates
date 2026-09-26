@@ -4,6 +4,7 @@ import 'package:test/test.dart';
 import 'package:tools/src/redux/selectors_source.dart';
 
 import 'support/parses.dart';
+import 'support/temp_tree.dart';
 
 const _selectors = '''
 import 'app_state.dart';
@@ -25,20 +26,16 @@ extension type SelectLogIn(AppState _state) {
 ''';
 
 void main() {
-  late Directory dir;
+  late TempTree tree;
   late SelectorsSource source;
 
   setUp(() {
-    dir = Directory.systemTemp.createTempSync('frx_selectors_');
-    final file = File('${dir.path}/selectors.dart')
-      ..writeAsStringSync(_selectors);
-    source = SelectorsSource(file);
+    tree = TempTree('frx_selectors_');
+    source = SelectorsSource(tree.put('selectors.dart', _selectors));
   });
-  tearDown(() => dir.deleteSync(recursive: true));
 
   /// A `selectors.dart` of some other shape, for the compatibility case.
-  File tmp(String content) =>
-      File('${dir.path}/other.dart')..writeAsStringSync(content);
+  File tmp(String content) => tree.put('other.dart', content);
 
   test('wire adds the facade getter and appends the extension type', () {
     final r = source.wire(

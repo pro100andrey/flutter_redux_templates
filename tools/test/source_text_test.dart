@@ -115,10 +115,7 @@ void main() {
   });
 
   group('the audit half — what a created project gets', () {
-    late Fixture fx;
-
-    setUp(() => fx = Fixture.create());
-    tearDown(() => fx.dispose());
+    final fx = useFixture();
 
     List<Finding> run() {
       final found = <Finding>[];

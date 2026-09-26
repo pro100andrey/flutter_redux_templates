@@ -13,14 +13,7 @@ import 'support/in_process.dart';
 /// found by the analyzer afterwards. The previews here are only previews —
 /// what is asserted is that the plan names them before anything is done.
 void main() {
-  late Fixture fx;
-
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
-
-  void put(String relative, String content) => fx.file(relative)
-    ..parent.createSync(recursive: true)
-    ..writeAsStringSync(content);
+  final fx = useFixture();
 
   Future<String> preview(List<String> args) async {
     final res = await runInProcess(fx, ['remove', ...args]);
@@ -34,18 +27,19 @@ void main() {
   );
 
   test('a substate: its importers, and the readers of its slot', () async {
-    put(
-      'business/lib/persistor.dart',
-      "import 'redux/log_in/models/log_in_state.dart';\n"
-          'final s = LogInState();\n',
-    );
-    // Imports nothing of the substate; reads it through the facade.
-    put(
-      'app/lib/app.dart',
-      'class F with Selectors { String? get e => logIn.email; }\n',
-    );
-    // A local of the same name is not the slot.
-    put('ui/lib/x.dart', 'void f() { final logIn = 1; print(logIn); }\n');
+    fx
+      ..put(
+        'business/lib/persistor.dart',
+        "import 'redux/log_in/models/log_in_state.dart';\n"
+            'final s = LogInState();\n',
+      )
+      // Imports nothing of the substate; reads it through the facade.
+      ..put(
+        'app/lib/app.dart',
+        'class F with Selectors { String? get e => logIn.email; }\n',
+      )
+      // A local of the same name is not the slot.
+      ..put('ui/lib/x.dart', 'void f() { final logIn = 1; print(logIn); }\n');
 
     final out = await preview(['log_in', '--kind', 'substate']);
     expect(out, leaves('business/lib/persistor.dart', 'log_in_state.dart'));
@@ -56,7 +50,7 @@ void main() {
   test('a page: the hop add-nav wrote to it', () async {
     // `onTapTasks` dispatching `GoAction.push(TasksRoute())` — the route is
     // generated from the connector being deleted.
-    put(
+    fx.put(
       'app/lib/connectors/log_in_page_connector.dart',
       '@RoutePage()\nclass LogInPageConnector {\n'
           '  void onTapHome() => push(const HomeRoute());\n}\n',
@@ -69,11 +63,12 @@ void main() {
   });
 
   test('a model: the state field typed with it', () async {
-    put('models/lib/task.dart', 'class Task {}\n');
-    put(
-      'business/lib/redux/log_in/models/extra.dart',
-      "import 'package:models/task.dart';\nTask? current;\n",
-    );
+    fx
+      ..put('models/lib/task.dart', 'class Task {}\n')
+      ..put(
+        'business/lib/redux/log_in/models/extra.dart',
+        "import 'package:models/task.dart';\nTask? current;\n",
+      );
     final out = await preview(['task', '--kind', 'model']);
     expect(
       out,
@@ -82,7 +77,7 @@ void main() {
   });
 
   test('a file nothing names says nothing extra', () async {
-    put('models/lib/task.dart', 'class Task {}\n');
+    fx.put('models/lib/task.dart', 'class Task {}\n');
     final out = await preview(['task', '--kind', 'model']);
     expect(out, isNot(contains('Still names what is removed')));
   });

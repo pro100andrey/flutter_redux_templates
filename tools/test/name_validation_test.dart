@@ -2,14 +2,13 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:tools/src/command_runner.dart';
 import 'package:tools/src/scaffold/widget_scaffold.dart';
 import 'package:tools/src/util/casing.dart';
-import 'package:tools/src/util/console.dart';
 import 'package:tools/src/util/dart_names.dart';
 
 import 'support/fixture.dart';
 import 'support/in_process.dart';
+import 'support/temp_tree.dart';
 
 /// Names the scaffolders are handed that Dart, or the context, will not take.
 ///
@@ -38,10 +37,7 @@ void main() {
   });
 
   group('scaffolders refuse', () {
-    late Fixture fx;
-
-    setUp(() => fx = Fixture.create());
-    tearDown(() => fx.dispose());
+    final fx = useFixture();
 
     /// Every file under the fixture, with its contents — what "nothing was
     /// written" means.
@@ -175,28 +171,22 @@ void main() {
   });
 
   group('create refuses a project name that breaks the workspace', () {
-    late Directory tmp;
-
-    setUp(() => tmp = Directory.systemTemp.createTempSync('frx_create_name_'));
-    tearDown(() => tmp.deleteSync(recursive: true));
+    late TempTree tmp;
+    setUp(() => tmp = TempTree('frx_create_name_'));
 
     Future<({int code, String err})> create(
       String name, {
       String? org,
     }) async {
-      final captured = CapturedConsole();
-      final code = await withConsole(
-        captured,
-        () => FrxRunner().runFrx([
-          'create',
-          name,
-          '--target',
-          p.join(tmp.path, name),
-          if (org != null) ...['--org', org],
-          '--dry-run',
-        ]),
-      );
-      return (code: code, err: captured.errors);
+      final r = await runInProcessBare([
+        'create',
+        name,
+        '--target',
+        tmp.path(name),
+        if (org != null) ...['--org', org],
+        '--dry-run',
+      ]);
+      return (code: r.exitCode, err: r.stderr);
     }
 
     test('a member, a dependency, a keyword', () async {

@@ -1,9 +1,8 @@
-import 'dart:io';
-
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/ast/source_index.dart';
 import 'package:tools/src/routing/tab_shell_source.dart';
+
+import 'support/temp_tree.dart';
 
 /// The shell `add-tabs` writes, with [tabs] as its tabs.
 String _shell(List<String> tabs, {List<String>? labels}) =>
@@ -26,13 +25,9 @@ ${(labels ?? tabs).map((l) => "        BottomNavigationBarItem(icon: Icon(Icons.
 }
 ''';
 
-TabShellSource _source(String content) {
-  final dir = Directory.systemTemp.createTempSync('frx_tabs_');
-  addTearDown(() => dir.deleteSync(recursive: true));
-  final f = File(p.join(dir.path, 'shell_page_connector.dart'))
-    ..writeAsStringSync(content);
-  return TabShellSource(f);
-}
+TabShellSource _source(String content) => TabShellSource(
+  TempTree('frx_tabs_').put('shell_page_connector.dart', content),
+);
 
 void main() {
   test('a tab leaves the routes and the bar at the same index', () {
