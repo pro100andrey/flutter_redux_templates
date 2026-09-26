@@ -40,6 +40,9 @@ import 'util/console.dart';
 import 'util/refusal.dart';
 import 'util/version.dart';
 
+// A caller holding the runner lists its commands the way a command does.
+export 'commands/frx_command.dart' show VisibleCommands;
+
 /// Root of the `frx` CLI — the dev toolbox for this Flutter Redux monorepo.
 ///
 /// Commands are added here. Each command is a [Command] subclass under
@@ -98,15 +101,6 @@ class FrxRunner extends CommandRunner<int> {
     }
     return super.runCommand(topLevelResults);
   }
-
-  /// Every command a user can type, once each and in registration order.
-  ///
-  /// [commands] is keyed by alias as well as by name, so its values repeat a
-  /// command once per alias, and it lists `__complete`, which is the shell's
-  /// rather than the user's. The skills and the completer both want the same
-  /// answer, and each had spelled the walk.
-  Iterable<Command<int>> get visibleCommands =>
-      {...commands.values}.where((c) => !c.hidden);
 
   /// You used it wrong: bad flags, an unknown kind, an ambiguous name.
   ///

@@ -6,6 +6,8 @@ import 'package:test/test.dart';
 import 'package:tools/src/ast/source_index.dart';
 import 'package:tools/src/audit/checks.dart';
 import 'package:tools/src/audit/finding.dart';
+import 'package:tools/src/command_runner.dart';
+import 'package:tools/src/skills/skill_gen.dart';
 import 'package:tools/src/util/version.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
 
@@ -605,7 +607,9 @@ mixin WaitingAction on ReduxAction<AppState> {
     // The audit is a list it walks, so one check can be run — and read — on its
     // own. Before, every one of these answers cost a subprocess and arrived
     // mixed in with six other checks' findings.
-    Check checkNamed(String id) => auditChecks.firstWhere((c) => c.id == id);
+    final skills = SkillGen(FrxRunner().visibleCommands);
+    final checks = auditChecks(skills);
+    Check checkNamed(String id) => checks.firstWhere((c) => c.id == id);
 
     test('a check runs on its own, reporting only its own findings', () {
       // Plant something a *different* check reports. Asserting on a tree where
@@ -627,13 +631,13 @@ mixin WaitingAction on ReduxAction<AppState> {
       expect(substatesOnly, isNotEmpty, reason: 'the fixture has substates');
       expect(mentionsStray(substatesOnly), isFalse);
       expect(mentionsStray(placementOnly), isTrue);
-      expect(mentionsStray(audit(repo)), isTrue);
+      expect(mentionsStray(audit(repo, skills: skills)), isTrue);
     });
 
     test('every check id is unique', () {
       expect(
-        auditChecks.map((c) => c.id).toSet(),
-        hasLength(auditChecks.length),
+        checks.map((c) => c.id).toSet(),
+        hasLength(checks.length),
       );
     });
 
@@ -641,7 +645,7 @@ mixin WaitingAction on ReduxAction<AppState> {
       // The gate exists because such a finding appears and vanishes with no
       // file changing, and the editor re-audits on file events. Anything else
       // acquiring the flag would silently vanish from `--json`.
-      expect(auditChecks.where((c) => c.needsProcessState).map((c) => c.id), [
+      expect(checks.where((c) => c.needsProcessState).map((c) => c.id), [
         'orphaned-watch',
       ]);
     });
@@ -665,7 +669,10 @@ mixin WaitingAction on ReduxAction<AppState> {
     setUp(() {
       ix = SourceIndex();
       repo = FrxWorkspace(fx.root);
-      withSourceIndex(ix, () => audit(repo));
+      withSourceIndex(
+        ix,
+        () => audit(repo, skills: SkillGen(FrxRunner().visibleCommands)),
+      );
     });
 
     test('the router is parsed once', () {

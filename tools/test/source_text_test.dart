@@ -6,6 +6,8 @@ import 'package:test/test.dart';
 import 'package:tools/src/audit/checks.dart';
 import 'package:tools/src/audit/finding.dart';
 import 'package:tools/src/audit/text_bytes.dart';
+import 'package:tools/src/command_runner.dart';
+import 'package:tools/src/skills/skill_gen.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
 
 import 'support/fixture.dart';
@@ -139,7 +141,10 @@ void main() {
         ..parent.createSync(recursive: true)
         ..writeAsBytesSync([0xff, 0xfe, ...utf8.encode('\nclass X {}\n')]);
 
-      final found = audit(FrxWorkspace(fx.root));
+      final found = audit(
+        FrxWorkspace(fx.root),
+        skills: SkillGen(FrxRunner().visibleCommands),
+      );
 
       expect(
         found.where((f) => f.message.contains('undecodable.dart')),

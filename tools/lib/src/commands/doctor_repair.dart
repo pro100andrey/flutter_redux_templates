@@ -19,8 +19,13 @@ import 'wiring.dart';
 /// the one order that is safe.
 ///
 /// What to check lives in the audit; how to say it lives in the command; this
-/// is how to repair it.
-Future<void> repair(FrxWorkspace repo, List<Fix> fixes) async {
+/// is how to repair it. [skillGen] is what a [SkillsFix] brings the tree up
+/// to.
+Future<void> repair(
+  FrxWorkspace repo,
+  List<Fix> fixes, {
+  required SkillGen skillGen,
+}) async {
   // Sorted into remedy groups by one exhaustive switch. Exhaustive is the
   // point: a fourth [Fix] stops compiling here, rather than being counted
   // among the remediations above and then silently never applied.
@@ -86,7 +91,7 @@ Future<void> repair(FrxWorkspace repo, List<Fix> fixes) async {
   // the CLI, not of the tree, so nothing another remedy does can change what
   // they should say.
   if (skills) {
-    await _regenerateSkills(repo);
+    await _regenerateSkills(repo, skillGen);
   }
 }
 
@@ -138,8 +143,8 @@ Future<void> _removeOrphan(FrxWorkspace repo, String folder) async {
 }
 
 /// The same changeset `frx update-skills` previews, applied.
-Future<void> _regenerateSkills(FrxWorkspace repo) async {
-  final changes = SkillGen().changesIn(repo);
+Future<void> _regenerateSkills(FrxWorkspace repo, SkillGen gen) async {
+  final changes = gen.changesIn(repo);
   if (changes.isEmpty) {
     return;
   }

@@ -210,8 +210,9 @@ void main() {
       // packed them, and v0.3.0 and v0.3.1 each shipped the one before.
       final r = await create('demo_skills', ['--without', 'http_client']);
       expect(r.exitCode, 0, reason: r.stderr);
-      for (final MapEntry(key: path, value: content)
-          in SkillGen().files().entries) {
+      for (final MapEntry(key: path, value: content) in SkillGen(
+        FrxRunner().visibleCommands,
+      ).files().entries) {
         expect(read(r.root, path), content, reason: path);
       }
       expect(

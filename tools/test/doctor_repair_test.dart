@@ -8,7 +8,9 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/audit/finding.dart';
+import 'package:tools/src/command_runner.dart';
 import 'package:tools/src/commands/doctor_repair.dart';
+import 'package:tools/src/skills/skill_gen.dart';
 import 'package:tools/src/util/console.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
 
@@ -51,7 +53,11 @@ void main() {
     final captured = CapturedConsole();
     await withConsole(
       captured,
-      () => repair(FrxWorkspace(root), const [BuildRunnerFix('business')]),
+      () => repair(
+        FrxWorkspace(root),
+        const [BuildRunnerFix('business')],
+        skillGen: SkillGen(FrxRunner().visibleCommands),
+      ),
     );
 
     expect(

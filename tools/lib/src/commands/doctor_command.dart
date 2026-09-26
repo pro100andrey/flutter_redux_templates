@@ -5,9 +5,11 @@ import 'package:path/path.dart' as p;
 
 import '../audit/checks.dart';
 import '../audit/finding.dart';
+import '../skills/skill_gen.dart';
 import '../util/console.dart';
 import '../workspace/frx_workspace.dart';
 import 'doctor_repair.dart';
+import 'frx_command.dart';
 import 'options.dart';
 
 /// Audits the project for common drift: substates not wired into `AppState`,
@@ -61,10 +63,13 @@ class DoctorCommand extends Command<int> {
     final fix = argResults?['fix'] as bool? ?? false;
     final json = argResults?['json'] as bool? ?? false;
     final repo = FrxWorkspace.locate(startDir: root);
+    // One rendering for the audit, the repair and the re-check: the skills are
+    // a function of the commands, which nothing here changes.
+    final skills = SkillGen(runner!.visibleCommands);
 
     // Process-state observations are for a human reading the report; the
     // editor re-audits on file events and would keep a stale one on screen.
-    var findings = audit(repo, processState: !json);
+    var findings = audit(repo, skills: skills, processState: !json);
 
     // Machine-readable mode is read-only (the VSCode Problems integration reads
     // it); emit and exit before any report or repair.
@@ -95,13 +100,13 @@ class DoctorCommand extends Command<int> {
       ..writeln()
       ..writeln('--fix: applying ${fixes.length} remediation(s)…');
 
-    await repair(repo, fixes);
+    await repair(repo, fixes, skillGen: skills);
 
     console.out
       ..writeln()
       ..writeln('Re-checking…')
       ..writeln();
-    findings = audit(repo, processState: true);
+    findings = audit(repo, skills: skills, processState: true);
     _report(repo, findings);
     return _exitCode(findings);
   }

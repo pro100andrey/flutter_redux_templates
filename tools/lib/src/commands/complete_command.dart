@@ -1,7 +1,6 @@
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 
-import '../command_runner.dart';
 import '../model/page_artifact.dart';
 import '../model/target_resolver.dart';
 import '../scaffold/package_kind.dart';
@@ -134,7 +133,7 @@ class CompleteCommand extends Command<int> {
   }
 
   List<String> _commandNames() => [
-    for (final c in (runner! as FrxRunner).visibleCommands) c.name,
+    for (final c in runner!.visibleCommands) c.name,
   ];
 
   /// The wiring sources above the current directory, or null when even

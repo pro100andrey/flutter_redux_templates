@@ -13,6 +13,20 @@ import '../util/dart_names.dart';
 String? createdKindOf(String command) =>
     command.startsWith('add-') ? command.substring('add-'.length) : null;
 
+/// Every command a user can type, once each and in registration order.
+///
+/// [CommandRunner.commands] is keyed by alias as well as by name, so its values
+/// repeat a command once per alias, and it lists `__complete`, which is the
+/// shell's rather than the user's. The skills and the completer both want the
+/// same answer, and each had spelled the walk.
+///
+/// On any runner rather than on `FrxRunner`, so a command reads it off its own
+/// [Command.runner] without importing the runner that imports every command.
+extension VisibleCommands on CommandRunner<int> {
+  Iterable<Command<int>> get visibleCommands =>
+      {...commands.values}.where((c) => !c.hidden);
+}
+
 /// Shared parsing for a command's positional arguments.
 ///
 /// A command declares what it takes and asks for it parsed; the arity check,

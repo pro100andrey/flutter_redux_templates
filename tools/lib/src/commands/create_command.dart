@@ -13,6 +13,7 @@ import '../skills/skill_gen.dart';
 import '../template/template.g.dart';
 import '../util/console.dart';
 import '../util/dart_names.dart';
+import 'frx_command.dart';
 import 'options.dart';
 
 /// Materialises this monorepo under a new name.
@@ -355,7 +356,7 @@ class CreateCommand extends Command<int> {
         PackageKind.byName(name)!,
     ];
 
-    final skills = SkillGen().files();
+    final skills = SkillGen(runner!.visibleCommands).files();
 
     try {
       // Planned in both cases, and then applied. The plan is the unpack minus

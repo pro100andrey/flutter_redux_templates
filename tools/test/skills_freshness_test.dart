@@ -28,7 +28,7 @@ import 'package:tools/src/skills/skill_gen.dart';
 void main() {
   test('.claude/skills matches the CLI commands', () {
     final repoRoot = p.dirname(Directory.current.absolute.path);
-    final fresh = SkillGen().generate();
+    final fresh = SkillGen(FrxRunner().visibleCommands).generate();
 
     const regen = 'Regenerate them: cd tools && dart run :xtask skills';
 
@@ -73,13 +73,13 @@ void main() {
       File(
         p.join(repoRoot, '.claude', 'skills', SkillGen.manifestName),
       ).readAsStringSync(),
-      SkillGen().manifest(),
+      SkillGen(FrxRunner().visibleCommands).manifest(),
       reason: '.claude/skills/${SkillGen.manifestName} is stale. $regen',
     );
   });
 
   test('every command an agent reaches for has a skill', () {
-    final generated = SkillGen()
+    final generated = SkillGen(FrxRunner().visibleCommands)
         .generate()
         .keys
         .map((k) => k.split('/')[2])
@@ -119,8 +119,9 @@ void main() {
   });
 
   group('a skill says a thing once, and says it right', () {
-    String skill(String dir) =>
-        SkillGen().generate()['.claude/skills/$dir/SKILL.md']!;
+    String skill(String dir) => SkillGen(
+      FrxRunner().visibleCommands,
+    ).generate()['.claude/skills/$dir/SKILL.md']!;
 
     test('add-action states the WaitingAction-last rule once', () {
       // Stated in the context and again in a trap, the two disagreed: one said
