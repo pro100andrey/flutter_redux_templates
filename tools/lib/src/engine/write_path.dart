@@ -67,17 +67,20 @@ class WritePlan {
 
   /// This plan with [narrate] or [build] replaced — for a caller that says
   /// more about a plan it did not build, or knows the codegen it did not name.
-  WritePlan copyWith({void Function()? narrate, DeferredBuild? build}) =>
-      WritePlan(
-        changes: changes,
-        header: header,
-        narrate: narrate ?? this.narrate,
-        build: build ?? this.build,
-        closing: closing,
-        relativeTo: relativeTo,
-        afterApply: afterApply,
-        warnings: warnings,
-      );
+  WritePlan copyWith({
+    void Function()? narrate,
+    DeferredBuild? build,
+    List<String>? warnings,
+  }) => WritePlan(
+    changes: changes,
+    header: header,
+    narrate: narrate ?? this.narrate,
+    build: build ?? this.build,
+    closing: closing,
+    relativeTo: relativeTo,
+    afterApply: afterApply,
+    warnings: warnings ?? this.warnings,
+  );
 
   /// The whole change, applied together or not at all.
   final Changeset changes;

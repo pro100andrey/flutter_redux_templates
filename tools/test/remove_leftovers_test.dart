@@ -4,7 +4,6 @@ import 'package:tools/src/commands/remove/leftovers.dart';
 import 'package:tools/src/engine/changeset.dart';
 import 'package:tools/src/engine/write_path.dart';
 import 'package:tools/src/model/substate_artifact.dart';
-import 'package:tools/src/util/console.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
 
 import 'support/fixture.dart';
@@ -31,10 +30,8 @@ void main() {
     return res.stdout;
   }
 
-  Matcher leaves(String file, String names) => allOf(
-    contains('Still names what is removed'),
-    contains('$file — $names'),
-  );
+  Matcher leaves(String file, String names) =>
+      contains('$file still names $names');
 
   test('a substate: its importers, and the readers of its slot', () async {
     fx
@@ -53,7 +50,7 @@ void main() {
 
     final out = await preview(['log_in', '--kind', 'substate']);
     expect(out, leaves('business/lib/persistor.dart', 'log_in_state.dart'));
-    expect(out, contains('app/lib/app.dart — .logIn'));
+    expect(out, contains('app/lib/app.dart still names .logIn'));
     expect(out, isNot(contains('ui/lib/x.dart')));
   });
 
@@ -89,7 +86,7 @@ void main() {
   test('a file nothing names says nothing extra', () async {
     fx.put('models/lib/task.dart', 'class Task {}\n');
     final out = await preview(['task', '--kind', 'model']);
-    expect(out, isNot(contains('Still names what is removed')));
+    expect(out, isNot(contains('still names')));
   });
 
   group('a waiting action and the getter it takes from the facade', () {
@@ -178,7 +175,10 @@ void main() {
         '.value',
       ),
     );
-    expect(out, contains('app/lib/connectors/value_connector.dart — .value'));
+    expect(
+      out,
+      contains('app/lib/connectors/value_connector.dart still names .value'),
+    );
     expect(out, isNot(contains('ui/lib/switch.dart')));
   });
 
@@ -196,8 +196,11 @@ void main() {
           'void main() => print(SelectLogIn(store.state)?.email);\n',
         );
       final out = await preview(['SelectLogIn.email', '--kind', 'selector']);
-      expect(out, contains('app/lib/run_env.dart — .email'));
-      expect(out, contains('business/test/log_in_test.dart — .email'));
+      expect(out, contains('app/lib/run_env.dart still names .email'));
+      expect(
+        out,
+        contains('business/test/log_in_test.dart still names .email'),
+      );
     });
 
     test('a selector leaves the writes of the state field alone', () async {
@@ -267,7 +270,7 @@ void main() {
         '--state',
         'log_in',
       ]);
-      expect(out, contains('source_connector.dart — .source'));
+      expect(out, contains('source_connector.dart still names .source'));
     });
 
     test('an accessor the getter takes with it', () async {
@@ -294,7 +297,7 @@ void main() {
         '--state',
         'tasks',
       ]);
-      expect(out, contains('task_connector.dart — .byId'));
+      expect(out, contains('task_connector.dart still names .byId'));
     });
 
     test('an owner whose name has a one-letter word', () async {
@@ -315,7 +318,7 @@ void main() {
         '--kind',
         'selector',
       ]);
-      expect(out, contains('quiz_connector.dart — .isWaiting'));
+      expect(out, contains('quiz_connector.dart still names .isWaiting'));
     });
   });
 
@@ -343,14 +346,14 @@ void main() {
     expect(out, isNot(contains('email_connector.dart')));
     expect(
       out,
-      contains('other_connector.dart — SetEmailAction'),
+      contains('other_connector.dart still names SetEmailAction'),
       reason: 'a name nothing else in reach declares is still the removed one',
     );
   });
 
-  test('the sweep waits for the narration, and parses what it must', () {
-    // Swept eagerly, and thrown away under --json — the editor's preview and
-    // apply both — and every candidate parsed outside the index.
+  test('the sweep is a warning of the plan, and parses what it must', () {
+    // In the plan's warnings, so the --json preview the editor shows carries
+    // it; and a candidate is parsed only when it names the owning slice too.
     fx
       ..put(
         'app/lib/connectors/value_connector.dart',
@@ -362,9 +365,9 @@ void main() {
       );
     final repo = FrxWorkspace(fx.root);
     final ix = SourceIndex();
-    final captured = CapturedConsole();
+    late WritePlan plan;
     withSourceIndex(ix, () {
-      final plan = withLeftovers(
+      plan = withLeftovers(
         Removal(
           WritePlan(changes: Changeset([]), header: 'Remove field "value"'),
           members: [
@@ -373,10 +376,11 @@ void main() {
         ),
         repo,
       );
-      expect(ix.parses, 0, reason: 'nothing swept before it is printed');
-      withConsole(captured, () => plan.narrate!());
     });
-    expect(captured.output, contains('value_connector.dart — .value'));
+    expect(
+      plan.warnings,
+      contains(contains('value_connector.dart still names .value')),
+    );
     expect(
       ix.parsesOf(fx.file('app/lib/connectors/value_connector.dart')),
       1,

@@ -69,10 +69,8 @@ Removal removePage(Casing name, RoutesSource routes, FrxWorkspace repo) {
         }
         console.out.writeln();
         wiring.narrate();
-        for (final w in unwire.warnings) {
-          console.err.writeln('⚠ $w');
-        }
       },
+      warnings: unwire.warnings,
       closing: '✓ Removed page "${name.pascal}".',
       // The deleted page lives in `ui`, but build_runner runs in `app`.
       build: (_) => BuildStep.cleanBuild(

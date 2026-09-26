@@ -16,7 +16,6 @@ import '../../model/substate_artifact.dart';
 import '../../redux/app_state_source.dart';
 import '../../redux/selector_accessors.dart';
 import '../../redux/selectors_source.dart';
-import '../../util/console.dart';
 import '../../util/generated_files.dart';
 import '../../workspace/frx_workspace.dart';
 import '../writing_command.dart';
@@ -78,29 +77,24 @@ List<RemovedMember> derivedAccessorsGoing(
 /// A file a removal leaves naming what it took away, and what it names.
 typedef _Leftover = ({String path, List<String> names});
 
-/// [removal]'s plan, narrating what it leaves in place after its own
-/// narration.
+/// [removal]'s plan, with a warning for each file it leaves naming what it
+/// takes away.
 ///
 /// Wrapped rather than asked of each kind, so a kind added later is covered
 /// without remembering to be.
 ///
-/// Swept when the narration runs and not before: only the human preview
-/// prints it, and a `--json` run — the editor's preview and its apply — paid
-/// for a sweep of the whole project to throw it away. Its own snapshot of the
-/// sources, since the plan's has closed by then; nothing has been applied, so
-/// it reads what the plan read.
+/// Warnings rather than narration, so the `--json` preview carries them too:
+/// the editor's plan is where the decision is made, and a removal that
+/// leaves six files not compiling has to say so there, not only in a human
+/// preview nobody in the editor sees. The sweep is paid on every run for
+/// that — tens of milliseconds on the template.
 WritePlan withLeftovers(Removal removal, FrxWorkspace repo) {
   final plan = removal.plan;
+  final leftovers = inSourceIndex(
+    () => _leftoversOf(repo, plan.changes, removal.members),
+  );
   return plan.copyWith(
-    narrate: () {
-      plan.narrate?.call();
-      final leftovers = inSourceIndex(
-        () => _leftoversOf(repo, plan.changes, removal.members),
-      );
-      if (leftovers.isNotEmpty) {
-        _narrate(leftovers);
-      }
-    },
+    warnings: [...plan.warnings, for (final l in leftovers) _warningOf(l)],
   );
 }
 
@@ -442,20 +436,14 @@ String _routeOf(String className) {
       : className;
 }
 
-/// Names each file a removal leaves importing what it deletes, naming what
-/// that declared, or reading what it took off a substate — with what it
-/// names.
+/// The warning for a file [l] leaves importing what a removal deletes,
+/// naming what that declared, or reading what it took off a substate — with
+/// what it names.
 ///
-/// Named in the preview, at the moment of the decision, rather than left to
+/// Said in the preview, at the moment of the decision, rather than left to
 /// "run the audit" in the closing line, which does not say which files. None
 /// of them is rewritten: a reducer that assigns the field, a connector that
 /// reads the getter, are somebody's to fix.
-void _narrate(List<_Leftover> leftovers) {
-  console.out.writeln(
-    'Still names what is removed (left in place, will not compile):',
-  );
-  for (final l in leftovers) {
-    console.out.writeln('  ! ${p.relative(l.path)} — ${l.names.join(', ')}');
-  }
-  console.out.writeln();
-}
+String _warningOf(_Leftover l) =>
+    '${p.relative(l.path)} still names ${l.names.join(', ')}, which this '
+    'removes — left in place, it will not compile.';
