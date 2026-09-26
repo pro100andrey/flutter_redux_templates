@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:mold/mold.dart';
 import 'package:path/path.dart' as p;
@@ -92,6 +93,11 @@ class CreateCommand extends Command<int> {
   /// A Dart package name — and the stem every platform identifier derives from.
   static final _projectName = RegExp(r'^[a-z][a-z0-9_]*$');
 
+  /// One segment of `--org`. Narrower than either platform alone, because
+  /// every segment lands in both: the Android application id and the Kotlin
+  /// package refuse `-`, and an Apple bundle identifier refuses `_`.
+  static final _orgSegment = RegExp(r'^[A-Za-z][A-Za-z0-9]*$');
+
   /// Why [name] would break the project it names, or null when it would not.
   ///
   /// The shape check above is pub's; these are the ones it cannot make, each
@@ -113,9 +119,9 @@ class CreateCommand extends Command<int> {
     if (DartNames.problem(name) case final problem?) {
       return problem;
     }
-    if (_javaKeywords.contains(name)) {
-      return '"$name" is a Java keyword, and the Android application id ends '
-          'in it';
+    if (_platformKeyword(name) case final language?) {
+      return '"$name" is a $language keyword, and the Android application id '
+          'ends in it';
     }
 
     // Package names first: `business` is both a member and a dependency of
@@ -163,34 +169,135 @@ class CreateCommand extends Command<int> {
     return null;
   }
 
-  /// Java's keywords that Dart does not reserve too — an Android package
-  /// segment may be neither.
+  /// Why [org] would break the identifiers it prefixes, or null when it would
+  /// not.
+  ///
+  /// Each segment is held to what the name is held to as the last one — they
+  /// are segments of the same Android application id and Kotlin package — and
+  /// to the Apple bundle identifier besides. Dart's own words are not asked
+  /// about: the org is never written into Dart.
+  static String? _orgProblem(String org) {
+    for (final segment in org.split('.')) {
+      if (segment.isEmpty) {
+        return 'it has an empty segment';
+      }
+      if (!_orgSegment.hasMatch(segment)) {
+        return '"$segment" must be letters and digits, starting with a letter '
+            '— Android refuses "-" and Apple refuses "_"';
+      }
+      if (_platformKeyword(segment) case final language?) {
+        return '"$segment" is a $language keyword';
+      }
+    }
+    return null;
+  }
+
+  /// The language that reserves [word] as a package segment, or null.
+  static String? _platformKeyword(String word) => _javaKeywords.contains(word)
+      ? 'Java'
+      : _kotlinKeywords.contains(word)
+      ? 'Kotlin'
+      : null;
+
+  /// Java's reserved words and literals — no Android package segment may be
+  /// one.
   static const _javaKeywords = {
+    'abstract',
+    'assert',
     'boolean',
+    'break',
     'byte',
+    'case',
+    'catch',
     'char',
+    'class',
+    'const',
+    'continue',
+    'default',
+    'do',
     'double',
+    'else',
+    'enum',
+    'extends',
+    'false',
+    'final',
+    'finally',
     'float',
+    'for',
     'goto',
+    'if',
+    'implements',
+    'import',
     'instanceof',
     'int',
+    'interface',
     'long',
     'native',
+    'new',
+    'null',
     'package',
     'private',
     'protected',
     'public',
+    'return',
     'short',
+    'static',
     'strictfp',
+    'super',
+    'switch',
     'synchronized',
+    'this',
+    'throw',
     'throws',
     'transient',
+    'true',
+    'try',
+    'void',
     'volatile',
+    'while',
   };
 
-  @override
-  Future<int> run() async {
-    final results = argResults!;
+  /// Kotlin's hard keywords. `MainActivity.kt` declares its package plainly,
+  /// and a plain `package` declaration cannot name one.
+  static const _kotlinKeywords = {
+    'as',
+    'break',
+    'class',
+    'continue',
+    'do',
+    'else',
+    'false',
+    'for',
+    'fun',
+    'if',
+    'in',
+    'interface',
+    'is',
+    'null',
+    'object',
+    'package',
+    'return',
+    'super',
+    'this',
+    'throw',
+    'true',
+    'try',
+    'typealias',
+    'typeof',
+    'val',
+    'var',
+    'when',
+    'while',
+  };
+
+  /// The new project's identity — the variables `mold.yaml` substitutes —
+  /// from [results], refused as a usage error when the name or the org would
+  /// break a package or a platform identifier. [template] is the archive's
+  /// files, whose pubspecs say which names are taken.
+  Map<String, String> _identity(
+    ArgResults results,
+    Map<String, List<int>> template,
+  ) {
     if (results.rest.length != 1) {
       usageException('Expected exactly one <project_name> argument.');
     }
@@ -202,25 +309,41 @@ class CreateCommand extends Command<int> {
         'identifier is derived from it.',
       );
     }
-
-    // Decoded once and handed to every reader below. Two of them used to
-    // decode it themselves, which is half a megabyte of base64 per call.
-    final bytes = base64Decode(kFrxTemplateBase64);
-
-    if (_nameProblem(name, const ArchiveReader().read(bytes).files)
-        case final problem?) {
+    if (_nameProblem(name, template) case final problem?) {
       usageException('"$name" cannot name a project: $problem.');
     }
 
-    final target = p.absolute(results.option('target') ?? name);
-    final vars = {
+    final org = results.option('org')!;
+    if (_orgProblem(org) case final problem?) {
+      usageException(
+        '--org "$org" cannot prefix the app identifiers: $problem. Each '
+        'segment starts the Android application id, the Kotlin package and '
+        'the Apple bundle identifier.',
+      );
+    }
+
+    return {
       'project_name': name,
-      'org': results.option('org')!,
+      'org': org,
       // A display name is not a mechanical function of a package name —
       // `acme_crm` should read "Acme CRM", which no transform can know. Title
       // Case is a decent guess, and `--title` is how you disagree with it.
       'app_title': results.option('title') ?? _titleCase(name),
     };
+  }
+
+  @override
+  Future<int> run() async {
+    final results = argResults!;
+    // Decoded and read once, and handed to every reader below: it is half a
+    // megabyte of base64, and unpacking it is not free either.
+    final bytes = base64Decode(kFrxTemplateBase64);
+    final files = const ArchiveReader().read(bytes).files;
+
+    final vars = _identity(results, files);
+    final target = p.absolute(
+      results.option('target') ?? vars['project_name']!,
+    );
 
     final asJson = results.flag('json');
     final applying = !results.flag('dry-run');
@@ -246,15 +369,7 @@ class CreateCommand extends Command<int> {
         onWarning: warnings.add,
       );
 
-      // Only when something is left out: the question has a known answer
-      // otherwise, and asking it means unpacking the archive a second time in
-      // memory just to hand over its files.
-      final reached = without.isEmpty
-          ? const <PackageKind, List<String>>{}
-          : packageImportersOf(
-              const ArchiveReader().read(bytes).files,
-              without,
-            );
+      final reached = packageImportersOf(files, without);
       if (reached.isNotEmpty) {
         _refuse(reached, target: target, asJson: asJson);
         return 70;

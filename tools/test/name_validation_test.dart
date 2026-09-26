@@ -180,7 +180,10 @@ void main() {
     setUp(() => tmp = Directory.systemTemp.createTempSync('frx_create_name_'));
     tearDown(() => tmp.deleteSync(recursive: true));
 
-    Future<({int code, String err})> create(String name) async {
+    Future<({int code, String err})> create(
+      String name, {
+      String? org,
+    }) async {
       final captured = CapturedConsole();
       final code = await withConsole(
         captured,
@@ -189,6 +192,7 @@ void main() {
           name,
           '--target',
           p.join(tmp.path, name),
+          if (org != null) ...['--org', org],
           '--dry-run',
         ]),
       );
@@ -201,12 +205,33 @@ void main() {
         ('async_redux', 'cannot depend on itself'),
         ('class', 'reserved word'),
         ('int', 'Java keyword'),
+        ('fun', 'Kotlin keyword'),
       ]) {
         final r = await create(name);
         expect(r.code, 64, reason: name);
         expect(r.err, contains(why), reason: name);
       }
       expect((await create('my_shop')).code, 0);
+    });
+
+    // The org is the rest of the same identifiers the name ends: the Android
+    // application id, the Kotlin package and the Apple bundle id. `com.new`
+    // wrote `package com.new.my_shop` into MainActivity.kt.
+    test('an --org segment no platform identifier can hold', () async {
+      for (final (org, why) in [
+        ('com.new', 'Java keyword'),
+        ('com.fun', 'Kotlin keyword'),
+        ('my-co', 'letters and digits'),
+        ('com.my_co', 'letters and digits'),
+        ('com.1st', 'letters and digits'),
+        ('com..acme', 'empty segment'),
+        ('', 'empty segment'),
+      ]) {
+        final r = await create('my_shop', org: org);
+        expect(r.code, 64, reason: org);
+        expect(r.err, allOf(contains('--org'), contains(why)), reason: org);
+      }
+      expect((await create('my_shop', org: 'io.Acme2')).code, 0);
     });
   });
 }
