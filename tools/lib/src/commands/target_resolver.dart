@@ -6,10 +6,12 @@ import '../model/substate_artifact.dart';
 import '../redux/app_state_source.dart';
 import '../routing/routes_source.dart';
 import '../util/casing.dart';
+import '../util/exit_codes.dart';
 import '../util/refusal.dart';
 
 /// The result of resolving a name to a [ArtifactKind]: either a [kind], or an
-/// [error] message paired with the exit [code] the command should return.
+/// [error] message paired with the exit [code] the command should return —
+/// [exitUsage] or [exitFailure].
 class Resolution {
   const Resolution.resolved(this.kind) : error = null, code = 0;
   const Resolution.failure(this.error, this.code) : kind = null;
@@ -27,7 +29,8 @@ class Resolution {
 /// Each source is located independently (a repo missing one file can still
 /// operate on the other kind); the sources are then exposed for the command's
 /// own work while [resolve] answers the substate-vs-page question uniformly,
-/// including the "matches both" (exit 64) and "nothing wired" (exit 70) cases.
+/// including the "matches both" ([exitUsage]) and "nothing wired"
+/// ([exitFailure]) cases.
 class TargetResolver {
   const TargetResolver(this.appState, this.routes, {this._origin});
 
@@ -76,46 +79,43 @@ class TargetResolver {
         routes!.readRoutes().any((r) => r.routeType == routeType);
   }
 
-  /// Resolves [name] to a kind. [forced] (`--kind`) overrides auto-detection;
-  /// otherwise a name matching both kinds is ambiguous (exit 64) and a name
-  /// matching neither is not wired (exit 70).
-  Resolution resolve(Casing name, {String? forced}) {
+  /// Resolves [name] to a kind. [forced] (`--kind`, parsed by the command)
+  /// overrides auto-detection; otherwise a name matching both kinds is
+  /// ambiguous ([exitUsage]) and a name matching neither is not wired
+  /// ([exitFailure]).
+  Resolution resolve(Casing name, {ArtifactKind? forced}) {
     if (appState == null && routes == null) {
-      return Resolution.failure(
-        'Not inside a frx project — found neither app_state.dart nor '
-        'app_router.dart walking up from ${_origin ?? Directory.current.path}.',
-        70,
-      );
+      return Resolution.failure(nothingWired(name), exitFailure);
     }
     if (forced != null) {
-      return Resolution.resolved(ArtifactKind.values.byName(forced));
+      return Resolution.resolved(forced);
     }
 
-    final substate = isSubstate(name);
-    final page = isPage(name);
-    if (substate && page) {
-      return Resolution.failure(
+    return switch ((isSubstate(name), isPage(name))) {
+      (true, true) => Resolution.failure(
         '"${name.pascal}" matches both a substate '
         '(${SubstateArtifact(name).field}) '
         'and a page (${PageArtifact(name).routeType}). '
         'Disambiguate with --kind substate|page.',
-        64,
-      );
-    }
-    if (substate) {
-      return const Resolution.resolved(ArtifactKind.substate);
-    }
-
-    if (page) {
-      return const Resolution.resolved(ArtifactKind.page);
-    }
-
-    return Resolution.failure(
-      'Nothing named "${name.pascal}" is wired — no substate field '
-      '"${SubstateArtifact(name).field}" in AppState and no route '
-      '"${PageArtifact(name).routeType}" in AppRouter. '
-      '(Pass --kind to act on an orphan by name.)',
-      70,
-    );
+        exitUsage,
+      ),
+      (true, false) => const Resolution.resolved(ArtifactKind.substate),
+      (false, true) => const Resolution.resolved(ArtifactKind.page),
+      (false, false) => Resolution.failure(nothingWired(name), exitFailure),
+    };
   }
+
+  /// Why neither kind answers to [name]: there is no project here, or it
+  /// declares no such field and no such route.
+  ///
+  /// Its own member because `remove` asks every kind at once and reaches the
+  /// same dead end without going through [resolve].
+  String nothingWired(Casing name) => appState == null && routes == null
+      ? 'Not inside a frx project — found neither app_state.dart nor '
+            'app_router.dart walking up from '
+            '${_origin ?? Directory.current.path}.'
+      : 'Nothing named "${name.pascal}" is wired — no substate field '
+            '"${SubstateArtifact(name).field}" in AppState and no route '
+            '"${PageArtifact(name).routeType}" in AppRouter. '
+            '(Pass --kind to act on an orphan by name.)';
 }

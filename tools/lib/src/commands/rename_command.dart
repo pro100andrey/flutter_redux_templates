@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import '../ast/field_rename.dart';
 import '../ast/relocation.dart';
 import '../ast/rename_edits.dart';
+import '../model/artifact_kind.dart';
 import '../model/page_artifact.dart';
 import '../model/substate_artifact.dart';
 import '../redux/app_state_source.dart';
@@ -88,7 +89,10 @@ class RenameCommand extends WritingCommand {
     final resolver = TargetResolver.locate(results['root'] as String?);
     final resolution = resolver.resolve(
       oldName,
-      forced: results['kind'] as String?,
+      forced: switch (results['kind']) {
+        final String kind => ArtifactKind.values.byName(kind),
+        _ => null,
+      },
     );
     if (!resolution.ok) {
       // The resolver decides which failure is the user's usage and which is

@@ -168,7 +168,7 @@ class AppRouter extends RootStackRouter {
       final r = TargetResolver(
         appStateWith(appState),
         null,
-      ).resolve(Casing.parse('whatever'), forced: 'page');
+      ).resolve(Casing.parse('whatever'), forced: ArtifactKind.page);
       expect(r.ok, isTrue);
       expect(r.kind, ArtifactKind.page);
     });

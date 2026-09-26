@@ -98,37 +98,56 @@ class RemovableArtifact {
   final String? dangles;
 }
 
+/// What [RemovableResolver.resolve] made of a name: the artifact, a refusal
+/// to pick one, or nothing of that kind by that name.
+sealed class RemovableLookup {
+  const RemovableLookup();
+}
+
+/// The one artifact of that kind the name reaches.
+final class Found extends RemovableLookup {
+  const Found(this.artifact);
+
+  final RemovableArtifact artifact;
+}
+
+/// A name the resolver will not answer for — more than one candidate, or a
+/// match that belongs to a bigger artifact. [reason] names the way forward,
+/// and the caller raises it as a usage error.
+final class Blocked extends RemovableLookup {
+  const Blocked(this.reason);
+
+  final String reason;
+}
+
+/// Nothing of that kind carries the name.
+final class Missing extends RemovableLookup {
+  const Missing();
+}
+
 /// Resolves a name plus a [RemovableKind] to the files that make it up.
 ///
-/// Returns null when nothing of that kind carries the name. A name it will not
-/// answer for — matching under two substates, in two widget folders, or naming
-/// a connector that belongs to a page — is reported through [blocked] rather
-/// than guessed at, because picking one and deleting it is not a recoverable
-/// mistake.
+/// A name it will not answer for — matching under two substates, in two
+/// widget folders, or naming a connector that belongs to a page — is
+/// [Blocked] rather than guessed at, because picking one and deleting it is
+/// not a recoverable mistake.
 class RemovableResolver {
-  RemovableResolver(this.repo);
+  const RemovableResolver(this.repo);
 
   final FrxWorkspace repo;
 
-  /// Set when the last [resolve] declined to answer — more than one candidate,
-  /// or a match that belongs to a bigger artifact. The message names the way
-  /// forward, and the caller raises it as a usage error.
-  String? blocked;
-
-  RemovableArtifact? resolve(RemovableKind kind, Casing name, {String? state}) {
-    blocked = null;
-    return switch (kind) {
-      .action => _action(name, state),
-      .model => _model(name),
-      .widget => _widget(name),
-      .connector => _connector(name),
-      .service => _service(name),
-    };
-  }
+  RemovableLookup resolve(RemovableKind kind, Casing name, {String? state}) =>
+      switch (kind) {
+        .action => _action(name, state),
+        .model => _model(name),
+        .widget => _widget(name),
+        .connector => _connector(name),
+        .service => _service(name),
+      };
 
   // --- action ----------------------------------------------------------------
 
-  RemovableArtifact? _action(Casing name, String? state) {
+  RemovableLookup _action(Casing name, String? state) {
     // `ArchiveTask` and `ArchiveTaskAction` name the same file — see
     // [ArtifactName], which `add-action` now reads too, so the two directions
     // are the same statement rather than two that happen to agree.
@@ -145,36 +164,38 @@ class RemovableResolver {
     }
 
     if (hits.isEmpty) {
-      return null;
+      return const Missing();
     }
 
     if (hits.length > 1) {
-      blocked =
-          '"${name.pascal}" names an action under ${hits.length} substates '
-          '(${hits.keys.join(', ')}). Disambiguate with --state <substate>.';
-      return null;
+      return Blocked(
+        '"${name.pascal}" names an action under ${hits.length} substates '
+        '(${hits.keys.join(', ')}). Disambiguate with --state <substate>.',
+      );
     }
 
     final className = _pascalOf(snake);
     final MapEntry(key: owner, value: file) = hits.entries.single;
-    return RemovableArtifact(
-      kind: .action,
-      name: name,
-      className: className,
-      header: 'Remove action "$className"  (substate: $owner)',
-      files: [file],
-      dangles:
-          'anything that dispatched it no longer compiles — run `frx doctor` / '
-          '`dart analyze`',
+    return Found(
+      RemovableArtifact(
+        kind: .action,
+        name: name,
+        className: className,
+        header: 'Remove action "$className"  (substate: $owner)',
+        files: [file],
+        dangles:
+            'anything that dispatched it no longer compiles — run '
+            '`frx doctor` / `dart analyze`',
+      ),
     );
   }
 
   // --- model / enum ----------------------------------------------------------
 
-  RemovableArtifact? _model(Casing name) {
+  RemovableLookup _model(Casing name) {
     final source = File(modelFile(repo, name));
     if (!source.existsSync()) {
-      return null;
+      return const Missing();
     }
 
     // The generated siblings go with it. Left behind they are the worse half of
@@ -183,14 +204,16 @@ class RemovableResolver {
     // delete.
     final generated = modelGeneratedFiles(repo, name);
 
-    return RemovableArtifact(
-      kind: .model,
-      name: name,
-      header: 'Remove model "${name.pascal}"',
-      files: [source.path, ...generated],
-      dangles:
-          'code that imported it no longer compiles — run `frx doctor` / '
-          '`dart analyze`',
+    return Found(
+      RemovableArtifact(
+        kind: .model,
+        name: name,
+        header: 'Remove model "${name.pascal}"',
+        files: [source.path, ...generated],
+        dangles:
+            'code that imported it no longer compiles — run `frx doctor` / '
+            '`dart analyze`',
+      ),
     );
   }
 
@@ -206,11 +229,11 @@ class RemovableResolver {
   /// and looking for `<typed>.dart` found nothing for exactly the kinds that
   /// rename — measured: `add-widget Pin --dir inputs -k field` then
   /// `remove Pin --kind widget` exited 70.
-  RemovableArtifact? _widget(Casing name) {
+  RemovableLookup _widget(Casing name) {
     final hits = locateWidget(repo, name);
 
     if (hits.isEmpty) {
-      return null;
+      return const Missing();
     }
 
     if (hits.length > 1) {
@@ -232,13 +255,13 @@ class RemovableResolver {
       // rename one of them or delete the file.
       final named = [for (final h in hits) '${h.className} (${h.shown})']
         ..sort();
-      blocked =
-          '"${name.pascal}" names ${hits.length} widgets — '
-          '${named.join(', ')}. '
-          'Re-run with the class of the one you mean. If that is the name you '
-          'just typed, it is also the stem of the other, so nothing tells them '
-          'apart: rename one, or delete the file directly.';
-      return null;
+      return Blocked(
+        '"${name.pascal}" names ${hits.length} widgets — '
+        '${named.join(', ')}. '
+        'Re-run with the class of the one you mean. If that is the name you '
+        'just typed, it is also the stem of the other, so nothing tells them '
+        'apart: rename one, or delete the file directly.',
+      );
     }
 
     final hit = hits.single;
@@ -246,23 +269,25 @@ class RemovableResolver {
     // what is being deleted rather than what was typed.
     final className = hit.className;
 
-    return RemovableArtifact(
-      kind: .widget,
-      name: name,
-      className: className,
-      header: 'Remove widget "$className"  (ui/lib/${hit.dir})',
-      files: [hit.fileIn(repo).path],
-      dangles: 'anything that built it no longer compiles',
+    return Found(
+      RemovableArtifact(
+        kind: .widget,
+        name: name,
+        className: className,
+        header: 'Remove widget "$className"  (ui/lib/${hit.dir})',
+        files: [hit.fileIn(repo).path],
+        dangles: 'anything that built it no longer compiles',
+      ),
     );
   }
 
   // --- connector -------------------------------------------------------------
 
-  RemovableArtifact? _connector(Casing name) {
+  RemovableLookup _connector(Casing name) {
     final snake = '${ArtifactName.connectorStem(name).snake}_connector';
     final file = File(connectorFile(repo, name));
     if (!file.existsSync()) {
-      return null;
+      return const Missing();
     }
 
     // A page's connector is half of the page, not a connector of its own:
@@ -278,31 +303,33 @@ class RemovableResolver {
     // ambiguity.
     if (snake.endsWith('_page_connector')) {
       final page = snake.substring(0, snake.length - '_page_connector'.length);
-      blocked =
-          '"${_pascalOf(snake)}" is the connector of page "$page", not a '
-          'standalone connector — removing it alone would leave the route '
-          'pointing at nothing. Remove the page instead: '
-          'frx remove $page --kind page.';
-      return null;
+      return Blocked(
+        '"${_pascalOf(snake)}" is the connector of page "$page", not a '
+        'standalone connector — removing it alone would leave the route '
+        'pointing at nothing. Remove the page instead: '
+        'frx remove $page --kind page.',
+      );
     }
 
-    return RemovableArtifact(
-      kind: .connector,
-      name: name,
-      className: _pascalOf(snake),
-      header: 'Remove connector "${_pascalOf(snake)}"',
-      files: [file.path],
-      dangles: 'the route or widget that referenced it no longer compiles',
+    return Found(
+      RemovableArtifact(
+        kind: .connector,
+        name: name,
+        className: _pascalOf(snake),
+        header: 'Remove connector "${_pascalOf(snake)}"',
+        files: [file.path],
+        dangles: 'the route or widget that referenced it no longer compiles',
+      ),
     );
   }
 
   // --- service ---------------------------------------------------------------
 
-  RemovableArtifact? _service(Casing name) {
+  RemovableLookup _service(Casing name) {
     final stem = ArtifactName.serviceStem(name);
     final dir = serviceDir(repo, name);
     if (!dir.existsSync()) {
-      return null;
+      return const Missing();
     }
 
     final held =
@@ -313,21 +340,24 @@ class RemovableResolver {
             .toList()
           ..sort();
 
-    return RemovableArtifact(
-      kind: .service,
-      name: name,
-      className: '${stem.pascal}Service',
-      header:
-          'Remove service "${stem.pascal}Service"  (${held.length} file(s))',
-      files: const [],
-      directories: [dir.path],
-      // `add-service` does not write `dependencies.dart` either — the field
-      // that constructs the service is hand-written, so removal stays symmetric
-      // and points at it instead of editing it. Naming the file is the whole
-      // value: it is the one place the project will not compile from.
-      dangles:
-          'business/lib/dependencies.dart still constructs it — drop its field '
-          'and import',
+    return Found(
+      RemovableArtifact(
+        kind: .service,
+        name: name,
+        className: '${stem.pascal}Service',
+        header:
+            'Remove service "${stem.pascal}Service"  (${held.length} file(s))',
+        files: const [],
+        directories: [dir.path],
+        // `add-service` does not write `dependencies.dart` either — the field
+        // that constructs the service is hand-written, so removal stays
+        // symmetric and points at it instead of editing it. Naming the file is
+        // the whole value: it is the one place the project will not compile
+        // from.
+        dangles:
+            'business/lib/dependencies.dart still constructs it — drop its '
+            'field and import',
+      ),
     );
   }
 

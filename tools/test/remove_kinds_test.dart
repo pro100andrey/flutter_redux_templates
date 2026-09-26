@@ -2,6 +2,9 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:tools/src/model/removable_artifact.dart';
+import 'package:tools/src/util/casing.dart';
+import 'package:tools/src/workspace/frx_workspace.dart';
 
 import 'support/fixture.dart';
 import 'support/in_process.dart';
@@ -334,6 +337,31 @@ void main() {
     final res = await runInProcess(fx, ['remove', 'Nope', '--kind', 'model']);
     expect(res.exitCode, 70);
     expect(res.stderr, contains('models/lib/nope.dart'));
+  });
+
+  test('the resolver answers found, blocked or missing, and nothing else', () {
+    // The three are one value rather than a result plus a field the caller
+    // had to remember to read afterwards, so each is asserted by its type.
+    fx.put('models/lib/task.dart', 'class Task {}\n');
+    RemovableLookup lookUp(RemovableKind kind, String name) =>
+        RemovableResolver(FrxWorkspace(fx.root)).resolve(
+          kind,
+          Casing.parse(name),
+        );
+
+    expect(
+      lookUp(.model, 'task'),
+      isA<Found>().having(
+        (f) => f.artifact.files.first,
+        'file',
+        endsWith('task.dart'),
+      ),
+    );
+    expect(lookUp(.model, 'nope'), isA<Missing>());
+    expect(
+      lookUp(.connector, 'HomePage'),
+      isA<Blocked>().having((b) => b.reason, 'reason', contains('--kind page')),
+    );
   });
 
   test('a page-suffixed tab scaffolds one consistent spelling', () async {
