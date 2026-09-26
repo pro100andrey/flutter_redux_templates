@@ -9,7 +9,7 @@ import * as assert from 'node:assert';
 import queries = require('../src/queries');
 import ui = require('../src/ui');
 
-const inv = { cmd: 'frx', baseArgs: [], label: 'frx' };
+const inv = { cmd: 'frx', baseArgs: [], label: 'frx', source: 'installed' as const };
 
 beforeEach(() => {
   reset();

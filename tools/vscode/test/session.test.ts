@@ -84,7 +84,7 @@ function captureWatchers(): ((uri: any) => void)[] {
 
 function offline(): void {
   stub(frx, 'resolveFrx', async () => null);
-  stub(frx, 'resolveDartCmd', async () => null);
+  stub(frx, 'resolveDart', async () => null);
 }
 
 const context = () =>
@@ -120,7 +120,7 @@ test('closing a session stops the reads it has in flight', async () => {
   // session owned was stopped when it closed.
   captureWatchers();
   stub(frx, 'resolveFrx', async () => FAKE_INV);
-  stub(frx, 'resolveDartCmd', async () => null);
+  stub(frx, 'resolveDart', async () => null);
   const signals: AbortSignal[] = [];
   const hang = (_inv: unknown, _root: string, signal: AbortSignal) => {
     signals.push(signal);

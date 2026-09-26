@@ -1,6 +1,6 @@
 // The FRX Map's panel around its one read: what it shows when the read fails,
 // and what happens when the panel or a newer read gets there first.
-import { stub, vscode } from './helpers';
+import { FAKE_INV, stub, vscode } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
 import frx = require('../src/frx');
@@ -47,7 +47,7 @@ function setup() {
   });
   const reads: ((g: AppGraph | null) => void)[] = [];
   stub(paths, 'findWorkspaceRoot', () => '/repo');
-  stub(frx, 'resolveFrx', async () => ({ cmd: 'frx', baseArgs: [], label: 'frx' }));
+  stub(frx, 'resolveFrx', async () => FAKE_INV);
   stub(queries, 'graph', () => new Promise<AppGraph | null>((r) => reads.push(r)));
   const errors: string[] = [];
   stub(vscode.window, 'showErrorMessage', async (m: string) => void errors.push(m));

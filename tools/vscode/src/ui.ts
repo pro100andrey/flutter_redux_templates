@@ -13,6 +13,7 @@ import type { Invocation, RunResult } from './frx';
 import * as naming from './naming';
 import * as paths from './paths';
 import * as queries from './queries';
+import * as versions from './upgrade_check';
 
 /**
  * Where "Install frx" sends someone who has the extension and no CLI.
@@ -127,7 +128,11 @@ export async function resolveOrExplain(
   targetDir: string,
 ): Promise<Invocation | null> {
   const inv = await frx.resolveFrx(context, targetDir);
-  if (inv) return inv;
+  if (inv) {
+    // Said, not awaited: a mismatch is worth a warning, never a wait.
+    void versions.noteCompatibility(context, inv);
+    return inv;
+  }
   // The install instruction leads with the download, not `dart install .`:
   // someone who got here from the Marketplace has the extension and no checkout,
   // and being told to run a command inside a directory they do not have is a

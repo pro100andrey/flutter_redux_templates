@@ -5,7 +5,7 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import frx = require('../src/frx');
+import frx = require('../src/upgrade_check');
 
 /// The CLI and the extension ship on one tag. What this pins is how the editor
 /// tells when they have parted — a Marketplace update on a machine whose binary

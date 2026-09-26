@@ -13,6 +13,9 @@
 // `dart run` fallback stays, because it is what makes a fresh clone work with no
 // install, but it re-compiles the CLI on every call (~7s against ~6ms), so
 // landing on it is said out loud rather than left to be discovered.
+//
+// Resolve and run, and nothing else: what a version means — how the CLI's
+// stands to the extension's, whether a newer one exists — is upgrade_check.ts.
 import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
@@ -35,6 +38,18 @@ export interface Invocation {
   cmd: string;
   baseArgs: string[];
   label: string;
+  /**
+   * Which of `resolveFrx`'s three answers this is — the `frx.path` setting, an
+   * installed binary, or the `dart run` fallback.
+   *
+   * Recorded rather than read back off `cmd`, which says less than it seems:
+   * the fallback's command is `dart` on macOS and Linux and an absolute
+   * `dart.exe` or `dart.bat` on Windows, so a check for the bare name asked the
+   * fallback whether it could be upgraded.
+   */
+  source: 'configured' | 'installed' | 'dart-run';
+  /** The binary's own `--version`, where it was read: an installed one. */
+  version?: string;
 }
 
 /** The outcome of a run. A spawn failure is reported as `code: -1`. */
@@ -63,7 +78,7 @@ export async function resolveFrx(
 ): Promise<Invocation | null> {
   const configured = config.binPath();
   if (configured) {
-    return { cmd: configured, baseArgs: [], label: configured };
+    return { cmd: configured, baseArgs: [], label: configured, source: 'configured' };
   }
 
   const installed = installedFrx();
@@ -72,15 +87,18 @@ export async function resolveFrx(
     // proves it is really frx and not an unrelated tool of the same name.
     const version = await knownVersion(installed);
     if (version) {
-      const inv = { cmd: installed, baseArgs: [], label: `frx ${version} (${installed})` };
-      // Said, not awaited: a mismatch is worth a warning, never a wait.
-      void noteCompatibility(context, version, inv);
-      return inv;
+      return {
+        cmd: installed,
+        baseArgs: [],
+        label: `frx ${version} (${installed})`,
+        source: 'installed',
+        version,
+      };
     }
   }
 
   const frxDart = findFrxDart(context, targetDir);
-  const dart = frxDart ? await resolveDartCmd() : null;
+  const dart = frxDart ? await resolveDart() : null;
   if (frxDart && dart) {
     warnAboutDartRun();
     // Pass the script as an absolute path and let the run's cwd be the target
@@ -91,119 +109,11 @@ export async function resolveFrx(
       cmd: dart,
       baseArgs: ['run', frxDart],
       label: `dart run ${path.relative(path.dirname(frxDart), frxDart)}`,
+      source: 'dart-run',
     };
   }
 
   return null;
-}
-
-/** How the CLI's version stands to the extension's, by major.minor. */
-export type Compatibility = 'same' | 'cli-older' | 'cli-newer';
-
-/**
- * Whether a CLI at [cliVersion] and an extension at [extVersion] are the pair
- * that shipped together.
- *
- * Major.minor only. The two are released on one tag, so they agree exactly
- * when installed together; what this catches is the other case — a Marketplace
- * update landing on a machine whose binary was never re-installed, or the
- * reverse — and there the patch digit is noise: the editor reads the CLI's
- * contract out of generated constants, and that contract moves with the minor.
- * A version neither side can parse is `same`, because a mismatch that cannot be
- * shown should not be claimed.
- */
-export function compatibility(cliVersion: string, extVersion: string): Compatibility {
-  const cli = majorMinor(cliVersion);
-  const ext = majorMinor(extVersion);
-  if (!cli || !ext) return 'same';
-  if (cli[0] === ext[0] && cli[1] === ext[1]) return 'same';
-  return cli[0] < ext[0] || (cli[0] === ext[0] && cli[1] < ext[1]) ? 'cli-older' : 'cli-newer';
-}
-
-function majorMinor(version: string): [number, number] | null {
-  const m = /^v?(\d+)\.(\d+)/.exec(version.trim());
-  return m ? [Number(m[1]), Number(m[2])] : null;
-}
-
-/** Whether the pair has been compared this session. */
-let _compatNoted = false;
-
-/**
- * Warn, once per session, when the resolved CLI and this extension are not the
- * pair that shipped together.
- *
- * The failure it names is quiet: an extension a minor ahead offers a `--kind`
- * the binary rejects, and the user sees "FRX failed (exit 64)" with no hint
- * that the two halves have parted. A CLI that is behind can be brought up from
- * here, since `frx upgrade` is the CLI's own; an extension that is behind is
- * the Marketplace's to update, so that direction only says so.
- */
-async function noteCompatibility(
-  context: vscode.ExtensionContext,
-  cliVersion: string,
-  inv: Invocation,
-): Promise<void> {
-  if (_compatNoted) return;
-  _compatNoted = true;
-  const ext = extensionVersion(context);
-  if (!ext) return;
-  const how = compatibility(cliVersion, ext);
-  if (how === 'same') return;
-  if (how === 'cli-older') {
-    const pick = await vscode.window.showWarningMessage(
-      `FRX: the frx CLI is ${cliVersion} and this extension is ${ext}. They ship ` +
-        'together; the editor may offer options this binary does not have.',
-      'Upgrade frx',
-    );
-    if (pick === 'Upgrade frx') {
-      await upgradeFrx(inv);
-      // The binary changed under us: compare again on the next resolve rather
-      // than staying quiet about a pair that may still not match.
-      _compatNoted = false;
-    }
-    return;
-  }
-  vscode.window.showWarningMessage(
-    `FRX: the frx CLI is ${cliVersion}, newer than this extension (${ext}). ` +
-      'Update the FRX extension from the Marketplace to match it.',
-  );
-}
-
-/**
- * This extension's own version, as the manifest states it.
- *
- * Read off the running extension first, and off the manifest beside it
- * otherwise — never a constant in source, which would be a fourth statement of
- * a fact three files already have to agree on.
- */
-export function extensionVersion(context: vscode.ExtensionContext): string | null {
-  const own = context.extension?.packageJSON?.version;
-  if (typeof own === 'string') return own;
-  try {
-    const manifest = JSON.parse(fs.readFileSync(path.join(context.extensionPath, 'package.json'), 'utf8'));
-    return typeof manifest?.version === 'string' ? manifest.version : null;
-  } catch {
-    return null;
-  }
-}
-
-/**
- * Run `frx upgrade` on the resolved binary, with progress, and say how it went.
- *
- * `resolveFrx` re-resolves on every command, and what it remembers of the
- * binary is keyed on the file itself (see `knownVersion`) — so the replaced
- * binary is what the next command spawns, with nothing here to invalidate.
- */
-export async function upgradeFrx(inv: Invocation): Promise<RunResult> {
-  const res = await runWithProgress('FRX: frx upgrade…', inv, ['upgrade'], os.homedir());
-  const last = (res.stdout.trim().split('\n').pop() ?? '').trim();
-  if (res.code === 0) {
-    vscode.window.showInformationMessage(`FRX: ${last || 'frx upgraded.'}`);
-  } else {
-    output().show(true);
-    vscode.window.showErrorMessage(`FRX: frx upgrade failed (exit ${res.code}) — see the FRX output.`);
-  }
-  return res;
 }
 
 /** The last binary asked for `--version`, what the file was then, and the answer. */
@@ -325,25 +235,20 @@ function warnAboutDartRun(): void {
   );
 }
 
-/**
- * The command that runs `dart` here — see `proc.findDart` for what that is on
- * Windows — or null when nothing does (a Dock-launched VSCode may lack it).
- */
-export function resolveDartCmd(): Promise<string | null> {
-  return dartSpawns();
-}
-
 /** The probe that found a `dart` that spawns, once it has. */
 let _dart: Promise<string | null> | null = null;
 
 /**
- * The `dart` command, once it has been shown to spawn — asked once per
- * session, once the answer is yes. A yes stays true (the SDK does not vanish
- * under a window), and every resolve on the zero-install path asked again:
- * three at activation in one tick, two per change after. A no is not kept: the
- * user may be installing it right now, and the next command should find it.
+ * The command that runs `dart` here — see `proc.findDart` for what that is on
+ * Windows — or null when nothing does (a Dock-launched VSCode may lack it).
+ *
+ * Shown to spawn, and asked once per session once the answer is yes. A yes
+ * stays true (the SDK does not vanish under a window), and every resolve on the
+ * zero-install path asked again: three at activation in one tick, two per
+ * change after. A no is not kept: the user may be installing it right now, and
+ * the next command should find it.
  */
-function dartSpawns(): Promise<string | null> {
+export function resolveDart(): Promise<string | null> {
   if (_dart) return _dart;
   const cmd = proc.findDart(proc.hostEnv());
   const probe = cmd

@@ -14,6 +14,7 @@ const hangs = {
   cmd: process.execPath,
   baseArgs: ['-e', 'setInterval(() => {}, 1000)'],
   label: 'node',
+  source: 'configured' as const,
 };
 
 test('a run that outlives its timeout is stopped, and says why', async () => {
@@ -37,14 +38,15 @@ test('a signal already aborted starts nothing', async () => {
   const owner = new AbortController();
   owner.abort();
   // A command that does not exist: had it been spawned, the error would say so.
-  const res = await frx.run({ cmd: '/no/such/frx', baseArgs: [], label: 'x' }, [], process.cwd(), {
+  const nowhere = { cmd: '/no/such/frx', baseArgs: [], label: 'x', source: 'configured' as const };
+  const res = await frx.run(nowhere, [], process.cwd(), {
     signal: owner.signal,
   });
   assert.deepStrictEqual(res, { code: -1, stdout: '', stderr: 'cancelled' });
 });
 
 test('a run that answers in time is what it said', async () => {
-  const quick = { cmd: process.execPath, baseArgs: ['-e', 'process.stdout.write("ok")'], label: 'node' };
+  const quick = { ...hangs, baseArgs: ['-e', 'process.stdout.write("ok")'] };
   const owner = new AbortController();
   const res = await frx.run(quick, [], process.cwd(), { timeoutMs: 10_000, signal: owner.signal });
   assert.deepStrictEqual([res.code, res.stdout], [0, 'ok']);

@@ -96,7 +96,7 @@ export class ProjectSession implements Session {
     this.tree = new FrxTreeProvider(context, root, signal);
     this._refresh = new RefreshScheduler(() => Promise.all([this.tree.refresh(), this.doctor.refresh()]));
     this.doctor = new FrxDoctor(context, root, () => this.refresh(), signal);
-    this.watch = new FrxWatch(context, root, frx.resolveDartCmd);
+    this.watch = new FrxWatch(context, root, frx.resolveDart);
     this.watch.onBuilt = () => this._refresh.soon();
 
     this._disposables.push(
@@ -134,12 +134,18 @@ export class ProjectSession implements Session {
     // here, so the rows are there when the section is opened rather than read
     // on the click (see FrxTreeProvider.refresh).
     void this.refresh();
-    // Once a day, ask the installed binary whether a newer release exists.
-    // After the audit rather than before it: the audit is what the window
-    // opened for, and this is news that can arrive a moment later.
+    // Whether the CLI and this extension are the pair that shipped together,
+    // and once a day whether a newer release exists. After the audit rather
+    // than before it: the audit is what the window opened for, and this is
+    // news that can arrive a moment later. The mismatch is said, not awaited —
+    // it is worth a warning, never a wait.
     void frx
       .resolveFrx(context, root)
-      .then((inv) => (inv ? upgradeCheck.maybeCheckForUpgrade(context, inv) : undefined))
+      .then((inv) => {
+        if (!inv) return;
+        void upgradeCheck.noteCompatibility(context, inv);
+        return upgradeCheck.maybeCheckForUpgrade(context, inv);
+      })
       .catch(() => {});
   }
 

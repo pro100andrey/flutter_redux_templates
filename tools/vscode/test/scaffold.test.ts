@@ -14,7 +14,7 @@ import scaffold = require('../src/scaffold');
 import { OVERWRITE_HINT } from '../src/generated/contract';
 import type { RunResult } from '../src/frx';
 
-const inv = { cmd: 'frx', baseArgs: [], label: 'frx' };
+const inv = { cmd: 'frx', baseArgs: [], label: 'frx', source: 'installed' as const };
 
 /** What a writing command prints on stdout with `--json`, once it has applied. */
 function applied(changes: unknown[], build?: unknown): string {

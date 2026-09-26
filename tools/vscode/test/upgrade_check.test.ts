@@ -54,14 +54,25 @@ function stubRun(result: { code: number; stdout: string; stderr: string }) {
   return calls;
 }
 
-const installed = { cmd: '/home/dev/.frx/bin/frx', baseArgs: [], label: 'frx' };
+const installed = {
+  cmd: '/home/dev/.frx/bin/frx',
+  baseArgs: [],
+  label: 'frx',
+  source: 'installed' as const,
+  version: '0.3.4',
+};
 
 test('the dart run fallback is never asked — there is nothing installed to upgrade', async () => {
-  const calls = stubRun({ code: 1, stdout: '{"status":"available"}', stderr: '' });
-  const ctx = context();
-  await check.maybeCheckForUpgrade(ctx as any, { cmd: 'dart', baseArgs: ['run', 'x'], label: 'dart' }, 10);
-  assert.deepStrictEqual(calls, []);
-  assert.strictEqual(ctx.state[check.LAST_CHECK_KEY], undefined, 'and no check is recorded');
+  // On Windows its command is not `dart` but wherever `dart.exe` was found,
+  // which a check on the command's name let through.
+  for (const cmd of ['dart', 'C:\\flutter\\bin\\cache\\dart-sdk\\bin\\dart.exe']) {
+    const calls = stubRun({ code: 1, stdout: '{"status":"available"}', stderr: '' });
+    const ctx = context();
+    const fallback = { cmd, baseArgs: ['run', 'x'], label: 'dart', source: 'dart-run' as const };
+    await check.maybeCheckForUpgrade(ctx as any, fallback, 10);
+    assert.deepStrictEqual(calls, [], cmd);
+    assert.strictEqual(ctx.state[check.LAST_CHECK_KEY], undefined, 'and no check is recorded');
+  }
 });
 
 test('a check within the interval is not repeated', async () => {
@@ -83,22 +94,37 @@ test('an available release is offered, and "Upgrade" runs the upgrade', async ()
   const calls = stubRun({ code: 1, stdout: '{"status":"available","from":"0.3.4","to":"0.3.5"}', stderr: '' });
   let shown = '';
   let offered: string[] = [];
+  // The offer, not the "upgraded" line that follows it.
   stub(vscode.window, 'showInformationMessage', async (message: string, ...items: string[]) => {
+    if (!items.length) return undefined;
     shown = message;
     offered = items;
     return 'Upgrade';
   });
-  const upgraded: unknown[] = [];
-  stub(frx, 'upgradeFrx', async (inv: unknown) => {
-    upgraded.push(inv);
-    return { code: 0, stdout: '', stderr: '' };
+  const upgraded: unknown[][] = [];
+  stub(frx, 'runWithProgress', async (_title: string, inv: unknown, args: string[]) => {
+    upgraded.push([inv, args]);
+    return { code: 0, stdout: 'frx upgraded to 0.3.5', stderr: '' };
   });
   await check.maybeCheckForUpgrade(context() as any, installed, 1);
   assert.deepStrictEqual(calls, [['upgrade', '--check', '--json']]);
   assert.match(shown, /0\.3\.5 is available/);
   assert.match(shown, /installed: 0\.3\.4/);
   assert.deepStrictEqual(offered, ['Upgrade', 'Not now']);
-  assert.deepStrictEqual(upgraded, [installed], 'the upgrade runs on the binary that was checked');
+  assert.deepStrictEqual(upgraded, [[installed, ['upgrade']]], 'the upgrade runs on the binary that was checked');
+});
+
+test('a CLI behind the extension is named once, and only one whose version was read', async () => {
+  const warnings: string[] = [];
+  stub(vscode.window, 'showWarningMessage', async (m: string) => void warnings.push(m));
+  const ctx = { extension: { packageJSON: { version: '0.4.0' } } } as any;
+  // `frx.path` names a file; nothing proved its version, so nothing is claimed.
+  await check.noteCompatibility(ctx, { cmd: '/opt/frx', baseArgs: [], label: 'x', source: 'configured' });
+  assert.deepStrictEqual(warnings, []);
+  await check.noteCompatibility(ctx, installed);
+  await check.noteCompatibility(ctx, installed);
+  assert.strictEqual(warnings.length, 1, 'once per session');
+  assert.match(warnings[0], /frx CLI is 0\.3\.4 and this extension is 0\.4\.0/);
 });
 
 test('a check that fails, or prints no JSON, is silent', async () => {
