@@ -9,6 +9,7 @@ import '../ast/declarations.dart';
 import '../ast/directives.dart';
 import '../ast/file_source.dart';
 import '../ast/function_bodies.dart';
+import '../ast/source_index.dart';
 import '../ast/workspace_uri.dart';
 import '../model/page_artifact.dart';
 import '../util/refusal.dart';
@@ -66,18 +67,51 @@ class RoutesSource extends FileSource {
   /// compiles, and a check that looked only at the flat path called it
   /// missing. One answer for doctor and for the route map, so the audit and
   /// the flow docs cannot disagree about whether a page has a connector.
+  ///
+  /// The imported file has to declare [PageArtifact.connectorClass], not just
+  /// carry its basename: `connectors/admin/settings_page_connector.dart` can
+  /// hold `AdminSettingsPageConnector`, and taken for the `settings` page's
+  /// connector it was what `remove` deleted and `rename` moved.
   File? connectorFor(PageArtifact page, FrxWorkspace repo) {
     final flat = page.connectorFile(connectorsDir);
     if (flat.existsSync()) {
       return flat;
     }
-    final name = p.basename(flat.path);
-    final packages = repo.packageLibs();
-    for (final (:uri, offset: _) in directivesIn(content)) {
-      if (workspaceTarget(uri, from: file.absolute.path, packages: packages)
-          case final target?
-          when p.basename(target) == name && File(target).existsSync()) {
-        return File(target);
+    return importedDeclaring(
+      from: file,
+      source: content,
+      basename: p.basename(flat.path),
+      className: page.connectorClass,
+      packages: repo.packageLibs(),
+    );
+  }
+
+  /// The file [source] — the text of [from] — imports under [basename] that
+  /// declares [className], or null when none of its imports does.
+  ///
+  /// Read off the imports as text, because the question is asked of every
+  /// route by the audit and a directive is one line of a known shape; the
+  /// candidate itself is parsed, and only when its basename already matched.
+  static File? importedDeclaring({
+    required File from,
+    required String source,
+    required String basename,
+    required String className,
+    required Map<String, String> packages,
+  }) {
+    for (final (:uri, offset: _) in directivesIn(source)) {
+      final target = workspaceTarget(
+        uri,
+        from: from.absolute.path,
+        packages: packages,
+      );
+      if (target == null || p.basename(target) != basename) {
+        continue;
+      }
+      final candidate = File(target);
+      if (candidate.existsSync() &&
+          classNamed(sourceIndex.unitFor(candidate), className) != null) {
+        return candidate;
       }
     }
     return null;

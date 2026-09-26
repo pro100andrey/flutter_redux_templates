@@ -83,8 +83,13 @@ class _Factory extends VmFactory<AppState, RegistrationPageConnector, _Vm> {
 ''');
 
   // Two callbacks reaching the same navigating action — one edge, not two.
+  // Declares its connector class: found through the router's import after a
+  // move, a file is only the page's connector if it holds the page's class.
   put('app/lib/connectors/settings_page_connector.dart', '''
 import 'package:business/redux/session/actions/log_out_action.dart';
+
+@RoutePage()
+class SettingsPageConnector extends StatelessWidget {}
 
 class _Factory extends VmFactory<AppState, SettingsPageConnector, _Vm> {
   @override

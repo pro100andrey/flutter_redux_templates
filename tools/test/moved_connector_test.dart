@@ -77,6 +77,67 @@ void main() {
     expect(router.readAsStringSync(), isNot(contains('home_page_connector')));
   });
 
+  test('a file of that name holding another connector is not it', () async {
+    // Two folders, one basename: the admin one declares
+    // AdminSettingsPageConnector, and was the first the router imported —
+    // so `remove settings` deleted and unimported it.
+    fx
+      ..put(
+        'app/lib/connectors/admin/settings_page_connector.dart',
+        '@RoutePage()\nclass AdminSettingsPageConnector {}\n',
+      )
+      ..put(
+        'app/lib/connectors/user/settings_page_connector.dart',
+        '@RoutePage()\nclass SettingsPageConnector {}\n',
+      );
+    final router = fx.file('app/lib/navigation/app_router.dart');
+    router.writeAsStringSync(
+      router
+          .readAsStringSync()
+          .replaceFirst(
+            "import '../connectors/home_page_connector.dart';",
+            "import '../connectors/admin/settings_page_connector.dart';\n"
+                "import '../connectors/home_page_connector.dart';",
+          )
+          .replaceFirst(
+            "import '../connectors/log_in_page_connector.dart';",
+            "import '../connectors/log_in_page_connector.dart';\n"
+                "import '../connectors/user/settings_page_connector.dart';",
+          )
+          .replaceFirst(
+            "    AutoRoute(page: HomeRoute.page, path: '/home'),",
+            "    AutoRoute(page: HomeRoute.page, path: '/home'),\n"
+                "    AutoRoute(page: AdminSettingsRoute.page, path: '/admin'),\n"
+                "    AutoRoute(page: SettingsRoute.page, path: '/settings'),",
+          ),
+    );
+
+    final r = await runInProcess(fx, [
+      'remove',
+      'settings',
+      '--kind',
+      'page',
+      '--apply',
+      '--no-format',
+    ]);
+    expect(r.exitCode, 0, reason: r.stderr);
+    expect(
+      fx
+          .file('app/lib/connectors/admin/settings_page_connector.dart')
+          .existsSync(),
+      isTrue,
+    );
+    expect(
+      fx
+          .file('app/lib/connectors/user/settings_page_connector.dart')
+          .existsSync(),
+      isFalse,
+    );
+    final after = router.readAsStringSync();
+    expect(after, contains('admin/settings_page_connector.dart'));
+    expect(after, isNot(contains('user/settings_page_connector.dart')));
+  });
+
   test('rename moves it within the folder it was moved to', () async {
     moveConnector('home');
     final r = await runInProcess(fx, [
