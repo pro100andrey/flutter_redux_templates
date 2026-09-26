@@ -73,14 +73,14 @@ class SelectorCatalog {
   factory SelectorCatalog.of(
     CompilationUnit unit, {
     required List<String> substates,
-  }) => SelectorCatalog._(readSelectorGetters(unit), {
+  }) => SelectorCatalog._(_readSelectorGetters(unit), {
     // Selector type → the substate it belongs to, matched in the direction
     // that cannot lose a letter: each composed substate names its selector
     // type, and the facade's spine states the pairing outright — which wins
     // where the two disagree. Casing a type name back into a field would make
     // `SelectECommerce` belong to an `ecommerce` nothing composes.
     for (final field in substates) ?_selectorTypeOf(field): field,
-    for (final MapEntry(key: type, value: field) in spineHopsIn(unit).entries)
+    for (final MapEntry(key: type, value: field) in _spineHopsIn(unit).entries)
       if (substates.contains(field)) type: field,
   });
 
@@ -143,7 +143,7 @@ String? _selectorTypeOf(String field) {
 /// The single entry point, because the fold has to happen after the whole
 /// file is visited — an extension can be declared above the type it extends —
 /// and a caller that has to remember a second call would eventually not.
-List<SelectorGetter> readSelectorGetters(CompilationUnit unit) {
+List<SelectorGetter> _readSelectorGetters(CompilationUnit unit) {
   final v = _SelectorVisitor();
   unit.accept(v);
   // Grouped by owning type rather than by declaration: an
@@ -167,7 +167,7 @@ List<SelectorGetter> readSelectorGetters(CompilationUnit unit) {
 /// `SelectECommerce` read back as `ecommerce`, not `eCommerce`, and every
 /// selector on the slice belonged to no substate — reached as a bare name no
 /// consumer writes, and reported as read by nothing.
-Map<String, String> spineHopsIn(CompilationUnit unit) => {
+Map<String, String> _spineHopsIn(CompilationUnit unit) => {
   for (final d in unit.declarations.whereType<MixinDeclaration>())
     if (d.name.lexeme == SelectorShape.mixinType)
       for (final m in d.body.members.whereType<MethodDeclaration>())

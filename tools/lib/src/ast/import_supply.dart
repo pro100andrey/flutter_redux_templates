@@ -84,7 +84,7 @@ import 'source_index.dart';
     return (source: source, changes: const []);
   }
 
-  final body = namesUsedIn(unit);
+  final body = _namesUsedIn(unit);
   final vanished = {...removedNames}..removeWhere(body.contains);
   if (vanished.isEmpty) {
     return (source: source, changes: const []);
@@ -158,7 +158,7 @@ import 'source_index.dart';
 ///
 /// The directives are skipped: an import naming what it shows is not a use of
 /// it.
-Set<String> namesUsedIn(CompilationUnit unit) {
+Set<String> _namesUsedIn(CompilationUnit unit) {
   final visitor = _UsedNameVisitor();
   for (final declaration in unit.declarations) {
     declaration.accept(visitor);
@@ -167,7 +167,7 @@ Set<String> namesUsedIn(CompilationUnit unit) {
   return visitor.names;
 }
 
-/// The names [node] names — [namesUsedIn] asked of one declaration, which is
+/// The names [node] names — [_namesUsedIn] asked of one declaration, which is
 /// how a caller says what its removal took away.
 Set<String> namesIn(AstNode node) {
   final visitor = _UsedNameVisitor();

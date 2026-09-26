@@ -2,14 +2,11 @@
 /// services, plus the relations between them.
 ///
 /// Everything here is read parse-only, like the rest of frx. The point of this
-/// model over the per-page [PageFlow] and the app-wide [RouteMap] is not new
+/// model over the per-page `PageFlow` and the app-wide `RouteMap` is not new
 /// data — it is *joined* data with the seams named: a consumer gets one object
 /// instead of six, and the places frx could not follow arrive as [Unresolved]
 /// entries rather than as edges that silently do not exist.
 library;
-
-import '../flow/flow_model.dart' show PageFlow;
-import '../flow/route_map.dart' show RouteMap;
 
 /// What an artifact is. The node id is `<kind>:<name>`, and for artifacts that
 /// belong to a substate the name is qualified with it — `SetEmailAction` alone

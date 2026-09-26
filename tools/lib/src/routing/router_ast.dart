@@ -47,7 +47,7 @@ const _pageRouteTypes = {
 /// Every written form goes through [Construction] — see there for why the
 /// node type alone never answers this, and why the `<void>` of a
 /// `CustomRoute<void>` is already off the name by the time it arrives here.
-ArgumentList? pageRouteArgs(CollectionElement element) {
+ArgumentList? _pageRouteArgs(CollectionElement element) {
   final made = Construction.of(element);
   return made != null && _pageRouteTypes.contains(made.typeName)
       ? made.arguments
@@ -79,12 +79,12 @@ final class PageRouteNode {
 /// through searched only the top-level list — so removing a tab page said
 /// "route FeedRoute not registered — nothing to unwire", deleted its connector,
 /// and left the route pointing at nothing. Both now ask this.
-Iterable<PageRouteNode> pageRoutesIn(
+Iterable<PageRouteNode> _pageRoutesIn(
   ListLiteral list, [
   PageRouteNode? parent,
 ]) sync* {
   for (final element in list.elements) {
-    final args = pageRouteArgs(element);
+    final args = _pageRouteArgs(element);
     if (args == null) {
       continue;
     }
@@ -93,7 +93,7 @@ Iterable<PageRouteNode> pageRoutesIn(
     yield node;
     final children = namedArgumentIn(args, 'children');
     if (children is ListLiteral) {
-      yield* pageRoutesIn(children, node);
+      yield* _pageRoutesIn(children, node);
     }
   }
 }
@@ -104,7 +104,7 @@ Iterable<PageRouteNode> pageRoutesIn(
 /// Exact match on the `page:` argument — a substring `contains` would treat
 /// `ProfileRoute` as already-wired when `UserProfileRoute` is registered.
 PageRouteNode? registeredRoute(ListLiteral list, String routeType) {
-  for (final route in pageRoutesIn(list)) {
+  for (final route in _pageRoutesIn(list)) {
     if (route.routeType == routeType) {
       return route;
     }
@@ -123,7 +123,7 @@ List<RouteEntry> routeEntriesOf(ListLiteral list) {
   // a child asks for it.
   final fullPaths = <PageRouteNode, String?>{};
   return [
-    for (final route in pageRoutesIn(list)) _entryOf(route, fullPaths),
+    for (final route in _pageRoutesIn(list)) _entryOf(route, fullPaths),
   ];
 }
 
@@ -190,7 +190,7 @@ bool anyParamPath(ListLiteral list, {PageRouteNode? except}) {
     return false;
   }
 
-  for (final route in pageRoutesIn(list)) {
+  for (final route in _pageRoutesIn(list)) {
     final path = namedArgumentIn(route.args, 'path');
     if (!leaving(route) &&
         path is SimpleStringLiteral &&
