@@ -5,7 +5,6 @@ import '../engine/changeset.dart';
 import '../model/page_artifact.dart';
 import '../routing/routes_source.dart';
 import '../scaffold/page_scaffold.dart';
-import '../util/console.dart';
 import '../util/dart_names.dart';
 import '../workspace/frx_workspace.dart';
 import 'wiring.dart';
@@ -124,12 +123,10 @@ class AddPageCommand extends WritingCommand {
       header:
           'Page "${name.pascal}"  '
           '(route: $routeType, path: $path${public ? ', public' : ''})',
-      narrate: () {
-        wiring.narrate();
-        for (final warning in wire.warnings) {
-          console.err.writeln('⚠ $warning');
-        }
-      },
+      narrate: wiring.narrate,
+      // A public route the guard's set could not take is a page left behind
+      // the login — said where `--json` carries it too.
+      warnings: wire.warnings,
       build: (_) => BuildStep.build(
         source.appPackageRoot.path,
         nextHint: 'generate the $routeType class',

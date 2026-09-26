@@ -61,6 +61,7 @@ class WritePlan {
     this.closing,
     this.relativeTo,
     this.afterApply,
+    this.warnings = const [],
   });
 
   /// This plan with [narrate] or [build] replaced — for a caller that says
@@ -74,6 +75,7 @@ class WritePlan {
         closing: closing,
         relativeTo: relativeTo,
         afterApply: afterApply,
+        warnings: warnings,
       );
 
   /// The whole change, applied together or not at all.
@@ -118,6 +120,17 @@ class WritePlan {
   /// Outside the transaction, like the formatter: it rolls nothing back, and
   /// inside a batch it is handed to the batch to run after the batch settles.
   final Future<void> Function()? afterApply;
+
+  /// What the command has to say that the reader must not miss: something
+  /// asked for that did not happen, or did not happen whole — a public route
+  /// the guard's set could not take, a field that was already there.
+  ///
+  /// Apart from [narrate] because narration is the human report's alone, and
+  /// the editor runs every writing command with `--json`: a warning said only
+  /// there reached nobody. The human report prints each as a `⚠` line after
+  /// the narration; the machine result carries them as `warnings`, present
+  /// and possibly empty in both states.
+  final List<String> warnings;
 }
 
 /// How a command was asked to carry its plan out: its flags, read by the
@@ -197,6 +210,7 @@ Future<int> runChangeset(
     changes,
     command: options.command,
     relativeTo: relativeTo ?? repoRoot.path,
+    warnings: plan.warnings,
   );
   batch?.reports.add(report);
 
@@ -235,6 +249,7 @@ Future<int> runChangeset(
     }
 
     plan.narrate?.call();
+    printWarnings(plan.warnings);
 
     if (options.diff) {
       final diff = report.diff(from: relativeTo);
@@ -313,6 +328,18 @@ Future<int> runChangeset(
   }
 
   return 0;
+}
+
+/// [warnings] as the human report says them: a `⚠` line each, then a blank
+/// line to set them off from what follows.
+void printWarnings(List<String> warnings) {
+  if (warnings.isEmpty) {
+    return;
+  }
+  for (final w in warnings) {
+    console.out.writeln('⚠ $w');
+  }
+  console.out.writeln();
 }
 
 /// The outcome of [apply], so a caller can report without re-deriving it.

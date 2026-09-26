@@ -104,32 +104,42 @@ String operationOf(Change c) => switch (c) {
 /// computed when something asks for them, which a plan without `--diff` or
 /// `--json` never does.
 class WriteReport {
-  WriteReport._(this._command, this._changes);
+  WriteReport._(this._command, this._changes, this.warnings);
 
   /// Freezes [plan] as the result [command] will emit, applied or not.
   ///
   /// [relativeTo] is the repo root, used only for the diff headers — a unified
   /// diff names its file the way the tool that produced it always has, while a
   /// change's `path` is the absolute address every other `--json` producer in
-  /// this CLI hands the editor.
+  /// this CLI hands the editor. [warnings] are the command's own, carried as
+  /// they are.
   factory WriteReport.of(
     Changeset plan, {
     required String command,
     String? relativeTo,
+    List<String> warnings = const [],
   }) => WriteReport._(command, [
     for (final c in plan.changes) _Frozen.of(c, relativeTo),
-  ]);
+  ], warnings);
 
   /// Merges [parts] into one result, in written order — what a batch emits.
   ///
   /// A batch is one changeset as far as a consumer is concerned: it applied
   /// completely or not at all, so describing it as several results would
-  /// suggest a partial state the transaction has made impossible.
+  /// suggest a partial state the transaction has made impossible. Its
+  /// warnings are every intent's, in the same order.
   factory WriteReport.batch(String command, Iterable<WriteReport> parts) =>
-      WriteReport._(command, [for (final p in parts) ...p._changes]);
+      WriteReport._(
+        command,
+        [for (final p in parts) ...p._changes],
+        [for (final p in parts) ...p.warnings],
+      );
 
   final String _command;
   final List<_Frozen> _changes;
+
+  /// What the command warned about — see `WritePlan.warnings`.
+  final List<String> warnings;
 
   /// The plan, one `  <verb>  <path>` line per change, paths relative to
   /// [from].
@@ -159,6 +169,9 @@ class WriteReport {
     'command': _command,
     'applied': applied,
     'changes': [for (final c in _changes) c.toJson()],
+    // Always present, like `watchPid`: a field that appeared only when there
+    // was something to say would make the shape depend on the outcome.
+    'warnings': warnings,
     if (build != null)
       'build': {
         'package': build.package,

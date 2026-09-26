@@ -231,6 +231,56 @@ void main() {
     });
   });
 
+  group('what a command has to warn about travels with the result', () {
+    // The editor runs every writing command with `--json`, which skips the
+    // narration; a warning said only there reached nobody, and a public page
+    // stayed behind the guard with a "created page" toast over it.
+    void renameAuthArea() {
+      const router = 'app/lib/navigation/app_router.dart';
+      fx.put(router, fx.read(router).replaceAll('_authArea', '_openArea'));
+    }
+
+    test('every result carries warnings, empty when there are none', () async {
+      final planned = await write([
+        'add-substate',
+        'cart',
+        '--dry-run',
+        '--json',
+      ]);
+      expect(planned['warnings'], isEmpty);
+      final applied = await write(['add-page', 'settings', '--json']);
+      expect(applied['warnings'], isEmpty);
+    });
+
+    test('a public route the guard could not take is a warning', () async {
+      renameAuthArea();
+      final out = await write(['add-page', 'settings', '--public', '--json']);
+      expect(out['warnings'], [contains('_authArea')]);
+    });
+
+    test('in the human report it is a ⚠ line among the plan', () async {
+      renameAuthArea();
+      final r = await runInProcess(fx, ['add-page', 'settings', '--public']);
+      expect(r.exitCode, 0, reason: r.stderr);
+      expect(r.stdout, contains('⚠ --public: could not find'));
+    });
+
+    test('a field already there is a warning, not a silent success', () async {
+      await write(['add-field', 'log_in', 'nickname:String?', '--json']);
+      final again = await write([
+        'add-field',
+        'log_in',
+        'nickname:String?',
+        '--json',
+      ]);
+      expect(changes(again), isEmpty);
+      expect(again['warnings'], [
+        allOf(contains('"nickname" already present'), contains('--force')),
+        contains('getter "nickname" already present'),
+      ]);
+    });
+  });
+
   group('stdout stays parseable', () {
     test('nothing but the JSON line lands on it', () async {
       final r = await runInProcess(fx, ['add-page', 'settings', '--json']);

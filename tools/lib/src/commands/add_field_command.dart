@@ -201,22 +201,45 @@ class AddFieldCommand extends WritingCommand {
         ? _retypeTableAction(repo, artifact, field.camel, type)
         : null;
 
-    final state = Wiring.at(
-      stateFile,
-      result,
-      skipped:
-          'field "${field.camel}" already present — skipped. '
-          'Pass --force to rewrite its declaration to $type.',
-    );
+    // No `skipped:` on either: what was not written is a warning, which
+    // `--json` carries and narration does not.
+    final state = Wiring.at(stateFile, result);
     final selector = selectorResult == null
         ? null
-        : Wiring.at(
-            selectors!.file,
-            selectorResult,
-            skipped:
-                'getter "${field.camel}" already present — skipped. '
-                'Pass --force to rewrite its return type.',
-          );
+        : Wiring.at(selectors!.file, selectorResult);
+
+    // Everything asked for that did not happen.
+    final warnings = <String>[];
+    if (result.unchanged) {
+      warnings.add(
+        'field "${field.camel}" already present in ${artifact.stateType} '
+        '— skipped. Pass --force to rewrite its declaration to $type.',
+      );
+    }
+    if (withAction && !writeAction) {
+      warnings.add(
+        '${p.relative(actionFile.path)} already exists — left in place.',
+      );
+    }
+    if (selectors != null && selectorResult == null) {
+      // The getter is what a connector reads the field through, and its
+      // absence surfaces much later, as a compile error in the connector.
+      warnings.add(
+        'no ${p.relative(selectors.file.path)} — selector not added.',
+      );
+    }
+    if (selectorResult?.unchanged ?? false) {
+      warnings.add(
+        'getter "${field.camel}" already present in ${artifact.selectorType} '
+        '— skipped. Pass --force to rewrite its return type.',
+      );
+    }
+    if (table != null && table.edit == null) {
+      warnings.add(
+        "${p.relative(table.file.path)} no longer has the scaffold's Object "
+        'placeholders — left in place; retype it to $type by hand.',
+      );
+    }
 
     return WritePlan(
       changes: Changeset()
@@ -229,46 +252,22 @@ class AddFieldCommand extends WritingCommand {
         ..addIf(selector?.edit)
         ..addIf(table?.edit),
       header: 'Add field "${field.camel}" ($type) to ${artifact.stateType}',
-      // Not [WiringList.narrate]: the two blocks are not adjacent, because
-      // two notes about what was *not* written can land between them.
       narrate: () {
-        state.narrate();
-        if (withAction && !writeAction) {
-          console.out
-            ..writeln()
-            ..writeln(
-              '  • ${p.relative(actionFile.path)} already exists '
-              '— left in place',
-            );
-        }
-        if (selectors != null && selectorResult == null) {
-          // Asked for, but there is no facade to add to. Said out loud: the
-          // getter is what a connector reads the field through, and its absence
-          // surfaces much later, as a compile error in the connector.
-          console.out
-            ..writeln()
-            ..writeln(
-              '  • no ${p.relative(selectors.file.path)} — selector not added.',
-            );
-        }
-        if (selector != null) {
+        for (final block in [
+          state,
+          ?selector,
+        ].where((w) => !w.silent)) {
+          block.narrate();
           console.out.writeln();
-          selector.narrate();
         }
-        if (table != null) {
+        if (table?.edit != null) {
           console.out
-            ..writeln()
-            ..writeln(
-              table.edit == null
-                  ? '  • ${p.relative(table.file.path)} no longer has the '
-                        "scaffold's Object placeholders — left in place; "
-                        'retype it to $type by hand.'
-                  : '${p.relative(table.file.path)}:\n'
-                        '  ~ retyped to $type',
-            );
+            ..writeln('${p.relative(table!.file.path)}:')
+            ..writeln('  ~ retyped to $type')
+            ..writeln();
         }
-        console.out.writeln();
       },
+      warnings: warnings,
       build: (_) => BuildStep.build(
         FrxWorkspace.packageRootOf(stateFile.path),
         nextHint: 'regenerate the freezed part for the field',

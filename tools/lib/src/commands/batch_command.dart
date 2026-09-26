@@ -280,10 +280,17 @@ class BatchCommand extends Command<int> with NameArg {
     for (final intent in intents) {
       out.writeln('  • ${intent.description}');
     }
-    return (out
-          ..writeln()
-          ..write(report.human(from: repo.root.path)))
-        .toString();
+    out
+      ..writeln()
+      ..write(report.human(from: repo.root.path));
+    // The intents' own narration is swallowed; their warnings are not.
+    if (report.warnings.isNotEmpty) {
+      out.writeln();
+      for (final w in report.warnings) {
+        out.writeln('⚠ $w');
+      }
+    }
+    return out.toString();
   }
 
   void _reportRollback(List<String> errors) {

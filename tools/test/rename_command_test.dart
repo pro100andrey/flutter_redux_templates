@@ -194,7 +194,13 @@ const kept = ConnectivityState();
       }
 
       final planned = await json(['--json']);
-      expect(planned.keys, ['command', 'applied', 'changes', 'build']);
+      expect(planned.keys, [
+        'command',
+        'applied',
+        'changes',
+        'warnings',
+        'build',
+      ]);
       expect(planned['command'], 'rename');
       expectSameShape(
         planned,
