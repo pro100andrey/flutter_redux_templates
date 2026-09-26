@@ -144,22 +144,42 @@ class _ConnectorVisitor extends RecursiveAstVisitor<void> {
     }
   }
 
+  /// `new AConnector.dialog()` parses as the type `dialog` behind a prefix
+  /// `AConnector`, the same shape as `const panel.AConnector()`; the case of
+  /// the name in front says which one is the class.
   @override
   void visitInstanceCreationExpression(InstanceCreationExpression node) {
-    _record(node.constructorName.type.name.lexeme);
+    final c = node.constructorName;
+    final prefix = c.type.importPrefix?.name.lexeme;
+    _record(
+      c.name == null && prefix != null && DartNames.isTypeLike(prefix)
+          ? prefix
+          : c.type.name.lexeme,
+    );
     super.visitInstanceCreationExpression(node);
   }
 
   @override
   void visitMethodInvocation(MethodInvocation node) {
     final target = node.target;
-    if (target == null) {
-      _record(node.methodName.name);
-    } else if (target is SimpleIdentifier &&
-        DartNames.isTypeLike(target.name)) {
+    final method = node.methodName.name;
+    switch (target) {
+      case null:
+        _record(method);
       // `AConnector.dialog()` — a named constructor without `const` has the
       // shape of a static call, and read as one it constructed nothing.
-      _record(target.name);
+      case SimpleIdentifier(:final name) when DartNames.isTypeLike(name):
+        _record(name);
+      // `panel.AConnector()` — through an import prefix, which is lower-case
+      // and stands in front of the class.
+      case SimpleIdentifier() when DartNames.isTypeLike(method):
+        _record(method);
+      // `panel.AConnector.dialog()` — both at once.
+      case PrefixedIdentifier(:final prefix, :final identifier)
+          when !DartNames.isTypeLike(prefix.name) &&
+              DartNames.isTypeLike(identifier.name):
+        _record(identifier.name);
+      default:
     }
     super.visitMethodInvocation(node);
   }
@@ -177,10 +197,15 @@ class _ConnectorVisitor extends RecursiveAstVisitor<void> {
   /// identifier, which a parse cannot tell from a static field — so a
   /// `SettingsConnector.routeName` counts too. That errs the safe way: a
   /// connector wrongly counted as built stays off a list of things to delete.
+  ///
+  /// Behind an import prefix the class is the right-hand name —
+  /// `panel.SettingsConnector.dialog` handed on uncalled.
   @override
   void visitPrefixedIdentifier(PrefixedIdentifier node) {
     if (DartNames.isTypeLike(node.prefix.name)) {
       _record(node.prefix.name);
+    } else if (DartNames.isTypeLike(node.identifier.name)) {
+      _record(node.identifier.name);
     }
     super.visitPrefixedIdentifier(node);
   }

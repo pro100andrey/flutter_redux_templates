@@ -295,6 +295,64 @@ class _Panel { void a() => dispatch(SignOutAction()); }
     });
   });
 
+  group('a region built through an import prefix', () {
+    test('is walked, and built', () {
+      for (final build in [
+        'panel.PanelConnector()',
+        'panel.PanelConnector.dialog()',
+        'const panel.PanelConnector()',
+        'new PanelConnector.dialog()',
+      ]) {
+        final r = _read({
+          '$_redux/session/actions/sign_out_action.dart': _writing(
+            'SignOutAction',
+            'session',
+            'token',
+          ),
+          'app/lib/connectors/panel_connector.dart':
+              '''
+import '$_business/session/actions/sign_out_action.dart';
+
+class PanelConnector extends StatelessWidget {
+  const PanelConnector();
+  const PanelConnector.dialog();
+}
+
+class _Factory extends VmFactory<AppState, PanelConnector, _Vm> {
+  @override
+  _Vm fromStore() => _Vm(onSignOut: () => dispatch(SignOutAction()));
+}
+''',
+          'app/lib/connectors/home_page_connector.dart':
+              '''
+import 'panel_connector.dart' as panel;
+import 'panel_connector.dart';
+
+class HomePageConnector extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => HomePage(panel: $build);
+}
+''',
+        });
+        expect(r.home.regions, ['PanelConnector'], reason: build);
+        expect(
+          r.home.useCases.map((u) => u.qualifiedLabel),
+          ['Panel ▸ onSignOut'],
+          reason: build,
+        );
+        expect(
+          _edges(
+            r.graph,
+            to: 'consumer:PanelConnector',
+          ).where((e) => e.kind == EdgeKind.builds).map((e) => e.from),
+          ['page:home'],
+          reason: build,
+        );
+        expect(r.graph.orphans, isEmpty, reason: build);
+      }
+    });
+  });
+
   group('a named constructor written with `new`', () {
     test('constructs its class, not one called after the constructor', () {
       // Unresolved, `new SetTokenAction.clear()` has the shape of a prefixed
