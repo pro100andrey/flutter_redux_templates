@@ -13,7 +13,6 @@ import '../util/console.dart';
 import '../workspace/frx_workspace.dart';
 import 'frx_command.dart';
 import 'options.dart';
-import 'reading.dart';
 
 /// Diagrams what the app actually does, read from the AST.
 ///
@@ -103,12 +102,9 @@ class FlowCommand extends Command<int> with NameArg {
       );
     }
 
-    final FrxWorkspace workspace;
-    try {
-      workspace = FrxWorkspace.locate(startDir: argResults?['root'] as String?);
-    } on FrxRefusal catch (e) {
-      return refused(e);
-    }
+    final workspace = FrxWorkspace.locate(
+      startDir: argResults?['root'] as String?,
+    );
 
     if (md) {
       return _exportDocs(workspace, json: json);
@@ -136,12 +132,11 @@ class FlowCommand extends Command<int> with NameArg {
     final routes = RoutesSource.of(workspace);
     final connector = routes.connectorFor(artifact, workspace);
     if (connector == null) {
-      console.err.writeln(
-        'frx: no page "${input.camel}" — expected '
+      throw FrxRefusal(
+        'no page "${input.camel}" — expected '
         '${artifact.connectorFile(workspace.appConnectors).path}.\n'
         'Run `frx list-routes` to see the pages that exist.',
       );
-      return 70;
     }
 
     final flow = FlowReader(workspace).read(
@@ -207,12 +202,7 @@ class FlowCommand extends Command<int> with NameArg {
   // ----------------------------------------------------------
 
   int _routeMap(FrxWorkspace workspace, {required bool json}) {
-    final RouteMap map;
-    try {
-      map = RouteMapReader(workspace).read();
-    } on FrxRefusal catch (e) {
-      return refused(e);
-    }
+    final map = RouteMapReader(workspace).read();
 
     if (json) {
       console.out.writeln(jsonEncode(map.toJson()));
@@ -234,27 +224,18 @@ class FlowCommand extends Command<int> with NameArg {
   int _exportDocs(FrxWorkspace workspace, {required bool json}) {
     final check = argResults!.flag('check');
     final docs = FlowDocs(workspace);
-
-    final RouteMap map;
-    try {
-      map = RouteMapReader(workspace).read();
-    } on FrxRefusal catch (e) {
-      return refused(e);
-    }
+    final map = RouteMapReader(workspace).read();
 
     // `--check` reports against what is on disk; without the directory there is
-    // nothing to be stale, so say so rather than passing silently.
+    // nothing to be stale, so say so rather than passing silently. The JSON
+    // consumer gets the answer on stdout, with the refusal's exit code.
     if (check && !docs.enabled) {
-      final msg =
-          'frx: ${docs.dir.path} does not exist — run `frx flow --md` to '
-          'create it.';
-      if (json) {
-        console.out.writeln(
-          jsonEncode({'enabled': false, 'drift': <String>[]}),
+      if (!json) {
+        throw FrxRefusal(
+          '${docs.dir.path} does not exist — run `frx flow --md` to create it.',
         );
-      } else {
-        console.err.writeln(msg);
       }
+      console.out.writeln(jsonEncode({'enabled': false, 'drift': <String>[]}));
       return 70;
     }
 
