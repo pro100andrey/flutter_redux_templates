@@ -100,16 +100,39 @@ class DoctorCommand extends Command<int> {
       ..writeln()
       ..writeln('--fix: applying ${fixes.length} remediation(s)…');
 
-    await repair(repo, fixes, skillGen: skills);
+    final repaired = await repair(repo, fixes, skillGen: skills);
 
     console.out
       ..writeln()
       ..writeln('Re-checking…')
       ..writeln();
-    findings = audit(repo, skills: skills, processState: true);
+    findings = [
+      for (final f in audit(repo, skills: skills, processState: true))
+        _pendingOnWatch(f, repaired.handedToWatch) ?? f,
+    ];
     _report(repo, findings);
     return _exitCode(findings);
   }
+
+  /// [f] as what it is once its build was handed to a live watch: pending
+  /// rather than missing, or null when that is not what happened to it.
+  ///
+  /// The re-check runs the moment the repair returns, and a watch rebuilds
+  /// when it gets to it — so the part it was just handed is still absent, and
+  /// reporting it as the same error, exit 1, told the developer the fix had
+  /// failed when it had only been passed on. Still said, as a warning, since
+  /// frx cannot tell a working watch from a wedged one; not a failure.
+  static Finding? _pendingOnWatch(Finding f, Set<String> handedToWatch) =>
+      switch (f.fix) {
+        BuildRunnerFix(:final package) when handedToWatch.contains(package) =>
+          Finding.warn(
+            '${f.message} — pending: handed to the running build_runner '
+            'watch.',
+            file: f.file,
+            at: f.at,
+          ),
+        _ => null,
+      };
 
   void _report(FrxWorkspace repo, List<Finding> findings) {
     console.out

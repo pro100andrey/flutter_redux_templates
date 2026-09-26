@@ -13,6 +13,8 @@ import 'package:tools/src/skills/skill_gen.dart';
 import 'package:tools/src/util/console.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
 
+import 'support/fixture.dart';
+import 'support/in_process.dart';
 import 'support/temp_tree.dart';
 
 /// `doctor --fix` regenerating missing parts while a watch is running.
@@ -60,4 +62,28 @@ void main() {
     );
     expect(captured.errors, isNot(contains('build_runner failed')));
   });
+
+  test(
+    'the re-check reports a handed-off part as pending, not as a failure',
+    () async {
+      // The fixture's states and router declare parts nothing has generated.
+      // The re-check ran the moment the build was handed off, found the same
+      // parts absent, and exited 1 as though the fix had failed.
+      final fx = Fixture.create();
+      addTearDown(fx.dispose);
+      final script = fx.put('build_runner_live.sh', 'sleep 20\n');
+      final ownWatch = await Process.start('sh', [
+        script.path,
+        'watch',
+      ], workingDirectory: fx.root.path);
+      addTearDown(() => ownWatch.kill(ProcessSignal.sigkill));
+      await Future<void>.delayed(const Duration(milliseconds: 400));
+
+      final res = await runInProcess(fx, ['doctor', '--fix']);
+      final recheck = res.stdout.substring(res.stdout.indexOf('Re-checking'));
+      expect(recheck, contains('pending: handed to the running build_runner'));
+      expect(recheck, isNot(contains('✗')), reason: recheck);
+      expect(res.exitCode, 0, reason: res.stdout);
+    },
+  );
 }
