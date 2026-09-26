@@ -173,10 +173,16 @@ export class ProjectSession implements Session {
   }
 
   /**
-   * Auto-refresh on external edits: the tree and the doctor findings depend on
-   * sources that also change outside the extension (manual edits, git
-   * checkouts). Watch the high-signal directories and fold event bursts into
-   * one debounced refresh.
+   * Auto-refresh on external edits: the tree, the Map and the doctor findings
+   * depend on sources that also change outside the extension (manual edits,
+   * git checkouts). Watch what the graph reads and fold event bursts into one
+   * debounced refresh.
+   *
+   * **What the graph reads is every package's `lib/`**, not the state, the
+   * router and the connectors alone: the persistor (`persistor.dart`) restores
+   * slices, the pages and what they build live in `ui`, and a consumer
+   * anywhere in `app` dispatches. Watching three folders left an edit to any
+   * of those drawn the old way until something inside the three changed too.
    *
    * The patterns match **entries, not just Dart files**, and that is the point
    * rather than laziness. A substate *is* a directory, so the change that
@@ -184,23 +190,26 @@ export class ProjectSession implements Session {
    * deleted folder is reported as itself, which a `.dart` glob cannot match
    * because a folder has no `.dart` suffix. Watching only files left the
    * Problems panel asserting a substate was still unwired after it had been
-   * deleted in the Explorer, with nothing but the tree's ⟳ to correct it.
+   * deleted in the Explorer, with nothing but the tree's ⟳ to correct it. So
+   * an entry counts when it is Dart source or has no extension — a folder —
+   * and a translation file or an asset beside the code does not.
    *
    * `build_runner` output is the exception, dropped by name: a cycle writes
    * dozens of files and each re-read the graph and re-ran the audit. What a
    * cycle changes arrives once instead, through the watch's `onBuilt`.
    *
-   * The directories are the CLI's, through the contract: the state, the
-   * router the marker names, and the connectors.
+   * The packages are the CLI's, through the contract: the ones its layout
+   * puts the state, the router the marker names, the connectors and the pages
+   * in.
    */
   private _watchSources(): vscode.Disposable[] {
     const onFsEvent = (uri: vscode.Uri) => {
-      if (!isGenerated(uri.fsPath)) this._refresh.soon();
+      if (feedsGraph(uri.fsPath)) this._refresh.soon();
     };
     const out: vscode.Disposable[] = [];
-    for (const dir of [LAYOUT.redux, path.posix.dirname(MARKER_PATH), LAYOUT.connectors]) {
+    for (const lib of packageLibs()) {
       const watcher = vscode.workspace.createFileSystemWatcher(
-        new vscode.RelativePattern(this.root, `${dir}/**`),
+        new vscode.RelativePattern(this.root, `${lib}/**`),
       );
       watcher.onDidCreate(onFsEvent);
       watcher.onDidChange(onFsEvent);
@@ -214,9 +223,12 @@ export class ProjectSession implements Session {
     // to match and no watcher to miss them. Both paths are wanted: the watcher
     // sees what happens outside the editor (a git checkout), these see what
     // happens inside it.
+    // Anything of the project's counts here, not only what the graph reads:
+    // the audit also reads the flow docs, the skills and the pubspecs.
     const inProject = (uris: readonly vscode.Uri[]): void => {
-      const hit = uris.find((u) => paths.contains(this.root, u.fsPath));
-      if (hit) onFsEvent(hit);
+      if (uris.some((u) => paths.contains(this.root, u.fsPath) && !isGenerated(u.fsPath))) {
+        this._refresh.soon();
+      }
     };
     out.push(
       vscode.workspace.onDidDeleteFiles((e) => inProject(e.files)),
@@ -225,4 +237,23 @@ export class ProjectSession implements Session {
     );
     return out;
   }
+}
+
+/**
+ * The `lib/` folders of the packages the layout names — `<package>/lib`, off
+ * each place the contract says something lives — once each.
+ */
+function packageLibs(): string[] {
+  const places = [LAYOUT.redux, LAYOUT.connectors, LAYOUT.pages, path.posix.dirname(MARKER_PATH)];
+  return [...new Set(places.map((dir) => dir.split('/').slice(0, 2).join('/')))];
+}
+
+/**
+ * Whether a change to [file], somewhere under a package's `lib/`, can change
+ * the graph: Dart source that is not build output, or an entry with no
+ * extension — a folder, which is how a deleted substate or page is reported.
+ */
+function feedsGraph(file: string): boolean {
+  if (isGenerated(file)) return false;
+  return file.endsWith('.dart') || path.extname(file) === '';
 }

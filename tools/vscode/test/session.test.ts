@@ -171,6 +171,42 @@ test('a closed session leaves nothing on screen', async () => {
   assert.deepStrictEqual(vscode._statusBar, []);
 });
 
+test('every package the graph reads is watched, and only its sources count', async () => {
+  // The graph reads the persistor, the pages in ui and consumers across app;
+  // the watchers covered the state, the router and the connectors only.
+  offline();
+  const patterns: string[] = [];
+  const handlers: ((uri: any) => void)[] = [];
+  stub(vscode.workspace, 'createFileSystemWatcher', (p: any) => {
+    patterns.push(p.pattern);
+    return {
+      onDidCreate: (h: any) => handlers.push(h),
+      onDidChange: (h: any) => handlers.push(h),
+      onDidDelete: (h: any) => handlers.push(h),
+      dispose() {},
+    };
+  });
+  const session = new ProjectSession(context(), project());
+  await session.refresh();
+  let refreshes = 0;
+  session.graph.refresh = async () => (refreshes++, null);
+
+  assert.deepStrictEqual([...patterns].sort(), ['app/lib/**', 'business/lib/**', 'ui/lib/**']);
+  const change = handlers[1];
+  change(vscode.Uri.file(path.join(session.root, 'app/lib/l10n/app_en.arb')));
+  await new Promise((r) => setTimeout(r, 900));
+  assert.strictEqual(refreshes, 0, 'a translation file is not a graph source');
+
+  change(vscode.Uri.file(path.join(session.root, 'business/lib/persistor.dart')));
+  await new Promise((r) => setTimeout(r, 900));
+  assert.strictEqual(refreshes, 1);
+
+  change(vscode.Uri.file(path.join(session.root, 'ui/lib/pages/home')));
+  await new Promise((r) => setTimeout(r, 900));
+  assert.strictEqual(refreshes, 2, 'a folder going away is how a deleted page is reported');
+  session.dispose();
+});
+
 test('pointing frx.path somewhere new reads the graph again', async () => {
   // A read that failed for want of a runnable frx has no source file whose
   // change would retry it.

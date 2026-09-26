@@ -315,7 +315,13 @@ export const vscode: VscodeStub = {
       public command?: any,
     ) {}
   },
-  RelativePattern: class {},
+  // Keeps what it matches, so a test can assert which folders are watched.
+  RelativePattern: class {
+    constructor(
+      public base?: any,
+      public pattern?: string,
+    ) {}
+  },
   WorkspaceEdit: class {},
   ProgressLocation: { Notification: 15 },
   ViewColumn: { Active: -1, Beside: -2 },
