@@ -84,9 +84,12 @@ Future<Repaired> repair(
         handedToWatch.add(pkg);
       }
       if (built.code != 0) {
-        console.err.writeln(
-          '⚠ build_runner failed in $pkg (exit ${built.code}).',
-        );
+        // The reason, not only the code: a dart that could not start and a
+        // build that failed both exit non-zero, and only the message says
+        // which one to go and fix.
+        final reason =
+            built.error ?? 'build_runner failed in $pkg (exit ${built.code})';
+        console.err.writeln('⚠ $reason.');
       }
     });
   }
