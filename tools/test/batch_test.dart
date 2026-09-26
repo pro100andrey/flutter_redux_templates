@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
@@ -170,6 +171,52 @@ void main() {
         contains('order written'),
         reason: 'the author is told what to fix, not just that it broke',
       );
+    });
+
+    group('an unwind that fails is said, and the exit says it', () {
+      // The router is edited by `add-page` and restored by the unwind; the
+      // probe lets the edit through and refuses the restore, which is what a
+      // file locked by an editor between the two looks like.
+      Future<Ran> withRestoreRefused(Future<Ran> Function() body) =>
+          IOOverrides.runWithIOOverrides(body, _RefuseRestoring('app_router'));
+
+      final checkout = {
+        'command': 'add-page',
+        'args': ['checkout'],
+      };
+
+      test('after a dry run', () async {
+        final r = await withRestoreRefused(
+          () => batch([
+            declare([checkout]),
+            '--dry-run',
+            '--no-format',
+          ]),
+        );
+        expect(r.exitCode, 70, reason: r.stdout);
+        expect(r.stderr, contains('restore'));
+        expect(r.stderr, contains('app_router.dart'));
+        expect(r.stdout, isNot(contains('nothing kept')));
+      });
+
+      test('after a failed intent', () async {
+        final r = await withRestoreRefused(
+          () => batch([
+            declare([
+              checkout,
+              {
+                'command': 'add-action',
+                'args': ['save'],
+                'options': {'state': 'nowhere'},
+              },
+            ]),
+            '--no-format',
+          ]),
+        );
+        expect(r.exitCode, 70, reason: r.stderr);
+        expect(r.stderr, contains('app_router.dart'));
+        expect(r.stderr, isNot(contains('Nothing was written')));
+      });
     });
 
     test(
@@ -605,4 +652,77 @@ dependencies:
       reason: 'one build step for the batch',
     );
   });
+}
+
+/// Hands out every file as it is, except that one whose path contains
+/// [fragment] refuses `writeAsBytesSync` — the call the transaction's unwind
+/// restores a file with, and one no write it applies makes.
+final class _RefuseRestoring extends IOOverrides {
+  _RefuseRestoring(this.fragment);
+
+  final String fragment;
+
+  @override
+  File createFile(String path) {
+    final real = super.createFile(path);
+    return path.contains(fragment) ? _NoRestore(real) : real;
+  }
+}
+
+class _NoRestore implements File {
+  _NoRestore(this._real);
+
+  final File _real;
+
+  @override
+  String get path => _real.path;
+
+  @override
+  Uri get uri => _real.uri;
+
+  @override
+  Directory get parent => _real.parent;
+
+  @override
+  File get absolute => _NoRestore(_real.absolute);
+
+  @override
+  bool existsSync() => _real.existsSync();
+
+  @override
+  FileStat statSync() => _real.statSync();
+
+  @override
+  DateTime lastModifiedSync() => _real.lastModifiedSync();
+
+  @override
+  String readAsStringSync({Encoding encoding = utf8}) =>
+      _real.readAsStringSync(encoding: encoding);
+
+  @override
+  Uint8List readAsBytesSync() => _real.readAsBytesSync();
+
+  @override
+  void writeAsStringSync(
+    String contents, {
+    FileMode mode = FileMode.write,
+    Encoding encoding = utf8,
+    bool flush = false,
+  }) => _real.writeAsStringSync(
+    contents,
+    mode: mode,
+    encoding: encoding,
+    flush: flush,
+  );
+
+  @override
+  void writeAsBytesSync(
+    List<int> bytes, {
+    FileMode mode = FileMode.write,
+    bool flush = false,
+  }) => throw FileSystemException('the probe refuses to restore it', path);
+
+  @override
+  Object? noSuchMethod(Invocation invocation) =>
+      throw UnsupportedError('the probe has no ${invocation.memberName}');
 }

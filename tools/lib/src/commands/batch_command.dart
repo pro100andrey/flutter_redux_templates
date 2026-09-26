@@ -142,7 +142,7 @@ class BatchCommand extends Command<int> with NameArg {
     );
 
     if (failure case final failed?) {
-      _reportRollback(transaction.rollback());
+      final left = transaction.rollback();
       console.err
         ..writeln(
           '✗ intent ${done.length + 1} of ${intents.length} failed '
@@ -150,10 +150,11 @@ class BatchCommand extends Command<int> with NameArg {
         )
         ..writeln('  ${failed.reason}')
         ..writeln(
-          '  Nothing was written. Intents apply in the order written, so a '
-          'prerequisite has to come before what needs it.',
+          '  ${left.isEmpty ? 'Nothing was written. ' : ''}Intents apply in '
+          'the order written, so a prerequisite has to come before what needs '
+          'it.',
         );
-      return failed.code;
+      return _unwound(left) ? failed.code : exitFailure;
     }
 
     final report = WriteReport.batch(name, transaction.reports);
@@ -164,14 +165,16 @@ class BatchCommand extends Command<int> with NameArg {
       // refuses a destination that is not registered, so intent five's plan
       // does not exist until intents one to four have happened.
       final planned = plannedBuilds(transaction.buildSteps);
-      _reportRollback(transaction.rollback());
+      final left = transaction.rollback();
+      final kept = left.isEmpty
+          ? 'Dry run — nothing kept.'
+          : 'Dry run — applied, and not all of it unwound.';
       console.out.writeln(
         asJson
             ? report.render(applied: false, build: planned)
-            : '${_humanPlan(intents, report, repo)}\n'
-                  'Dry run — nothing kept.',
+            : '${_humanPlan(intents, report, repo)}\n$kept',
       );
-      return 0;
+      return _unwound(left) ? 0 : exitFailure;
     }
 
     // Outside the transaction, in the order a single command's write is
@@ -228,10 +231,25 @@ class BatchCommand extends Command<int> with NameArg {
     return out.toString();
   }
 
-  void _reportRollback(List<String> errors) {
-    for (final e in errors) {
+  /// Whether the unwind put the tree back, saying what it left when it did
+  /// not.
+  ///
+  /// [left] is what [BatchTransaction.rollback] could not undo. Anything in it
+  /// is a change still in the tree after a run that promised to keep none, so
+  /// it is an error of its own — the one outcome where "nothing was written"
+  /// and "nothing kept" would be false, and a caller reading the exit has to
+  /// be able to tell.
+  bool _unwound(List<String> left) {
+    if (left.isEmpty) {
+      return true;
+    }
+    console.err.writeln(
+      '✗ The unwind did not finish; these changes are still in the tree:',
+    );
+    for (final e in left) {
       console.err.writeln('  ! $e');
     }
+    return false;
   }
 }
 
