@@ -1,12 +1,13 @@
 import 'package:args/command_runner.dart';
 
 import '../util/console.dart';
+import 'frx_command.dart';
 
 /// Prints a shell completion script for `frx`. The scripts are tiny: they defer
 /// every decision to `frx __complete`, so completions (including live substate
 /// / route names) stay in sync with the CLI instead of being re-encoded in
 /// shell.
-class CompletionsCommand extends Command<int> {
+class CompletionsCommand extends Command<int> with NameArg {
   @override
   String get name => 'completions';
 
@@ -17,16 +18,16 @@ class CompletionsCommand extends Command<int> {
   String get invocation => 'frx completions <bash|zsh|fish>';
 
   @override
+  List<String> get positionals => const ['bash|zsh|fish'];
+
+  @override
   Future<int> run() async {
-    final rest = argResults!.rest;
-    if (rest.length != 1) {
-      usageException('Expected one argument: bash | zsh | fish.');
-    }
-    final script = switch (rest.single) {
+    final shell = requireArgs(argResults!).single;
+    final script = switch (shell) {
       'bash' => _bash,
       'zsh' => _zsh,
       'fish' => _fish,
-      _ => usageException('Unknown shell "${rest.single}" (bash|zsh|fish).'),
+      _ => usageException('Unknown shell "$shell" (bash|zsh|fish).'),
     };
     console.out.write(script);
     return 0;

@@ -5,11 +5,9 @@ import '../engine/changeset.dart';
 import '../model/page_artifact.dart';
 import '../routing/routes_source.dart';
 import '../scaffold/page_scaffold.dart';
-import '../util/casing.dart';
 import '../util/console.dart';
 import '../util/dart_names.dart';
 import '../workspace/frx_workspace.dart';
-import 'frx_command.dart';
 import 'wiring.dart';
 import 'writing_command.dart';
 
@@ -69,12 +67,19 @@ class AddPageCommand extends WritingCommand {
     final typed = requireName(results);
     final public = results['public'] as bool;
 
-    final List<PageParam> params;
-    try {
-      params = _parseParams(results['param'] as List<String>);
-    } on FormatException catch (e) {
-      usageException(e.message);
-    }
+    // A param becomes a field of the page widget and of the route's args,
+    // beside the `key` every widget has: `-p key:String` wrote nine errors,
+    // two of them in generated code.
+    final params = <PageParam>[
+      for (final raw in results['param'] as List<String>)
+        switch (parseSpec(
+          raw,
+          label: '--param',
+          taken: DartNames.widgetMembers,
+        )) {
+          (final name, final type) => (name: name.camel, type: type),
+        },
+    ];
 
     final source = RoutesSource.of(repo);
 
@@ -134,35 +139,4 @@ class AddPageCommand extends WritingCommand {
 
   /// Ensures the path starts with a single leading slash.
   String _normalizePath(String path) => path.startsWith('/') ? path : '/$path';
-
-  /// Parses `name:type` entries into typed params.
-  ///
-  /// Split by [NameArg.splitSpec], the same way `add-field` splits its
-  /// positional — but reported here, because the message has to name *which*
-  /// `--param` was wrong out of however many were given, and a positional has
-  /// no such ambiguity.
-  List<PageParam> _parseParams(List<String> raw) {
-    final params = <PageParam>[];
-    for (final entry in raw) {
-      final (Casing, String)? split;
-      try {
-        split = NameArg.splitSpec(entry);
-      } on FormatException catch (e) {
-        usageException('Invalid param name in --param "$entry": ${e.message}');
-      }
-      if (split == null) {
-        usageException('Invalid --param "$entry": expected name:type.');
-      }
-      // A param becomes a field of the page widget and of the route's args,
-      // beside the `key` every widget has: `-p key:String` wrote nine errors,
-      // two of them in generated code.
-      requireWritable(
-        split.$1,
-        what: 'name in --param "$entry"',
-        taken: DartNames.widgetMembers,
-      );
-      params.add((name: split.$1.camel, type: split.$2));
-    }
-    return params;
-  }
 }

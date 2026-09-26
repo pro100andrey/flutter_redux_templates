@@ -159,36 +159,49 @@ mixin NameArg on Command<int> {
   }
 
   /// The positional argument at [at], split on its single `:` into a name and
-  /// the text after it — `total:int`, `id:String?`.
-  ///
-  /// One place, because there are two: `add-field` takes this shape as a
-  /// positional and `add-page --param` takes it repeatably as an option. They
-  /// stay separate calls — one is an argument and the other is a flag, and the
-  /// second must name *which* `--param` was wrong — but they split it the same
-  /// way and refuse the same halves.
-  ///
-  /// The name half is one this command writes, checked like [requireName]'s.
+  /// the text after it — `total:int`, `id:String?`. See [parseSpec].
   (Casing, String) requireSpec(
     ArgResults results,
     int at, {
     Map<String, String> taken = const {},
+  }) => parseSpec(
+    requireArgs(results)[at],
+    shape: positionals[at],
+    taken: taken,
+  );
+
+  /// [raw] split on its single `:` into a name and the text after it, or a
+  /// usage error saying which half was wrong.
+  ///
+  /// One place, because there are two: `add-field` takes this shape as a
+  /// positional and `add-page --param` takes it repeatably as an option. They
+  /// split it the same way and refuse the same halves; what differs is the
+  /// [label] a message quotes [raw] under — `--param "x"` says which of
+  /// several flags was wrong, where a positional needs no such pointer. The
+  /// [shape] is how the usage line spells it.
+  ///
+  /// The name half is one this command writes, checked like [requireName]'s.
+  (Casing, String) parseSpec(
+    String raw, {
+    String shape = 'name:type',
+    String? label,
+    Map<String, String> taken = const {},
   }) {
-    final raw = requireArgs(results)[at];
-    final (Casing, String) split;
+    final given = label == null ? '"$raw"' : '$label "$raw"';
+    final (Casing, String)? split;
     try {
-      final parsed = splitSpec(raw);
-      if (parsed == null) {
-        usageException('Expected <${positionals[at]}>, got "$raw".');
-      }
-      split = parsed;
+      split = splitSpec(raw);
     } on FormatException catch (e) {
       // The two failures are different and were one message: `nope` is not this
       // shape at all, while `2bad:String?` is — and its name half is what is
       // wrong. Collapsing them costs the reader the sentence that says why.
-      usageException('Invalid name in "$raw": ${e.message}');
+      usageException('Invalid name in $given: ${e.message}');
+    }
+    if (split == null) {
+      usageException('Expected <$shape>, got $given.');
     }
     if (createsNames) {
-      requireWritable(split.$1, what: 'name in "$raw"', taken: taken);
+      requireWritable(split.$1, what: 'name in $given', taken: taken);
     }
     return split;
   }
@@ -198,9 +211,6 @@ mixin NameArg on Command<int> {
   ///
   /// Throws [FormatException] when the shape is right and the *name* is not, so
   /// a caller can say which of the two went wrong.
-  ///
-  /// Static, because `--param` is not a positional and reaches it from
-  /// `add-page`'s own loop.
   static (Casing, String)? splitSpec(String raw) {
     final i = raw.indexOf(':');
     if (i <= 0 || i == raw.length - 1) {

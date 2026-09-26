@@ -13,6 +13,7 @@ import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 import 'batch_declaration.dart';
 import 'flow_docs_refresh.dart';
+import 'frx_command.dart';
 import 'options.dart';
 
 /// A feature's worth of artifacts, declared once and wired in **one
@@ -28,7 +29,7 @@ import 'options.dart';
 /// typed, as data; what one may say, and how it is read, is
 /// `batch_declaration.dart`. What is here is running them: one transaction,
 /// one report, one codegen per package.
-class BatchCommand extends Command<int> {
+class BatchCommand extends Command<int> with NameArg {
   BatchCommand() {
     argParser
       ..addFlag(
@@ -65,17 +66,15 @@ class BatchCommand extends Command<int> {
   String get invocation => 'frx batch <file.json>|- [--dry-run]';
 
   @override
+  List<String> get positionals => const ['file.json'];
+
+  @override
   List<String> get aliases => ['bat'];
 
   @override
   Future<int> run() async {
     final results = argResults!;
-    if (results.rest.length != 1) {
-      usageException(
-        'Give exactly one declaration: a file path, or `-` for standard input.',
-      );
-    }
-    final source = results.rest.single;
+    final source = requireArgs(results).single;
 
     final String raw;
     try {

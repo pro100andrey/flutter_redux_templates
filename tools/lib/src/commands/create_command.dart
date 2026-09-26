@@ -47,7 +47,7 @@ import 'options.dart';
 /// hundred–odd files is a creation into an empty directory, so the diffs would
 /// be the files themselves and the plan would be larger than the archive.
 /// Counts and the resolved identity are what a caller can act on.
-class CreateCommand extends Command<int> {
+class CreateCommand extends Command<int> with NameArg {
   CreateCommand() {
     argParser
       ..addOption(
@@ -93,6 +93,9 @@ class CreateCommand extends Command<int> {
 
   @override
   String get invocation => 'frx create <project_name> [options]';
+
+  @override
+  List<String> get positionals => const ['project_name'];
 
   /// A Dart package name — and the stem every platform identifier derives from.
   static final _projectName = RegExp(r'^[a-z][a-z0-9_]*$');
@@ -302,10 +305,7 @@ class CreateCommand extends Command<int> {
     ArgResults results,
     Map<String, List<int>> template,
   ) {
-    if (results.rest.length != 1) {
-      usageException('Expected exactly one <project_name> argument.');
-    }
-    final name = results.rest.single;
+    final name = requireArgs(results).single;
     if (!_projectName.hasMatch(name)) {
       usageException(
         '"$name" is not a usable project name. Use lower_snake_case starting '
