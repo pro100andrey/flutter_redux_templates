@@ -32,26 +32,26 @@ Future<Ran> runInProcess(
   Fixture fixture,
   List<String> args, {
   String? input,
-}) async {
-  final captured = CapturedConsole(input: input);
-  final full = [
-    ...args,
-    if (!args.contains('--root')) ...['--root', fixture.root.path],
-  ];
-  // `withConsole` is synchronous in its return; the body's future is awaited
-  // outside it, but the zone the future was *created* in is the one its
-  // continuations run in, so the capture survives every await inside.
-  final code = await withConsole(captured, () => FrxRunner().runFrx(full));
-  return (exitCode: code, stdout: captured.output, stderr: captured.errors);
-}
+}) => runInProcessBare([
+  ...args,
+  if (!args.contains('--root')) ...['--root', fixture.root.path],
+], input: input);
 
 /// Runs `frx <args>` in-process against a root that is not a [Fixture] — the
 /// real monorepo, for the read-only commands.
-Future<Ran> runInProcessAt(String root, List<String> args) async {
-  final captured = CapturedConsole();
-  final code = await withConsole(
-    captured,
-    () => FrxRunner().runFrx([...args, '--root', root]),
-  );
+Future<Ran> runInProcessAt(String root, List<String> args) =>
+    runInProcessBare([...args, '--root', root]);
+
+/// Runs `frx <args>` in-process exactly as given, with no `--root` added.
+///
+/// For the commands that take none: `create`, which makes the repository the
+/// others act on, and `completions`, whose script is the same wherever it is
+/// asked for.
+Future<Ran> runInProcessBare(List<String> args, {String? input}) async {
+  final captured = CapturedConsole(input: input);
+  // `withConsole` is synchronous in its return; the body's future is awaited
+  // outside it, but the zone the future was *created* in is the one its
+  // continuations run in, so the capture survives every await inside.
+  final code = await withConsole(captured, () => FrxRunner().runFrx(args));
   return (exitCode: code, stdout: captured.output, stderr: captured.errors);
 }
