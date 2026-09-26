@@ -123,7 +123,6 @@ class ItemPageConnector extends StatelessWidget {
       callback: 'onTapItem',
       routeType: 'ItemRoute',
       method: 'push',
-      args: params.map((p) => '${p.name}: ${p.name}').join(', '),
       params: params,
       pageClass: 'CatalogPage',
     );
@@ -187,6 +186,19 @@ class ItemPageConnector extends StatelessWidget {
       expect(source, contains('final void Function(int, String) onTapItem;'));
     });
 
+    test('a parameter that would shadow `dispatch` is renamed', () {
+      // `(dispatch) => dispatch(…)` calls the parameter.
+      final source = wire(params: const [NavParam('dispatch', 'int')]).source;
+      expect(
+        source,
+        contains(
+          'onTapItem: (dispatchArg) => '
+          'dispatch(GoAction.push(ItemRoute(dispatch: dispatchArg)))',
+        ),
+      );
+      expectParses(source);
+    });
+
     test('wiring the same hop twice changes nothing', () {
       final once = wire().source;
       final twice = wire(connector: once);
@@ -200,7 +212,6 @@ class ItemPageConnector extends StatelessWidget {
             callback: 'onTapItem',
             routeType: 'ItemRoute',
             method: 'replace',
-            args: '',
             params: const [],
             pageClass: 'CatalogPage',
           )
@@ -259,7 +270,6 @@ class ItemPageConnector extends StatelessWidget {
               callback: 'onTapItem',
               routeType: 'ItemRoute',
               method: 'push',
-              args: '',
               params: const [],
               pageClass: 'CatalogPage',
             ),
@@ -284,7 +294,6 @@ class ItemPageConnector extends StatelessWidget {
             callback: 'onTapItem',
             routeType: 'ItemRoute',
             method: 'push',
-            args: '',
             params: const [],
             pageClass: 'OtherPage',
           );

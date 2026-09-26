@@ -64,15 +64,16 @@ class AddNavCommand extends WritingCommand {
 
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
-    final fromName = requireCasing(results, 0);
-    final toName = requireCasing(results, 1);
-    if (fromName.camel == toName.camel) {
+    // Stemmed before anything is compared or named: `HomePage` is the `home`
+    // page, and read raw it was a page navigating to itself, or a second
+    // callback `onTapHomePage` for a hop already wired as `onTapHome`.
+    final from = PageArtifact(requireCasing(results, 0));
+    final to = PageArtifact(requireCasing(results, 1));
+    if (from.name.camel == to.name.camel) {
       usageException('A page cannot navigate to itself.');
     }
 
     final routes = RoutesSource.of(repo);
-    final from = PageArtifact(fromName);
-    final to = PageArtifact(toName);
 
     // Where the router finds each connector, a subfolder included — the
     // lookup doctor and the route map use — and the flat path `add-page`
@@ -100,7 +101,7 @@ class AddNavCommand extends WritingCommand {
       refuse(
         '${to.routeType} is not registered in AppRouter, so auto_route '
         'generates no route class to push.\n'
-        'Add the page first: frx add-page ${toName.snake}',
+        'Add the page first: frx add-page ${to.name.snake}',
       );
     }
 
@@ -123,14 +124,13 @@ class AddNavCommand extends WritingCommand {
         usageException('Invalid --via: $problem.');
       }
     }
-    final callback = via ?? 'onTap${toName.pascal}';
+    final callback = via ?? 'onTap${to.name.pascal}';
 
     final nav = NavSource(connector: fromConnector, page: fromPage);
     final connectorResult = nav.wireConnector(
       callback: callback,
       routeType: to.routeType,
       method: results['kind'] as String,
-      args: params.map((p) => '${p.name}: ${p.name}').join(', '),
       params: params,
       pageClass: from.pageClass,
       navigation: posixPath(

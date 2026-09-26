@@ -71,9 +71,8 @@ class NavSource {
   /// dispatch that fills it, the argument passed to the page, and the two
   /// imports the route and `GoAction` need.
   ///
-  /// [args] is what the route constructor is handed, already spelled — `id: id`
-  /// for a callback that takes the id, `productId: connector.id` for one the
-  /// connector already holds.
+  /// The callback takes one argument per route parameter in [params] and
+  /// hands each on by name — `(id) => … ItemRoute(id: id)`.
   ///
   /// [navigation] is `app/lib/navigation/` as the connector reaches it: one
   /// folder up from where `add-page` writes it, one more for a connector moved
@@ -82,7 +81,6 @@ class NavSource {
     required String callback,
     required String routeType,
     required String method,
-    required String args,
     required List<NavParam> params,
     required String pageClass,
     String navigation = '../navigation',
@@ -122,7 +120,11 @@ class NavSource {
         '`_Factory.fromStore` does not return a `_Vm(...)`',
       );
     }
-    final lambda = params.map((p) => p.name).join(', ');
+    final names = _argumentNames(params, routeType);
+    final lambda = names.join(', ');
+    final args = [
+      for (final (i, param) in params.indexed) '${param.name}: ${names[i]}',
+    ].join(', ');
     // `const` exactly when the route takes nothing. `pro_lints` turns on
     // `prefer_const_constructors`, so a scaffolded
     // `GoAction.push(TasksRoute())` was code this repository's own analyzer
@@ -231,6 +233,27 @@ class NavSource {
       ]),
       changes: ['$pageClass.$callback ($signature)'],
     );
+  }
+
+  /// The callback's parameter names, one per route parameter: its own name,
+  /// unless that would shadow what the callback's body calls.
+  ///
+  /// The body is `dispatch(GoAction.push(Route(...)))`, and a parameter named
+  /// after a route's `dispatch:` made `dispatch(…)` a call on the int —
+  /// reported as wired, and a connector that does not compile. Such a name
+  /// gets `Arg` on the end; the route's own label keeps the name it has.
+  static List<String> _argumentNames(List<NavParam> params, String routeType) {
+    final taken = {'dispatch', 'GoAction', routeType};
+    final names = <String>[];
+    for (final param in params) {
+      var name = param.name;
+      for (var n = 1; taken.contains(name); n++) {
+        name = '${param.name}Arg${n == 1 ? '' : n}';
+      }
+      taken.add(name);
+      names.add(name);
+    }
+    return names;
   }
 
   /// The callback's type — `void Function(int, String)` for two parameters.

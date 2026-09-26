@@ -411,6 +411,60 @@ mixin MarksRowBusy on Action {
       expect(r.exitCode, 64);
     });
 
+    test('refuses it under the page-suffixed spelling too', () async {
+      // `HomePage` is the `home` page; compared unstemmed, the hop was wired
+      // from the page to itself.
+      final r = await runInProcess(fx, ['add-nav', 'home', 'HomePage']);
+      expect(r.exitCode, 64, reason: r.stdout);
+    });
+
+    test('names the callback after the page, however it is spelled', () async {
+      // `profile` and `ProfilePage` are one destination: the second run is
+      // the same hop, not a second callback `onTapProfilePage`.
+      for (final page in ['account', 'profile']) {
+        expect(
+          (await runInProcess(fx, ['add-page', page, '--no-format'])).exitCode,
+          0,
+        );
+      }
+      await runInProcess(fx, ['add-nav', 'account', 'profile', '--no-format']);
+      final again = await runInProcess(fx, [
+        'add-nav',
+        'account',
+        'ProfilePage',
+        '--no-format',
+      ]);
+      expect(again.exitCode, 0, reason: again.stderr);
+      expect(again.stdout, contains('already has `onTapProfile`'));
+      expect(
+        fx.read('app/lib/connectors/account_page_connector.dart'),
+        isNot(contains('onTapProfilePage')),
+      );
+    });
+
+    test('a route parameter named like dispatch does not shadow it', () async {
+      // `(dispatch) => dispatch(GoAction.push(…))` calls the int.
+      for (final args in [
+        ['add-page', 'account', '--no-format'],
+        ['add-page', 'dest', '-p', 'dispatch:int', '--no-format'],
+      ]) {
+        final r = await runInProcess(fx, args);
+        expect(r.exitCode, 0, reason: r.stderr);
+      }
+      final r = await runInProcess(fx, [
+        'add-nav',
+        'account',
+        'dest',
+        '--no-format',
+      ]);
+      expect(r.exitCode, 0, reason: r.stderr);
+      final connector = fx.read(
+        'app/lib/connectors/account_page_connector.dart',
+      );
+      expect(connector, isNot(contains('(dispatch) =>')));
+      expect(connector, contains('DestRoute(dispatch: '));
+    });
+
     test('wires the hop, and re-running it is a no-op that says so', () async {
       // The suite reached `add-nav` only through its three refusals, so the
       // one thing it is for — five edits across two packages, and the skip
