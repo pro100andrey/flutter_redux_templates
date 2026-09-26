@@ -62,10 +62,7 @@ class WhichCommand extends Command<int> with NameArg {
   @override
   Future<int> run() async {
     final results = argResults!;
-    if (results.rest.length != 1) {
-      usageException('Expected exactly one <identifier> argument.');
-    }
-    final token = results.rest.single;
+    final token = requireArgs(results).single;
     final resolver = TargetResolver.locate(results['root'] as String?);
     // A known suffix or prefix stripped for a candidate base name, confirmed
     // against the wiring — the most specific forms first, the bare token (a
