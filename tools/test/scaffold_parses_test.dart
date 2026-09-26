@@ -107,9 +107,9 @@ void main() {
       });
 
       test('the ${kind.name} selector block parses once wrapped', () {
-        // `selectorBlock()` is the one raw string inside the code_builder
-        // scaffolder — `dart_style` never sees it, so nothing else would catch
-        // a malformed getter here until `selectors.dart` failed to compile.
+        // `selectorBlock()` is spliced into `selectors.dart` rather than
+        // written as a file of its own, so nothing else would catch a
+        // malformed getter here until `selectors.dart` failed to compile.
         final block = SubstateScaffold(name, kind: kind).selectorBlock().block;
         expectParses(block, reason: '${kind.name} selector block');
       });

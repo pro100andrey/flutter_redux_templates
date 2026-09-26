@@ -6,8 +6,8 @@ import 'package:path/path.dart' as p;
 /// Reads a resolved dependency's source off disk, so a test can check frx's
 /// transcription of a package against the package.
 ///
-/// `tools/pubspec.yaml` depends on `analyzer`, `args`, `code_builder`,
-/// `dart_style` and `path` — and deliberately nothing else, so its heavy
+/// `tools/pubspec.yaml` depends on `analyzer`, `args`, `path` and a handful of
+/// tooling packages — and deliberately on none of the app's, so its heavy
 /// analyzer dependency stays out of the app's resolution. The consequence is
 /// that **every fact frx knows about async_redux, auto_route or freezed is a
 /// transcription**, and a test that asserts one against frx's own enum is

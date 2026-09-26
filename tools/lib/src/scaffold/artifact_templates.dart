@@ -191,16 +191,28 @@ class Set${field.pascal}Action extends Action {
 ''';
   }
 
-  /// The freezed preamble of a model file: the annotation import and the
-  /// `part` directives — the `.g.dart` one only when [json] asks for it.
-  static String _freezedHeader(Casing n, {required bool json}) =>
-      '''
-import 'package:freezed_annotation/freezed_annotation.dart';
-
+  /// The freezed preamble of the file [n] names: the annotation import beside
+  /// whatever [imports] its fields need, sorted, and the `part` directives —
+  /// the `.g.dart` one only when [json] asks for it.
+  ///
+  /// Shared by a model and a substate's state class, which are the same
+  /// freezed shape with a different factory under it.
+  static String freezedHeader(
+    Casing n, {
+    required bool json,
+    List<String> imports = const [],
+  }) {
+    final uris = {
+      'package:freezed_annotation/freezed_annotation.dart',
+      ...imports,
+    }.toList()..sort();
+    return '''
+${uris.map((uri) => "import '$uri';\n").join()}
 part '${n.snake}.freezed.dart';
 ${json ? "part '${n.snake}.g.dart';\n" : ''}
 @freezed
 ''';
+  }
 
   /// The `fromJson` factory a serializable model carries, or nothing.
   static String _fromJson(Casing n, {required bool json}) => json
@@ -211,7 +223,7 @@ ${json ? "part '${n.snake}.g.dart';\n" : ''}
   /// A `@freezed` model; with [json] it also emits `fromJson`/`toJson`.
   static String model(Casing n, {required bool json}) =>
       '''
-${_freezedHeader(n, json: json)}abstract class ${n.pascal} with _\$${n.pascal} {
+${freezedHeader(n, json: json)}abstract class ${n.pascal} with _\$${n.pascal} {
   factory ${n.pascal}({required int id}) = _${n.pascal};
 ${_fromJson(n, json: json)}}
 ''';
@@ -228,7 +240,7 @@ ${_fromJson(n, json: json)}}
   static String modelUnion(Casing n, List<Casing> cases, {required bool json}) {
     final factories = [for (final c in cases) _unionCase(n, c)].join('\n');
     return '''
-${_freezedHeader(n, json: json)}sealed class ${n.pascal} with _\$${n.pascal} {
+${freezedHeader(n, json: json)}sealed class ${n.pascal} with _\$${n.pascal} {
 $factories${_fromJson(n, json: json)}}
 ''';
   }
