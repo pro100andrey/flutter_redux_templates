@@ -62,6 +62,7 @@ class AddTabsCommand extends WritingCommand {
     // it are all read off the one artifact, so none can be spelled from the
     // raw name while another is spelled from the stem.
     final tabArtifacts = [for (final tab in tabs) PageArtifact(tab)];
+    _refuseRepeats(shell, tabArtifacts);
 
     // Files: a page + @RoutePage() connector per tab, plus the shell connector.
     final files = <String, String>{};
@@ -112,5 +113,27 @@ class AddTabsCommand extends WritingCommand {
         nextHint: 'generate the route classes',
       ),
     );
+  }
+
+  /// Refuses a tab that is the shell or another tab, once stemmed.
+  ///
+  /// Each is a page with its own connector file, and the files are keyed by
+  /// path: a tab named like the shell had its connector replaced by the
+  /// shell's, which then listed its own route as one of its tabs and was
+  /// nested inside itself — clean to the analyzer and to `doctor`, broken the
+  /// first time it was pushed. Two tabs of one name are one page listed twice.
+  void _refuseRepeats(PageArtifact shell, List<PageArtifact> tabs) {
+    final seen = {shell.name.snake};
+    for (final tab in tabs) {
+      if (!seen.add(tab.name.snake)) {
+        usageException(
+          tab.name.snake == shell.name.snake
+              ? 'The tab "${tab.name.pascal}" is the shell itself. Give the '
+                    'shell and each tab its own name.'
+              : 'The tab "${tab.name.pascal}" is given twice. Give each tab '
+                    'its own name.',
+        );
+      }
+    }
   }
 }

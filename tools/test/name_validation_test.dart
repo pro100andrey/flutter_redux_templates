@@ -108,6 +108,62 @@ void main() {
       ], reason: contains('Widget.key'));
     });
 
+    test('a page parameter the connector builder or build() binds', () async {
+      // `builder: (context, vm) => DetailPage(vm: vm)` hands the page the
+      // `_Vm`, and the page's `build(BuildContext context)` shows its own
+      // context where the field was meant.
+      for (final param in ['vm:int', 'context:String']) {
+        await refused([
+          'add-page',
+          'detail',
+          '-p',
+          param,
+        ], reason: contains(param.split(':').first));
+      }
+    });
+
+    test('two page parameters that are one field', () async {
+      // Both become `userId`: two fields, two constructor parameters and
+      // `/product/:userId/:userId`.
+      await refused([
+        'add-page',
+        'product',
+        '-p',
+        'user_id:int',
+        '-p',
+        'userId:String',
+      ], reason: contains('userId'));
+    });
+
+    test('a tab named like another tab or like its shell', () async {
+      // The files map keyed both on one connector: the tab's was replaced by
+      // the shell, which then listed itself as its own tab.
+      await refused([
+        'add-tabs',
+        'main',
+        '-t',
+        'main',
+        '-t',
+        'settings',
+      ], reason: contains('Main'));
+      await refused([
+        'add-tabs',
+        'main',
+        '-t',
+        'MainPage',
+        '-t',
+        'settings',
+      ], reason: contains('Main'));
+      await refused([
+        'add-tabs',
+        'account',
+        '-t',
+        'feed',
+        '-t',
+        'FeedPage',
+      ], reason: contains('Feed'));
+    });
+
     test('a widget named after a class its own body uses', () async {
       await refused([
         'add-widget',
