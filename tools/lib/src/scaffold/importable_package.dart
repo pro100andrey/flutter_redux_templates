@@ -7,19 +7,16 @@ import '../ast/declarations.dart';
 import '../ast/source_index.dart';
 
 /// One package, asked "what would a file have to import to name this type?".
+///
+/// Holds no memo of its own. Its one owner, `ImportablePackages`, lives exactly
+/// as long as it does and remembers every answer per identifier for the scope,
+/// so the same identifier never reaches [uriFor] twice — a second cache here
+/// would be filled and never read.
 class ImportablePackage {
   ImportablePackage(this.name, this.lib);
 
   final String name;
   final Directory lib;
-
-  /// Identifier → the URI that supplies it, remembered for the life of the
-  /// index scope this package was resolved in: a state file names dozens of
-  /// identifiers and most of them are not models at all, so a miss — a full
-  /// read of the tree — must be paid once, not once per caller.
-  final _uris = <String, String?>{};
-
-  final _entries = <String, String?>{};
 
   /// The import URI of this package that supplies [identifier], or null.
   ///
@@ -37,10 +34,10 @@ class ImportablePackage {
   /// failure this module's doc promises it cannot have. The convention it
   /// encoded is not lost: when `task.dart` does declare `Task`, the declaration
   /// search finds it there, having checked.
-  String? uriFor(String identifier) => _uris.putIfAbsent(identifier, () {
+  String? uriFor(String identifier) {
     final file = _byDeclaration(identifier);
     return file == null ? null : _entryFor(file, identifier, {});
-  });
+  }
 
   /// The file that declares [identifier] — or redirects a factory to it, which
   /// is how a freezed union names its cases.
@@ -134,32 +131,30 @@ class ImportablePackage {
       return 'package:$name/$relative';
     }
 
-    // Keyed by the identifier as well as the file: `show`/`hide` mean two names
+    // Asked for the identifier, not only the file: `show`/`hide` mean two names
     // declared side by side in one private file can come out of different entry
     // points, or one of them out of none.
-    return _entries.putIfAbsent('$identifier|$key', () {
-      final basename = p.basename(file.path);
-      for (final candidate in sourceIndex.filesUnder(lib)) {
-        if (p.canonicalize(candidate.path) == key) {
-          continue;
-        }
-
-        final unit = sourceIndex.unitIf(candidate, (s) => s.contains(basename));
-        if (unit == null) {
-          continue;
-        }
-
-        if (!_exports(unit, candidate, key, identifier)) {
-          continue;
-        }
-
-        final uri = _entryFor(candidate, identifier, seen);
-        if (uri != null) {
-          return uri;
-        }
+    final basename = p.basename(file.path);
+    for (final candidate in sourceIndex.filesUnder(lib)) {
+      if (p.canonicalize(candidate.path) == key) {
+        continue;
       }
-      return null;
-    });
+
+      final unit = sourceIndex.unitIf(candidate, (s) => s.contains(basename));
+      if (unit == null) {
+        continue;
+      }
+
+      if (!_exports(unit, candidate, key, identifier)) {
+        continue;
+      }
+
+      final uri = _entryFor(candidate, identifier, seen);
+      if (uri != null) {
+        return uri;
+      }
+    }
+    return null;
   }
 
   /// Whether [unit] re-exports [identifier] from the file at [target].
