@@ -1,4 +1,5 @@
-/// The machine-readable result of a write — **one format in two states**.
+/// What a write says about itself — the plan a human reads and the result a
+/// machine parses, **one format in two states**.
 ///
 /// Eight reading commands emitted machine output and no writing command did,
 /// which is backwards for an agent: reading source is something an agent
@@ -7,7 +8,7 @@
 ///
 /// There is no second format for results. The `--json` flag emits the
 /// changeset; with `--dry-run` it is marked not applied, without it, applied.
-/// That only works because [apply] is atomic — the result *is* the plan plus a
+/// That only works because `apply` is atomic — the result *is* the plan plus a
 /// marker, so a partial state has no shape to describe. Terraform needs two
 /// objects because its applies go partial; this one will not.
 ///
@@ -19,8 +20,13 @@
 library;
 
 import 'dart:convert';
+import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
+import 'build_step.dart';
 import 'changeset.dart';
+import 'diff.dart';
 
 /// What a `build_runner` step did, for the result of the command that triggered
 /// it.
@@ -48,14 +54,54 @@ typedef BuildReport = ({
   int? watchPid,
 });
 
-/// A changeset frozen into the machine write format.
+/// The build step as a planned result: named, with nothing done to it yet.
+///
+/// The planned and carried-out states are one shape, so a plan names the step
+/// it would run and reports every event field as not having happened.
+BuildReport plannedBuild(BuildStep step) => (
+  package: step.packageRoot,
+  command: buildCommandLine(step),
+  ran: false,
+  handedToWatch: false,
+  watchPid: null,
+);
+
+/// The build step as a carried-out result: what it was, and what became of it.
+BuildReport appliedBuild(BuildStep step, Built built) => (
+  package: step.packageRoot,
+  command: buildCommandLine(step),
+  ran: built.ran,
+  handedToWatch: built.handedToWatch,
+  watchPid: built.watchPid,
+);
+
+/// The operation [c] amounts to, by the name the machine write format emits.
+///
+/// The one place a verb is decided, so a plan, a `--json` result and a batch's
+/// combined report cannot disagree about what happened. `create` vs
+/// `overwrite` is read off the disk at call time, so a plan printed before
+/// applying tells the truth about what it is about to replace.
+String operationOf(Change c) => switch (c) {
+  WriteFile() => File(c.path).existsSync() ? 'overwrite' : 'create',
+  EditFile() => 'edit',
+  DeleteFile() => 'delete',
+  DeleteDirectory() => 'delete-directory',
+  MoveFile() => 'move',
+};
+
+/// A changeset frozen into what is said about it: the plan's lines, its diff,
+/// and the machine write format.
 ///
 /// Snapshotted **before** the changeset is applied, which is not an
 /// optimisation: a [WriteFile]'s operation is `create` or `overwrite` depending
-/// on what the disk holds, and its diff is computed against that same content.
-/// Read afterwards, every creation would report itself as an overwrite of
-/// itself with an empty diff — and the claim that the planned and applied
-/// states share one shape would be false.
+/// on what the disk holds, and its diff is against that same content. Read
+/// afterwards, every creation would report itself as an overwrite of itself
+/// with an empty diff — and the claim that the planned and applied states share
+/// one shape would be false.
+///
+/// What is frozen is the text a diff is made of, not the diff: the diffs are
+/// computed when something asks for them, which a plan without `--diff` or
+/// `--json` never does.
 class WriteReport {
   WriteReport._(this._command, this._changes);
 
@@ -70,7 +116,7 @@ class WriteReport {
     required String command,
     String? relativeTo,
   }) => WriteReport._(command, [
-    for (final c in plan.changes) _describe(c, relativeTo),
+    for (final c in plan.changes) _Frozen.of(c, relativeTo),
   ]);
 
   /// Merges [parts] into one result, in written order — what a batch emits.
@@ -82,42 +128,36 @@ class WriteReport {
       WriteReport._(command, [for (final p in parts) ...p._changes]);
 
   final String _command;
-  final List<Map<String, Object?>> _changes;
+  final List<_Frozen> _changes;
 
-  /// The same `  <verb>  <path>` block `Changeset.describe` prints, rendered
-  /// from the frozen result instead of from the plan.
+  /// The plan, one `  <verb>  <path>` line per change, paths relative to
+  /// [from].
   ///
-  /// `batch` needs it: by the time it reports, the changesets are staged into a
-  /// transaction and all it holds is `written`/`removed` — flat path lists with
-  /// no operation on them. So it printed `write` for every one, where the same
-  /// change is `overwrite`, `edit` or `move` in every single-command plan and
-  /// in this report's own JSON, and it printed absolute paths where the rest of
-  /// the CLI prints relative ones.
-  ///
-  /// The verbs come from [operationOf], which is the one place that decides
-  /// them — so a batch and the commands inside it cannot disagree about what
-  /// happened.
+  /// The one rendering of a plan: a single command prints it before applying,
+  /// and `batch` prints it from the reports its intents handed over, where all
+  /// the transaction itself holds is flat lists of paths with no operation on
+  /// them.
   String human({String? from}) {
     final out = StringBuffer();
     for (final c in _changes) {
-      out.writeln(
-        planLine(
-          c['op']! as String,
-          c['path']! as String,
-          from: from,
-          movedFrom: c['from'] as String?,
-        ),
-      );
+      out.writeln(c.line(from));
     }
     return out.toString();
   }
+
+  /// A unified diff of every textual change, paths relative to [from].
+  ///
+  /// A [WriteFile] diffs against what the disk held when this was frozen
+  /// (nothing, for a new file), an [EditFile] against the `before` it carries.
+  /// Deletes and moves contribute nothing — there is no textual change to show.
+  String diff({String? from}) => _changes.map((c) => c.diff(from)).join();
 
   /// The JSON line to print. [applied] is the whole difference between the
   /// planned and the carried-out result.
   String render({required bool applied, BuildReport? build}) => jsonEncode({
     'command': _command,
     'applied': applied,
-    'changes': _changes,
+    'changes': [for (final c in _changes) c.toJson()],
     if (build != null)
       'build': {
         'package': build.package,
@@ -134,19 +174,92 @@ class WriteReport {
         'watchPid': build.watchPid,
       },
   });
+}
 
-  /// One change: its address, its operation, and — where there is text to show
-  /// — a unified diff.
+/// One change as it stood before it was applied.
+class _Frozen {
+  const _Frozen({
+    required this.op,
+    required this.path,
+    required this.root,
+    this.from,
+    this.text,
+  });
+
+  factory _Frozen.of(Change c, String? root) {
+    final op = operationOf(c);
+    return _Frozen(
+      op: op,
+      path: c.path,
+      root: root,
+      from: c is MoveFile ? c.from : null,
+      text: switch (c) {
+        // An overwrite is read now, while the disk still holds what it
+        // replaces.
+        WriteFile() => (
+          before: op == 'overwrite' ? File(c.path).readAsStringSync() : '',
+          after: c.content,
+        ),
+        EditFile() => (before: c.before, after: c.after),
+        DeleteFile() || DeleteDirectory() || MoveFile() => null,
+      },
+    );
+  }
+
+  /// An [operationOf] verb.
+  final String op;
+  final String path;
+
+  /// A move's source.
+  final String? from;
+
+  /// The two texts a diff is made of, for a write or an edit.
+  final ({String before, String after})? text;
+
+  /// What the machine diff's header names [path] relative to.
+  final String? root;
+
+  /// `  <verb>  <path>`, two spaces, unaligned — the shape the scaffolders have
+  /// always printed. A `move` names its source too, and a `delete-directory`
+  /// prints as a delete with a trailing separator.
+  String line(String? base) {
+    final where = p.relative(path, from: base);
+    return switch (op) {
+      'move' => '  move  ${p.relative(from!, from: base)} → $where',
+      'delete-directory' => '  delete  $where${p.separator}',
+      _ => '  $op  $where',
+    };
+  }
+
+  String diff(String? base) => switch (text) {
+    (:final before, :final after) => unifiedDiff(
+      before,
+      after,
+      path: _posix(p.relative(path, from: base)),
+    ),
+    null => '',
+  };
+
+  /// Its address, its operation, and — where there is text to show — a
+  /// unified diff.
   ///
   /// A diff rather than file contents, which would make the payload two source
   /// files large per file touched. A delete and a move carry none: the
   /// operation and the path already say the whole of what happens, and
   /// rendering a removal as an all-minus diff is the whole-file payload under
   /// another name.
-  static Map<String, Object?> _describe(Change c, String? relativeTo) => {
-    'op': operationOf(c),
-    'path': c.path,
-    if (c case MoveFile(:final from)) 'from': from,
-    if (c case WriteFile() || EditFile()) 'diff': diffOf(c, from: relativeTo),
+  Map<String, Object?> toJson() => {
+    'op': op,
+    'path': path,
+    'from': ?from,
+    if (text != null) 'diff': diff(root),
   };
 }
+
+/// [path] with `/` between its segments, whatever the platform separates with.
+///
+/// A diff header is the one place a path is a format rather than an address:
+/// `git apply` and every viewer read `a/app/lib/x.dart`, and a Windows run
+/// wrote `a/app\lib\x.dart` — a header nothing parses, over a diff that was
+/// otherwise the same bytes.
+String _posix(String path) => p.posix.joinAll(p.split(path));

@@ -7,6 +7,7 @@ import '../command_runner.dart';
 import '../commands/frx_command.dart';
 import '../engine/changeset.dart';
 import '../engine/write_path.dart';
+import '../engine/write_report.dart';
 import '../graph/graph_model.dart';
 import '../model/artifact_files.dart';
 import '../model/page_artifact.dart';
@@ -331,7 +332,7 @@ export type EdgeKind = ${union(EdgeKind.values)};
       '''
 /**
  * The operations a writing command's `--json` changeset names,
- * as `operationOf` in changeset.dart decides them.
+ * as `operationOf` in write_report.dart decides them.
  *
  * Additive only, like the rest of the format: a consumer meets
  * an operation newer than itself by its name.

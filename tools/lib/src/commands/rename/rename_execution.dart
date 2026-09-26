@@ -115,9 +115,11 @@ Future<int> executeRename(
     for (final m in plan.moves) MoveFile(from: m.from, path: m.to),
     for (final g in stale) DeleteFile(g),
   ]);
-  final report = asJson
-      ? WriteReport.of(changes, command: command, relativeTo: repoRoot)
-      : null;
+  final report = WriteReport.of(
+    changes,
+    command: command,
+    relativeTo: repoRoot,
+  );
   final step = plan.build;
 
   if (!asJson) {
@@ -146,15 +148,16 @@ Future<int> executeRename(
       // the working directory, which is the right anchor for a command that
       // takes `--root`.
       console.out
-        ..write(changes.diff(from: repoRoot))
+        ..write(report.diff(from: repoRoot))
         ..writeln();
     }
   }
 
   if (!goingThrough) {
     console.out.writeln(
-      report?.render(applied: false, build: plannedBuild(step)) ??
-          kPreviewNotice,
+      asJson
+          ? report.render(applied: false, build: plannedBuild(step))
+          : kPreviewNotice,
     );
     return 0;
   }
@@ -218,7 +221,7 @@ Future<int> executeRename(
     enabled: results['build-runner'] as bool,
     report: !asJson,
   );
-  if (report != null) {
+  if (asJson) {
     console.out.writeln(
       report.render(applied: true, build: appliedBuild(step, built)),
     );

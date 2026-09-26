@@ -100,7 +100,7 @@ class BatchCommand extends Command<int> {
     final asJson = results.flag('json');
 
     // One boundary for the whole batch.
-    final transaction = WriteTransaction();
+    final transaction = BatchTransaction();
     _Failure? failure;
     final done = <Intent>[];
 
@@ -200,13 +200,13 @@ class BatchCommand extends Command<int> {
   }
 
   /// The build step as a planned result, so the two states are one shape.
-  BuildReport? _plannedBuild(WriteTransaction transaction) {
+  BuildReport? _plannedBuild(BatchTransaction transaction) {
     final step = _byPackage(transaction).values.firstOrNull;
     return step == null ? null : plannedBuild(step);
   }
 
   /// One step per package: two substates in `business` are one build, not two.
-  Map<String, BuildStep> _byPackage(WriteTransaction transaction) {
+  Map<String, BuildStep> _byPackage(BatchTransaction transaction) {
     final byPackage = <String, BuildStep>{};
     for (final step in transaction.buildSteps) {
       byPackage.putIfAbsent(step.packageRoot, () => step);
@@ -217,7 +217,7 @@ class BatchCommand extends Command<int> {
   /// Runs each package's build once, stopping at the first that fails, and
   /// reports what they did with the exit code of the one that failed.
   Future<({BuildReport? build, int code})> _runBuilds(
-    WriteTransaction transaction, {
+    BatchTransaction transaction, {
     required bool enabled,
     required bool report,
   }) async {

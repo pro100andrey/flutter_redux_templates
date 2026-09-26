@@ -125,7 +125,7 @@ export type EdgeKind = (typeof EDGE_KINDS)[number];
 
 /**
  * The operations a writing command's `--json` changeset names,
- * as `operationOf` in changeset.dart decides them.
+ * as `operationOf` in write_report.dart decides them.
  *
  * Additive only, like the rest of the format: a consumer meets
  * an operation newer than itself by its name.

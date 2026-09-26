@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/engine/changeset.dart';
+import 'package:tools/src/engine/write_path.dart';
 
 /// The planned-edits value every mutating command hands to [apply], and the
 /// properties the nine hand-rolled write paths each had to get right alone.
@@ -15,67 +16,6 @@ void main() {
   String at(String rel) => p.join(dir.path, rel);
   File file(String rel) => File(at(rel));
   Changeset applied(Changeset plan) => plan;
-
-  group('describe', () {
-    test('tells create from overwrite by looking at the disk', () {
-      file('there.dart').writeAsStringSync('old');
-      final plan = Changeset([
-        WriteFile(at('fresh.dart'), 'a'),
-        WriteFile(at('there.dart'), 'b'),
-      ]);
-      final out = plan.describe(from: dir.path);
-      expect(out, contains('create  fresh.dart'));
-      expect(out, contains('overwrite  there.dart'));
-    });
-
-    test('names every kind of change', () {
-      final plan = Changeset([
-        WriteFile(at('a.dart'), 'a'),
-        EditFile(at('b.dart'), before: 'x', after: 'y'),
-        DeleteFile(at('c.dart')),
-        DeleteDirectory(at('sub')),
-        MoveFile(from: at('d.dart'), path: at('e.dart')),
-      ]);
-      final out = plan.describe(from: dir.path);
-      expect(out, contains('create  a.dart'));
-      expect(out, contains('edit  b.dart'));
-      expect(out, contains('delete  c.dart'));
-      expect(out, contains('delete  sub${p.separator}'));
-      expect(out, contains('move  d.dart → e.dart'));
-    });
-  });
-
-  group('diff', () {
-    test('a new file diffs against nothing', () {
-      final plan = Changeset([WriteFile(at('a.dart'), 'hello\n')]);
-      final out = plan.diff(from: dir.path);
-      expect(out, contains('+++ b/a.dart'));
-      expect(out, contains('+hello'));
-    });
-
-    test('an edit diffs against the before it carries, not the disk', () {
-      // The file on disk is deliberately a third value: a command computes the
-      // edit up front, and a later change in the same set may already have
-      // rewritten the file by the time the diff is printed.
-      file('a.dart').writeAsStringSync('on disk\n');
-      final plan = Changeset([
-        EditFile(at('a.dart'), before: 'was\n', after: 'now\n'),
-      ]);
-      final out = plan.diff(from: dir.path);
-      expect(out, contains('-was'));
-      expect(out, contains('+now'));
-      expect(out, isNot(contains('on disk')));
-    });
-
-    test('deletes and moves contribute no text', () {
-      final plan = Changeset([
-        DeleteFile(at('a.dart')),
-        DeleteDirectory(at('sub')),
-        MoveFile(from: at('b.dart'), path: at('c.dart')),
-      ]);
-      expect(plan.diff(from: dir.path), isEmpty);
-    });
-  });
 
   group('collisions', () {
     test('an existing write target collides', () {

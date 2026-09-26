@@ -4,7 +4,8 @@
 /// What happens *after* a [Changeset] exists, which is this layer's business.
 /// `WritingCommand` is the one caller of [runChangeset]: it hands over the
 /// [WritePlan] its command built and the [WriteOptions] its command line asked
-/// for, and nothing here reads a flag by name.
+/// for, and nothing here reads a flag by name. `rename`, `batch`, `create` and
+/// the audit's repairs reach [apply] and [settle] directly.
 library;
 
 import 'dart:io';
@@ -161,20 +162,17 @@ Future<int> runChangeset(
   // command's narration, its `--json` line and its codegen all belong to the
   // batch.
   final transaction = currentTransaction;
+  final batch = transaction is BatchTransaction ? transaction : null;
 
   // Frozen before anything is applied: a creation's operation and diff are both
   // read off the disk as it stands, so the same snapshot taken afterwards would
   // report every new file as an overwrite of itself. See [WriteReport].
-  final report = asJson || transaction != null
-      ? WriteReport.of(
-          changes,
-          command: options.command,
-          relativeTo: relativeTo ?? repoRoot.path,
-        )
-      : null;
-  if (transaction != null && report != null) {
-    transaction.reports.add(report);
-  }
+  final report = WriteReport.of(
+    changes,
+    command: options.command,
+    relativeTo: relativeTo ?? repoRoot.path,
+  );
+  batch?.reports.add(report);
 
   if (!asJson) {
     console.out
@@ -201,14 +199,14 @@ Future<int> runChangeset(
     if (changes.isNotEmpty) {
       console.out
         ..writeln('Files:')
-        ..write(changes.describe(from: relativeTo))
+        ..write(report.human(from: relativeTo))
         ..writeln();
     }
 
     plan.narrate?.call();
 
     if (options.diff) {
-      final diff = changes.diff(from: relativeTo);
+      final diff = report.diff(from: relativeTo);
       if (diff.isNotEmpty) {
         console.out
           ..write(diff)
@@ -223,13 +221,14 @@ Future<int> runChangeset(
     // and nothing was handed over, because nothing was applied.
     final formattable = changes.formattable;
     console.out.writeln(
-      report?.render(
-            applied: false,
-            build: build == null || formattable.isEmpty
-                ? null
-                : plannedBuild(build(formattable)),
-          ) ??
-          notice,
+      asJson
+          ? report.render(
+              applied: false,
+              build: build == null || formattable.isEmpty
+                  ? null
+                  : plannedBuild(build(formattable)),
+            )
+          : notice,
     );
     return 0;
   }
@@ -249,10 +248,10 @@ Future<int> runChangeset(
 
   if (build != null && done.written.isNotEmpty) {
     final step = build(done.written);
-    if (transaction != null) {
+    if (batch != null) {
       // Handed over, not run: codegen is outside the transaction and runs once
       // after it, not once per intent.
-      transaction.buildSteps.add(step);
+      batch.buildSteps.add(step);
       return 0;
     }
 
@@ -261,7 +260,7 @@ Future<int> runChangeset(
       enabled: options.buildRunner,
       report: !asJson,
     );
-    if (report != null) {
+    if (asJson) {
       console.out.writeln(
         report.render(applied: true, build: appliedBuild(step, built)),
       );
@@ -270,34 +269,153 @@ Future<int> runChangeset(
     return built.code;
   }
 
-  if (report != null) {
+  if (asJson) {
     console.out.writeln(report.render(applied: true));
   }
 
   return 0;
 }
 
-/// The build step as a carried-out result: what it was, and what became of it.
-///
-/// Public for the same reason [plannedBuild] is — `rename` and `batch` build
-/// their own changesets and owe the same object.
-BuildReport appliedBuild(BuildStep step, Built built) => (
-  package: step.packageRoot,
-  command: buildCommandLine(step),
-  ran: built.ran,
-  handedToWatch: built.handedToWatch,
-  watchPid: built.watchPid,
-);
+/// The outcome of [apply], so a caller can report without re-deriving it.
+typedef Applied = ({List<String> written, List<String> removed});
 
-/// The build step as a planned result: named, with nothing done to it yet.
+/// A changeset that did not apply — thrown by [apply] *after* it has put the
+/// tree back.
 ///
-/// Public because `rename` builds its own changeset and needs the same value —
-/// the two states are one shape on every writing command, not only on the ones
-/// that go through [runChangeset].
-BuildReport plannedBuild(BuildStep step) => (
-  package: step.packageRoot,
-  command: buildCommandLine(step),
-  ran: false,
-  handedToWatch: false,
-  watchPid: null,
-);
+/// So a caller has nothing to clean up and one thing to report. The tree is
+/// either wholly changed or wholly untouched, and [restoreErrors] is the single
+/// exception: a rollback step that itself failed is the one case where neither
+/// is true, so it is named rather than swallowed.
+class ApplyFailure implements Exception {
+  ApplyFailure(this.cause, this.stackTrace, {this.restoreErrors = const []});
+
+  /// What went wrong while applying — normally a [FileSystemException].
+  final Object cause;
+
+  final StackTrace stackTrace;
+
+  /// Rollback steps that failed, already formatted for a reader. Empty in the
+  /// ordinary case, which is what makes the tree's state knowable.
+  final List<String> restoreErrors;
+
+  /// Whether the tree was fully restored.
+  bool get rolledBack => restoreErrors.isEmpty;
+
+  String get message => rolledBack
+      ? 'could not apply the change — nothing was written: $cause'
+      : 'could not apply the change, and the rollback did not fully '
+            'succeed: $cause\n'
+            '${restoreErrors.map((e) => '  ! $e').join('\n')}';
+
+  @override
+  String toString() => message;
+}
+
+/// Carries out [plan]: delete, move, write, then format and refresh the
+/// derived docs.
+///
+/// [format] and [repoRoot] are the two cross-cutting steps every mutating
+/// command owed and not all of them paid. Refreshing `docs/flows` is
+/// unconditional here — it is a silent no-op when the repo has not opted in,
+/// and idempotent when nothing changed, so the alternative (each command
+/// deciding whether its edit could have moved a route) is the arrangement that
+/// let add and remove disagree.
+///
+/// **Applies completely or not at all.** Wiring a navigation hop is five edits
+/// across two packages, four of which alone leave code that does not compile,
+/// so a partial application is this engine's defining risk rather than a corner
+/// case. Every step records how to undo itself in the transaction's journal
+/// first; a failure unwinds that journal and throws [ApplyFailure], leaving a
+/// failed write indistinguishable from a write never attempted.
+///
+/// **The transaction covers the filesystem changeset only.** [formatFiles], the
+/// `docs/flows` refresh and (in the caller) codegen run afterwards and roll
+/// nothing back — undoing a correct edit because a formatter failed is the
+/// worse outcome. They report their own failures instead.
+///
+/// **A transaction in effect widens the boundary rather than nesting one.**
+/// When [currentTransaction] is set, the changeset is staged into it: the post
+/// steps are the owner's to run once at the end, and a failure unwinds *the
+/// whole transaction* rather than this one changeset. See [WriteTransaction].
+///
+/// [report] off is a `--json` run: what the post steps have to say goes to
+/// stderr, and stdout stays the one object the consumer parses.
+Future<Applied> apply(
+  Changeset plan, {
+  required bool format,
+  Directory? repoRoot,
+  bool report = true,
+}) async {
+  if (currentTransaction case final joined?) {
+    final before = joined.written.length;
+    final removedBefore = joined.removed.length;
+    // No catch: the batch owns the unwind, and swallowing the failure here
+    // would leave it with a half-applied transaction it was told nothing about.
+    joined.stage(plan);
+    return (
+      written: joined.written.sublist(before),
+      removed: joined.removed.sublist(removedBefore),
+    );
+  }
+
+  final transaction = WriteTransaction();
+  try {
+    transaction.stage(plan);
+  } on Object catch (error, stack) {
+    throw ApplyFailure(error, stack, restoreErrors: transaction.rollback());
+  }
+
+  await settle(
+    transaction,
+    format: format,
+    repoRoot: repoRoot,
+    report: report,
+  );
+
+  return (written: transaction.written, removed: transaction.removed);
+}
+
+/// What has to happen once a transaction's writes have landed, whoever
+/// committed it: format what changed, then refresh the `docs/flows` export.
+///
+/// Two lines, and they are a pair in that order. [apply] runs them for a single
+/// changeset; `batch` runs them once for a whole transaction, because it stages
+/// every intent and commits at the end. Its copy carried the comment "in the
+/// order the single-command path uses" — a duplicate that knew it was one.
+/// Named, the order is not something a third caller has to notice and get
+/// right.
+Future<void> settle(
+  WriteTransaction transaction, {
+  required bool format,
+  Directory? repoRoot,
+  bool report = true,
+}) async {
+  await formatFiles(transaction.written, enabled: format);
+  if (repoRoot != null) {
+    await refreshFlowDocs(repoRoot, report: report);
+  }
+}
+
+/// A transaction whole commands join — what `batch` opens around its intents.
+///
+/// Joining changes what a command owes after its write as well as where the
+/// write goes: its report and its codegen step are handed over rather than
+/// printed and run, because a batch reports once and builds once. A plain
+/// [WriteTransaction] is only a rollback boundary, which is all `create` asks
+/// of one.
+class BatchTransaction extends WriteTransaction {
+  /// Build steps the staged changesets asked for, for the caller to run
+  /// **once** after the transaction closes. Codegen is not part of the
+  /// transaction: it rolls nothing back, and running it per changeset would run
+  /// it eight times.
+  final List<BuildStep> buildSteps = [];
+
+  /// Each staged changeset in the machine write format, in order — what a batch
+  /// emits as one combined plan.
+  ///
+  /// Collected by [runChangeset] rather than derived from the transaction,
+  /// because a report has to be frozen *before* its changeset is applied:
+  /// `create` vs `overwrite` and the diff are both read off the disk as it
+  /// stands.
+  final List<WriteReport> reports = [];
+}

@@ -35,7 +35,7 @@ import 'commands/upgrade_command.dart';
 import 'commands/watch_command.dart';
 import 'commands/which_command.dart';
 import 'config/frx_config.dart';
-import 'engine/changeset.dart';
+import 'engine/write_path.dart';
 import 'util/console.dart';
 import 'util/refusal.dart';
 import 'util/version.dart';

@@ -3,6 +3,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:tools/src/engine/changeset.dart';
+import 'package:tools/src/engine/write_report.dart';
 
 import 'support/fixture.dart';
 import 'support/in_process.dart';
@@ -15,6 +17,8 @@ import 'support/shape.dart';
 /// plus a marker, that a change carries a diff rather than file contents, and
 /// that a build handed to a live watch is reported where it happened.
 void main() {
+  _renderingTests();
+
   late Fixture fx;
 
   setUp(() => fx = Fixture.create());
@@ -293,3 +297,94 @@ void main() {
     expect(jsonDecode(inProc.stdout), isA<Map<String, Object?>>());
   });
 }
+
+/// The plan a human reads, rendered from the same frozen report the machine
+/// format is.
+void _renderingTests() => group('rendered from the frozen report', () {
+  late Directory dir;
+
+  setUp(() => dir = Directory.systemTemp.createTempSync('frx_report_'));
+  tearDown(() => dir.deleteSync(recursive: true));
+
+  String at(String rel) => p.join(dir.path, rel);
+  WriteReport of(List<Change> changes) => WriteReport.of(
+    Changeset(changes),
+    command: 'probe',
+    relativeTo: dir.path,
+  );
+
+  group('the human plan', () {
+    test('tells create from overwrite by looking at the disk', () {
+      File(at('there.dart')).writeAsStringSync('old');
+      final out = of([
+        WriteFile(at('fresh.dart'), 'a'),
+        WriteFile(at('there.dart'), 'b'),
+      ]).human(from: dir.path);
+      expect(out, contains('create  fresh.dart'));
+      expect(out, contains('overwrite  there.dart'));
+    });
+
+    test('names every kind of change', () {
+      final out = of([
+        WriteFile(at('a.dart'), 'a'),
+        EditFile(at('b.dart'), before: 'x', after: 'y'),
+        DeleteFile(at('c.dart')),
+        DeleteDirectory(at('sub')),
+        MoveFile(from: at('d.dart'), path: at('e.dart')),
+      ]).human(from: dir.path);
+      expect(out, contains('create  a.dart'));
+      expect(out, contains('edit  b.dart'));
+      expect(out, contains('delete  c.dart'));
+      expect(out, contains('delete  sub${p.separator}'));
+      expect(out, contains('move  d.dart → e.dart'));
+    });
+
+    test('is frozen: what it says is what the disk held when asked', () {
+      // Frozen before the apply, so a plan printed afterwards does not call
+      // every creation an overwrite of itself.
+      final report = of([WriteFile(at('a.dart'), 'new\n')]);
+      File(at('a.dart')).writeAsStringSync('new\n');
+      expect(report.human(from: dir.path), contains('create  a.dart'));
+      expect(report.diff(from: dir.path), contains('+new'));
+    });
+  });
+
+  group('the diff', () {
+    test('a new file diffs against nothing', () {
+      final out = of([
+        WriteFile(at('a.dart'), 'hello\n'),
+      ]).diff(from: dir.path);
+      expect(out, contains('+++ b/a.dart'));
+      expect(out, contains('+hello'));
+    });
+
+    test('an overwrite diffs against what it replaces', () {
+      File(at('a.dart')).writeAsStringSync('was\n');
+      final out = of([WriteFile(at('a.dart'), 'now\n')]).diff(from: dir.path);
+      expect(out, contains('-was'));
+      expect(out, contains('+now'));
+    });
+
+    test('an edit diffs against the before it carries, not the disk', () {
+      // The file on disk is deliberately a third value: a command computes the
+      // edit up front, and a later change in the same set may already have
+      // rewritten the file by the time the diff is printed.
+      File(at('a.dart')).writeAsStringSync('on disk\n');
+      final out = of([
+        EditFile(at('a.dart'), before: 'was\n', after: 'now\n'),
+      ]).diff(from: dir.path);
+      expect(out, contains('-was'));
+      expect(out, contains('+now'));
+      expect(out, isNot(contains('on disk')));
+    });
+
+    test('deletes and moves contribute no text', () {
+      final report = of([
+        DeleteFile(at('a.dart')),
+        DeleteDirectory(at('sub')),
+        MoveFile(from: at('b.dart'), path: at('c.dart')),
+      ]);
+      expect(report.diff(from: dir.path), isEmpty);
+    });
+  });
+});

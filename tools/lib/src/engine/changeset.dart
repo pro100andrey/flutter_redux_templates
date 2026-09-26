@@ -1,5 +1,5 @@
-/// What a mutating command *plans to do* to the repo, as a value — and the one
-/// place that carries it out.
+/// What a mutating command *plans to do* to the repo, as a value — and the
+/// journal that makes carrying it out all or nothing.
 ///
 /// Every `add-*`/`remove`/`rename` command used to end the same way: print a
 /// plan, print a diff, bail on `--dry-run`, write, format, sometimes refresh
@@ -15,12 +15,14 @@
 ///   * `remove` refreshed `docs/flows` when deleting a substate and
 ///     `add-substate` did not, so adding and removing the same artifact had
 ///     different side effects;
-///   * `doctor --fix` skipped [formatFiles] entirely and re-implemented it as a
+///   * `doctor --fix` skipped `formatFiles` entirely and re-implemented it as a
 ///     bare `dart format` call, dropping the `.dart` filter and the failure
 ///     warning.
 ///
 /// A [Changeset] is the missing shape. Commands build one and hand it to
-/// [apply]; none of them decides what applying means.
+/// `apply` in `write_path.dart`; none of them decides what applying means.
+/// What is here is the value and the [WriteTransaction] that stages it — no
+/// process, no formatter, no report: those happen after, and elsewhere.
 library;
 
 import 'dart:async';
@@ -28,12 +30,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-import 'build_step.dart';
-import 'diff.dart';
-import 'write_report.dart';
-
-/// One planned operation. Sealed so [apply] and [Changeset.describe] cannot
-/// silently ignore a kind added later.
+/// One planned operation. Sealed so the applier and the report cannot silently
+/// ignore a kind added later.
 sealed class Change {
   const Change();
 
@@ -43,8 +41,8 @@ sealed class Change {
 }
 
 /// Write [content] to [path], creating parent directories. Used both for a new
-/// file and for a deliberate overwrite; [Changeset.describe] tells them apart
-/// by looking at the disk, so the plan says `create` or `overwrite` truthfully.
+/// file and for a deliberate overwrite; the report tells them apart by looking
+/// at the disk, so the plan says `create` or `overwrite` truthfully.
 final class WriteFile extends Change {
   const WriteFile(this.path, this.content);
 
@@ -139,39 +137,6 @@ class Changeset {
       if (c is! DeleteFile && c is! DeleteDirectory) c.path,
   ];
 
-  /// The plan, one line per change, paths relative to [from].
-  ///
-  /// `create` vs `overwrite` is decided against the disk at call time, so a
-  /// plan printed before applying tells the truth about what it is about to
-  /// replace.
-  String describe({String? from}) {
-    final out = StringBuffer();
-    for (final c in _changes) {
-      out.writeln(
-        planLine(
-          operationOf(c),
-          c.path,
-          from: from,
-          movedFrom: c is MoveFile ? c.from : null,
-        ),
-      );
-    }
-    return out.toString();
-  }
-
-  /// A unified diff of every textual change, paths relative to [from].
-  ///
-  /// A [WriteFile] diffs against what is on disk (empty for a new file), an
-  /// [EditFile] against the `before` it carries. Deletes and moves contribute
-  /// nothing — there is no textual change to show.
-  String diff({String? from}) {
-    final out = StringBuffer();
-    for (final c in _changes) {
-      out.write(diffOf(c, from: from));
-    }
-    return out.toString();
-  }
-
   /// The [WriteFile] targets that already exist — what the overwrite guard
   /// refuses without `--force`. An [EditFile] is not included: editing an
   /// existing file is the point, not a collision.
@@ -181,191 +146,9 @@ class Changeset {
   ];
 }
 
-/// The operation [c] amounts to, by the name the machine write format emits.
-///
-/// The one place a verb is decided, so a plan, a `--json` result and a batch's
-/// combined report cannot disagree about what happened. `create` vs
-/// `overwrite` is read off the disk at call time — see [Changeset.describe].
-String operationOf(Change c) => switch (c) {
-  WriteFile() => File(c.path).existsSync() ? 'overwrite' : 'create',
-  EditFile() => 'edit',
-  DeleteFile() => 'delete',
-  DeleteDirectory() => 'delete-directory',
-  MoveFile() => 'move',
-};
-
-/// One line of a plan: `  <verb>  <path>`, two spaces, unaligned — the shape
-/// the scaffolders have always printed. Aligning the column would be tidier
-/// and would change every existing plan.
-///
-/// [op] is an [operationOf] verb; a `move` names its source too, and a
-/// `delete-directory` prints as a delete with a trailing separator. Paths are
-/// relative to [from].
-String planLine(String op, String path, {String? from, String? movedFrom}) {
-  final where = p.relative(path, from: from);
-  return switch (op) {
-    'move' => '  move  ${p.relative(movedFrom!, from: from)} → $where',
-    'delete-directory' => '  delete  $where${p.separator}',
-    _ => '  $op  $where',
-  };
-}
-
-/// The unified diff of [c], paths relative to [from] — empty for a delete or a
-/// move, which have no text to show.
-///
-/// A [WriteFile] diffs against what is on disk (empty for a new file), an
-/// [EditFile] against the `before` it carries.
-String diffOf(Change c, {String? from}) => switch (c) {
-  WriteFile() => unifiedDiff(
-    _onDisk(c.path),
-    c.content,
-    path: _posix(p.relative(c.path, from: from)),
-  ),
-  EditFile() => unifiedDiff(
-    c.before,
-    c.after,
-    path: _posix(p.relative(c.path, from: from)),
-  ),
-  DeleteFile() || DeleteDirectory() || MoveFile() => '',
-};
-
-/// [path] with `/` between its segments, whatever the platform separates with.
-///
-/// A diff header is the one place a path is a format rather than an address:
-/// `git apply` and every viewer read `a/app/lib/x.dart`, and a Windows run
-/// wrote `a/app\lib\x.dart` — a header nothing parses, over a diff that was
-/// otherwise the same bytes.
-String _posix(String path) => p.posix.joinAll(p.split(path));
-
-/// What [path] holds now, or nothing for a file that is not there yet.
-String _onDisk(String path) {
-  final file = File(path);
-  return file.existsSync() ? file.readAsStringSync() : '';
-}
-
-/// The outcome of [apply], so a caller can report without re-deriving it.
-typedef Applied = ({List<String> written, List<String> removed});
-
-/// A changeset that did not apply — thrown by [apply] *after* it has put the
-/// tree back.
-///
-/// So a caller has nothing to clean up and one thing to report. The tree is
-/// either wholly changed or wholly untouched, and [restoreErrors] is the single
-/// exception: a rollback step that itself failed is the one case where neither
-/// is true, so it is named rather than swallowed.
-class ApplyFailure implements Exception {
-  ApplyFailure(this.cause, this.stackTrace, {this.restoreErrors = const []});
-
-  /// What went wrong while applying — normally a [FileSystemException].
-  final Object cause;
-
-  final StackTrace stackTrace;
-
-  /// Rollback steps that failed, already formatted for a reader. Empty in the
-  /// ordinary case, which is what makes the tree's state knowable.
-  final List<String> restoreErrors;
-
-  /// Whether the tree was fully restored.
-  bool get rolledBack => restoreErrors.isEmpty;
-
-  String get message => rolledBack
-      ? 'could not apply the change — nothing was written: $cause'
-      : 'could not apply the change, and the rollback did not fully '
-            'succeed: $cause\n'
-            '${restoreErrors.map((e) => '  ! $e').join('\n')}';
-
-  @override
-  String toString() => message;
-}
-
-/// Carries out [plan]: delete, move, write, then format and refresh the
-/// derived docs.
-///
-/// [format] and [repoRoot] are the two cross-cutting steps every mutating
-/// command owed and not all of them paid. Refreshing `docs/flows` is
-/// unconditional here — it is a silent no-op when the repo has not opted in,
-/// and idempotent when nothing changed, so the alternative (each command
-/// deciding whether its edit could have moved a route) is the arrangement that
-/// let add and remove disagree.
-///
-/// **Applies completely or not at all.** Wiring a navigation hop is five edits
-/// across two packages, four of which alone leave code that does not compile,
-/// so a partial application is this engine's defining risk rather than a corner
-/// case. Every step records how to undo itself in a [_Journal] first; a failure
-/// unwinds that journal and throws [ApplyFailure], leaving a failed write
-/// indistinguishable from a write never attempted.
-///
-/// **The transaction covers the filesystem changeset only.** [formatFiles], the
-/// `docs/flows` refresh and (in the caller) codegen run afterwards and roll
-/// nothing back — undoing a correct edit because a formatter failed is the
-/// worse outcome. They report their own failures instead.
-///
-/// **A transaction in effect widens the boundary rather than nesting one.**
-/// When [currentTransaction] is set, the changeset is staged into it: the post
-/// steps are the batch's to run once at the end, and a failure unwinds *the
-/// whole batch* rather than this one changeset. See [WriteTransaction].
-///
-/// [report] off is a `--json` run: what the post steps have to say goes to
-/// stderr, and stdout stays the one object the consumer parses.
-Future<Applied> apply(
-  Changeset plan, {
-  required bool format,
-  Directory? repoRoot,
-  bool report = true,
-}) async {
-  if (currentTransaction case final joined?) {
-    final before = joined.written.length;
-    final removedBefore = joined.removed.length;
-    // No catch: the batch owns the unwind, and swallowing the failure here
-    // would leave it with a half-applied transaction it was told nothing about.
-    joined.stage(plan);
-    return (
-      written: joined.written.sublist(before),
-      removed: joined.removed.sublist(removedBefore),
-    );
-  }
-
-  final transaction = WriteTransaction();
-  try {
-    transaction.stage(plan);
-  } on Object catch (error, stack) {
-    throw ApplyFailure(error, stack, restoreErrors: transaction.rollback());
-  }
-
-  await settle(
-    transaction,
-    format: format,
-    repoRoot: repoRoot,
-    report: report,
-  );
-
-  return (written: transaction.written, removed: transaction.removed);
-}
-
-/// What has to happen once a transaction's writes have landed, whoever
-/// committed it: format what changed, then refresh the `docs/flows` export.
-///
-/// Two lines, and they are a pair in that order. [apply] runs them for a single
-/// changeset; `batch` runs them once for a whole transaction, because it stages
-/// every intent and commits at the end. Its copy carried the comment "in the
-/// order the single-command path uses" — a duplicate that knew it was one.
-/// Named, the order is not something a third caller has to notice and get
-/// right.
-Future<void> settle(
-  WriteTransaction transaction, {
-  required bool format,
-  Directory? repoRoot,
-  bool report = true,
-}) async {
-  await formatFiles(transaction.written, enabled: format);
-  if (repoRoot != null) {
-    await refreshFlowDocs(repoRoot, report: report);
-  }
-}
-
 /// One rollback boundary, across as many changesets as are staged into it.
 ///
-/// A single [apply] is a one-changeset transaction. A batch is the reason this
+/// A single `apply` is a one-changeset transaction. A batch is the reason this
 /// is a value: a batch is not merely fewer keystrokes, it is **one rollback
 /// boundary where eight invocations are eight boundaries**, and a failure at
 /// the fifth leaves the first four applied.
@@ -377,20 +160,6 @@ class WriteTransaction {
 
   /// Paths removed, in the order they were removed.
   final List<String> removed = [];
-
-  /// Build steps the staged changesets asked for, for the caller to run
-  /// **once** after the transaction closes. Codegen is not part of the
-  /// transaction: it rolls nothing back, and running it per changeset would run
-  /// it eight times.
-  final List<BuildStep> buildSteps = [];
-
-  /// Each staged changeset in the machine write format, in order — what a batch
-  /// emits as one combined plan.
-  ///
-  /// Collected by `runChangeset` rather than derived here, because a report has
-  /// to be frozen *before* its changeset is applied: `create` vs `overwrite`
-  /// and the diff are both read off the disk as it stands.
-  final List<WriteReport> reports = [];
 
   /// Carries out [plan], recording how to undo every step.
   ///
@@ -464,9 +233,9 @@ class WriteTransaction {
 
 const _transactionKey = #frxTransaction;
 
-/// The transaction [apply] joins, or null when each changeset is its own.
+/// The transaction `apply` joins, or null when each changeset is its own.
 ///
-/// A zone value for the reason the console is one: [apply] is reached through
+/// A zone value for the reason the console is one: `apply` is reached through
 /// fifteen commands, and threading a parameter through every one of them would
 /// be a larger change than the batch it serves. A zone value is scoped to the
 /// body that asked for it and cannot leak into whatever runs next — which a
@@ -474,11 +243,12 @@ const _transactionKey = #frxTransaction;
 WriteTransaction? get currentTransaction =>
     Zone.current[_transactionKey] as WriteTransaction?;
 
-/// Runs [body] with every [apply] inside it staging into [transaction].
+/// Runs [body] with every `apply` inside it staging into [transaction].
 R withTransaction<R>(WriteTransaction transaction, R Function() body) =>
     runZoned(body, zoneValues: {_transactionKey: transaction});
 
-/// The undo log [apply] builds as it goes, unwound in reverse on failure.
+/// The undo log a transaction builds as it goes, unwound in reverse on
+/// failure.
 ///
 /// Recorded while applying rather than derived from the plan up front, because
 /// a plan says what it *intends* and only the applier knows what it found:

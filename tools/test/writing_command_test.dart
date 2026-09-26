@@ -251,7 +251,7 @@ void main() {
 
   group('inside a batch', () {
     test('the write stages into the enclosing transaction, undoably', () async {
-      final transaction = WriteTransaction();
+      final transaction = BatchTransaction();
       final file = File(p.join(fx.root.path, 'probe.txt'));
 
       await withTransaction(transaction, () => run(_Probe(), []));
@@ -267,7 +267,7 @@ void main() {
     });
 
     test('the codegen step is handed over rather than run', () async {
-      final transaction = WriteTransaction();
+      final transaction = BatchTransaction();
       await withTransaction(transaction, () => run(_Codegen(), []));
       // Codegen is outside the transaction and runs once after it, not once
       // per intent.
@@ -281,7 +281,7 @@ void main() {
         // Narration is silenced by the batch's own `withConsole`, not here;
         // what the base owes the transaction is the per-intent report it merges
         // into one.
-        final transaction = WriteTransaction();
+        final transaction = BatchTransaction();
         await withTransaction(transaction, () => run(_Probe(), ['--json']));
         expect(transaction.reports, hasLength(1));
         transaction.rollback();
