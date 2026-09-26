@@ -12,8 +12,9 @@ class Casing {
     }
     final spaced = input
         // split camelCase / PascalCase boundaries: "userProfile" -> "user
-        // Profile"
+        // Profile", and "HTTPServer" -> "HTTP Server"
         .replaceAllMapped(_caseBoundary, (m) => '${m[1]} ${m[2]}')
+        .replaceAllMapped(_capitalRunEnd, (m) => '${m[1]} ')
         // collapse separators to spaces
         .replaceAll(_separators, ' ')
         .trim();
@@ -40,6 +41,17 @@ class Casing {
 
   /// Where one word ends and the next begins inside `camelCase`.
   static final _caseBoundary = RegExp('([a-z0-9])([A-Z])');
+
+  /// Where a run of capitals gives way to a capitalised word: the last capital
+  /// of the run starts that word, so `HTTPServer` is `HTTP Server` and `XAxis`
+  /// is `X Axis`.
+  ///
+  /// This is what lets a one-letter word survive being read back off a class:
+  /// `x_axis` is written `XAxis`, and a lookup from `XAxisRoute` to its files
+  /// needs `x axis` again, not `xaxis`. Two one-letter words in a row
+  /// (`a_b_test` → `ABTest`) still read back as one: Pascal case does not say
+  /// where they part.
+  static final _capitalRunEnd = RegExp('([A-Z])(?=[A-Z][a-z])');
 
   /// A run of anything that separates words: `_`, `-`, whitespace.
   static final _separators = RegExp(r'[_\-\s]+');

@@ -66,11 +66,11 @@ enum WidgetKind {
 /// **The name stays a list of words from the argument to the file.** The class
 /// is those words in Pascal case and the file the same words in snake case —
 /// two renderings of one value, never one rendered from the other. Pascal case
-/// cannot carry every word boundary: `XAxisLabel` does not say where `x` ends
-/// and `Step2Form` does not say where `2` does, so a file named by parsing the
-/// class back came out `xaxis_label.dart` and `step2_form.dart` — not the file
-/// `add-model` writes for the same name, and a basename `remove` read back into
-/// a class that does not exist.
+/// cannot carry every word boundary: `ABTest` does not say where `a` ends and
+/// `Step2Form` does not say where `2` does, so a file named by parsing the
+/// class back would be `abtest.dart` and `step2_form.dart` — not the file
+/// `add-model` writes for the same name, and a basename `remove` reads back
+/// into a class that does not exist.
 ///
 /// Read **forwards** by `add-widget` and **backwards** by `remove`, which tries
 /// each kind's spelling of what it was handed, the way `ArtifactName` is read

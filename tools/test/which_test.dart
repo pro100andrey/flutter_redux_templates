@@ -89,4 +89,24 @@ void main() {
     expect(res.exitCode, 0, reason: res.stderr);
     expect(res.stdout, contains('page  home'));
   });
+
+  test('a page whose name has a one-letter word resolves from its route, '
+      'and the audit finds its connector', () async {
+    // `x_axis` is written `XAxisRoute`; read back as `xaxis`, the audit looked
+    // for xaxis_page_connector.dart and reported the page as unwired.
+    final add = await runInProcess(fx, ['add-page', 'x_axis', '--no-format']);
+    expect(add.exitCode, 0, reason: add.stderr);
+
+    expect(await which('XAxisRoute'), {
+      'kind': 'page',
+      'name': 'x_axis',
+      'suffix': 'Route',
+      'prefix': null,
+    });
+    // The fixture has no generated parts, so the audit is not clean; what
+    // matters is that it says nothing about this route.
+    final doctor = await runInProcess(fx, ['doctor']);
+    expect(doctor.stdout, isNot(contains('XAxisRoute')));
+    expect(doctor.stdout, isNot(contains('xaxis')));
+  });
 }
