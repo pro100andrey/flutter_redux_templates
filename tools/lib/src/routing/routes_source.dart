@@ -152,21 +152,7 @@ class RoutesSource extends FileSource {
     final changes = <String>[];
     final warnings = <String>[];
 
-    // 1) connector import, sorted among the relative imports.
-    final imports = importsOf(unit);
-    if (importNamed(imports, connectorImport) == null) {
-      edits.add(importInsertion(imports, connectorImport));
-      changes.add("import '$connectorImport';");
-    }
-
-    // A route with path params generates an args class referencing `Key`; the
-    // generated `.gr.dart` is a `part`, so the library must import Flutter.
-    if (importMaterial && importNamed(imports, _material) == null) {
-      edits.add(importInsertion(imports, _material));
-      changes.add("import '$_material';");
-    }
-
-    // 2) AutoRoute entry.
+    // 1) AutoRoute entry.
     final entry = "AutoRoute(page: $routeType.page, path: '$path')";
     edits.add(
       insertIntoList(
@@ -177,7 +163,7 @@ class RoutesSource extends FileSource {
     );
     changes.add('routes: $entry');
 
-    // 3) auth-area membership, when the page is reachable while logged out.
+    // 2) auth-area membership, when the page is reachable while logged out.
     if (public) {
       final authArea = authAreaSetOf(unit);
       if (authArea == null) {
@@ -198,9 +184,18 @@ class RoutesSource extends FileSource {
       }
     }
 
+    // 3) the connector import, sorted among the relative imports — and, for a
+    // route with path params, Flutter's: its generated args class references
+    // `Key`, and the generated `.gr.dart` is a `part`, so this library must
+    // import it.
+    final added = addImports(applyEdits(content, edits), [
+      connectorImport,
+      if (importMaterial) _material,
+    ]);
+
     return RouteWireResult(
-      source: applyEdits(content, edits),
-      changes: changes,
+      source: added.source,
+      changes: [...added.changes, ...changes],
       alreadyWired: false,
       warnings: warnings,
     );

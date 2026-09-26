@@ -256,14 +256,19 @@ int pastLineBreak(String source, int at) {
   return end;
 }
 
-/// Where to splice a new `import '$uri';`, keeping it sorted within its
-/// section: `dart:`/`package:` imports sort together above relative ones.
+/// Where to splice a new `import '$uri';` into [unit], keeping it sorted
+/// within its section: `dart:`/`package:` imports sort together above relative
+/// ones.
+///
+/// Private to [addImports], because it places an import among the ones it can
+/// see: a second one computed against the same parse may name the same offset.
 ///
 /// Note: sorting is by `String.compareTo` (UTF-16 code units), which matches
 /// `directives_ordering` for the lowercase `package:`/snake_case paths this
 /// tool generates; a pre-existing import with uppercase/digit segments could be
 /// ordered slightly differently.
-Edit importInsertion(List<ImportDirective> imports, String uri) {
+Edit _importInsertion(CompilationUnit unit, String uri) {
+  final imports = importsOf(unit);
   bool isPackage(String u) => u.startsWith('dart:') || u.startsWith('package:');
   final incomingIsPackage = isPackage(uri);
 
@@ -281,16 +286,37 @@ Edit importInsertion(List<ImportDirective> imports, String uri) {
   if (section.isNotEmpty) {
     return Edit.insert(section.last.end, "\nimport '$uri';");
   }
-  // Section empty: no imports at all → start of file; a package import leads
-  // the existing (relative-only) block; a relative import starts a new block
-  // below.
+  // Section empty: no imports at all → see [_firstImport]; a package import
+  // leads the existing (relative-only) block; a relative import starts a new
+  // block below.
   if (imports.isEmpty) {
-    return Edit.insert(0, "import '$uri';\n");
+    return _firstImport(unit, uri);
   }
 
   return incomingIsPackage
       ? Edit.insert(imports.first.offset, "import '$uri';\n")
       : Edit.insert(imports.last.end, "\n\nimport '$uri';");
+}
+
+/// Where the first import of [unit] goes: after its `library` directive and
+/// ahead of any export or part, or at the top when it has no directives.
+///
+/// Offset 0 was right only for the last of those. Above a `library;` it does
+/// not parse — the directive has to come first — and below a `part` it does
+/// not either. Exports may legally come before an import, but the lints this
+/// repository runs keep them in a section after.
+Edit _firstImport(CompilationUnit unit, String uri) {
+  final directives = unit.directives;
+  final follower = directives
+      .where((d) => d is ExportDirective || d is PartDirective)
+      .firstOrNull;
+  if (follower != null) {
+    return Edit.insert(follower.offset, "import '$uri';\n\n");
+  }
+  final leader = directives.lastOrNull;
+  return leader == null
+      ? Edit.insert(0, "import '$uri';\n")
+      : Edit.insert(leader.end, "\n\nimport '$uri';");
 }
 
 /// Whether an import is still needed by the source it was pruned from, given
@@ -352,17 +378,17 @@ typedef ImportProbe = bool Function(String body);
 /// Adds every one of [uris] that [source] does not already import, and reports
 /// the ones it added.
 ///
-/// One re-parse per import, which is the whole point. [importInsertion] places
-/// an import among the ones it can see, so two insertions computed against the
-/// same parse can name the same offset — and then which of them lands first is
-/// whatever tie [applyEdits] happened to break, not sorted order. Adding
+/// One re-parse per import, which is the whole point. An import is placed
+/// among the ones it can see, so two insertions computed against the same
+/// parse can name the same offset — and then which of them lands first is the
+/// order they were listed in, not sorted order. Adding
 /// `package:collection/collection.dart` and
 /// `package:fast_immutable_collections/…` to a file importing only
 /// `package:freezed_annotation/…` put both before `freezed_annotation` at
 /// offset 0, and emitted `fast_immutable_collections` above `collection`.
 ///
-/// `NavSource` and `RoutesSource` each learned this and re-parse in place; four
-/// other call sites did not. This is that rule, stated once.
+/// The only way an import is added in this tier: every editor that needs one
+/// comes here.
 ///
 /// Runs *after* the structural edits, never before: every structural offset in
 /// this tier points into a body below the import block, and an import spliced
@@ -374,13 +400,11 @@ typedef ImportProbe = bool Function(String body);
   var result = source;
   final changes = <String>[];
   for (final uri in uris) {
-    final directives = importsOf(
-      parseString(content: result, throwIfDiagnostics: false).unit,
-    );
-    if (importNamed(directives, uri) != null) {
+    final unit = parseString(content: result, throwIfDiagnostics: false).unit;
+    if (importNamed(importsOf(unit), uri) != null) {
       continue;
     }
-    result = applyEdits(result, [importInsertion(directives, uri)]);
+    result = applyEdits(result, [_importInsertion(unit, uri)]);
     changes.add("import '$uri';");
   }
   return (source: result, changes: changes);

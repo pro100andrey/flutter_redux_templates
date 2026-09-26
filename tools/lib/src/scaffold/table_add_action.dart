@@ -1,6 +1,3 @@
-import 'package:analyzer/dart/analysis/utilities.dart';
-
-import '../ast/directives.dart';
 import '../redux/ast_edit.dart';
 
 /// The `Add<Pascal>Action` a table substate is scaffolded with, retyped to
@@ -46,14 +43,7 @@ abstract final class TableAddAction {
           '// TODO(frx): return the $key id of a $value.',
         );
 
-    final existing = importsOf(
-      parseString(content: retyped, throwIfDiagnostics: false).unit,
-    );
-    final edits = [
-      for (final uri in {...imports})
-        if (importNamed(existing, uri) == null) importInsertion(existing, uri),
-    ];
-    return applyEdits(retyped, edits);
+    return addImports(retyped, imports).source;
   }
 
   static final _map = RegExp(r'^IMap<\s*([^,<>]+?)\s*,\s*(.+)>$');

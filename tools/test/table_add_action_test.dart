@@ -1,0 +1,72 @@
+import 'package:test/test.dart';
+import 'package:tools/src/scaffold/table_add_action.dart';
+
+import 'support/parses.dart';
+
+/// The `Add<Pascal>Action` a table substate is scaffolded with, in the shape
+/// the retype recognises: the three `Object` placeholders.
+const _action = '''
+import 'package:async_redux/async_redux.dart';
+import 'package:fast_immutable_collections/fast_immutable_collections.dart';
+
+import '../../app_state.dart';
+
+class AddTasksAction extends ReduxAction<AppState> {
+  AddTasksAction(this._items);
+
+  final IList<Object> _items;
+
+  @override
+  AppState reduce() => state.copyWith(
+    tasks: state.tasks.copyWith(
+      table: state.tasks.table.addAll(
+        IMap<int, Object>.fromValues(values: _items, keyMapper: _idOf),
+      ),
+    ),
+  );
+
+  // TODO(frx): replace `Object` with your model type and return its int id.
+  int _idOf(Object item) => throw UnimplementedError();
+}
+''';
+
+void main() {
+  group('retype', () {
+    test('several imports each land in sorted position', () {
+      // Both sort after the last package import, so computed against one
+      // parse they aim at one offset, and their order was whichever way the
+      // tie broke.
+      final out = TableAddAction.retype(
+        _action,
+        key: 'int',
+        value: 'Task',
+        imports: const ['package:models/task.dart', 'package:models/tag.dart'],
+      )!;
+      final tag = out.indexOf("import 'package:models/tag.dart';");
+      final task = out.indexOf("import 'package:models/task.dart';");
+      expect(tag, greaterThan(0));
+      expect(task, greaterThan(tag), reason: out);
+      expect(
+        out.indexOf("import '../../app_state.dart';"),
+        greaterThan(task),
+        reason: 'the relative block stays below the package one',
+      );
+      expectParses(out);
+    });
+
+    test('an import already there is not added twice', () {
+      final out = TableAddAction.retype(
+        _action,
+        key: 'int',
+        value: 'Task',
+        imports: const [
+          'package:fast_immutable_collections/fast_immutable_collections.dart',
+        ],
+      )!;
+      expect(
+        'fast_immutable_collections.dart'.allMatches(out),
+        hasLength(1),
+      );
+    });
+  });
+}

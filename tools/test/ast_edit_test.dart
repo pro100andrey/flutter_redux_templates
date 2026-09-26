@@ -180,19 +180,12 @@ void main() {
     });
   });
 
-  group('importInsertion', () {
-    List<ImportDirective> importsOf(String src) => parseString(
-      content: src,
-      throwIfDiagnostics: false,
-    ).unit.directives.whereType<ImportDirective>().toList();
-
+  group('addImports', () {
     test('keeps a package import sorted within the package section', () {
       const src =
           "import 'package:a/a.dart';\n"
           "import 'package:c/c.dart';\n";
-      final edit = importInsertion(importsOf(src), 'package:b/b.dart');
-      expect(applyEdits(src, [edit]), contains('package:a/a.dart'));
-      final out = applyEdits(src, [edit]);
+      final out = addImports(src, ['package:b/b.dart']).source;
       expect(
         out.indexOf('package:b'),
         allOf(
@@ -207,9 +200,7 @@ void main() {
           "import 'package:a/a.dart';\n\n"
           "import 'a_foo.dart';\n"
           "import 'c_foo.dart';\n";
-      final out = applyEdits(src, [
-        importInsertion(importsOf(src), 'b_foo.dart'),
-      ]);
+      final out = addImports(src, ['b_foo.dart']).source;
       expect(
         out.indexOf('b_foo'),
         allOf(
@@ -219,26 +210,45 @@ void main() {
       );
     });
 
-    test('two insertions against one parse aim at the same offset', () {
-      // The defect [addImports] exists to prevent, stated as the arithmetic it
-      // is: both sort before the only import present, so both anchor on it.
-      const src =
-          "import 'package:freezed_annotation/freezed_annotation.dart';";
-      final imports = importsOf(src);
+    test('the first import of a library goes below `library;`', () {
+      // Offset 0 put it above the directive, and a `library` directive that
+      // is not first does not parse.
+      const src = '/// The models.\nlibrary;\n\nclass A {}\n';
+      final out = addImports(src, ['package:a/a.dart']).source;
       expect(
-        [
-          importInsertion(imports, 'package:collection/collection.dart').start,
-          importInsertion(
-            imports,
-            'package:fast_immutable_collections/f.dart',
-          ).start,
-        ],
-        [0, 0],
+        out,
+        "/// The models.\nlibrary;\n\nimport 'package:a/a.dart';\n\n"
+        'class A {}\n',
       );
+      expectParses(out);
     });
-  });
 
-  group('addImports', () {
+    test('and above the exports and parts that must follow it', () {
+      const src =
+          "library;\n\nexport 'b.dart';\n\npart 'a.g.dart';\n\nclass A {}\n";
+      final out = addImports(src, ['package:a/a.dart']).source;
+      expect(
+        out.indexOf("import 'package:a/a.dart';"),
+        allOf(
+          greaterThan(out.indexOf('library;')),
+          lessThan(out.indexOf('export')),
+        ),
+      );
+      expectParses(out);
+
+      final parted = addImports(
+        "part 'a.g.dart';\n\nclass A {}\n",
+        ['package:a/a.dart'],
+      ).source;
+      expect(parted, startsWith("import 'package:a/a.dart';\n\npart"));
+      expectParses(parted);
+    });
+
+    test('a file with no directives at all takes it at the top', () {
+      final out = addImports('class A {}\n', ['package:a/a.dart']).source;
+      expect(out, "import 'package:a/a.dart';\nclass A {}\n");
+    });
+
     test('sorts two additions that anchor on the same import', () {
       // Both sort before `freezed_annotation`, so computed against one parse
       // they collide and land in whatever order `applyEdits` broke the tie —

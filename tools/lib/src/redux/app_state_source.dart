@@ -130,14 +130,7 @@ class AppStateSource extends FileSource {
     final edits = <Edit>[];
     final changes = <String>[];
 
-    // 1) import, inserted in sorted position among the relative imports.
-    final imports = importsOf(unit);
-    if (importNamed(imports, importPath) == null) {
-      edits.add(importInsertion(imports, importPath));
-      changes.add("import '$importPath';");
-    }
-
-    // 2) factory parameter, before `wait` (kept last) or appended.
+    // 1) factory parameter, before `wait` (kept last) or appended.
     // Named params live inside `{ }`, whose `}` (rightDelimiter) sits *before*
     // the `)` — an empty list must close against the `}`, or the parameter
     // lands outside the group.
@@ -151,7 +144,7 @@ class AppStateSource extends FileSource {
     );
     changes.add('factory field: required $type $field');
 
-    // 3) `initial()` argument, before `wait:` or appended.
+    // 2) `initial()` argument, before `wait:` or appended.
     final args = _initialArguments(initial);
     edits.add(
       insertIntoList(
@@ -163,7 +156,12 @@ class AppStateSource extends FileSource {
     );
     changes.add('initial(): $field: $type()');
 
-    return Edited(source: applyEdits(content, edits), changes: changes);
+    // 3) the model import, in sorted position among the relative imports.
+    final added = addImports(applyEdits(content, edits), [importPath]);
+    return Edited(
+      source: added.source,
+      changes: [...added.changes, ...changes],
+    );
   }
 
   /// Removes a substate from `AppState`: drops the `required <type> <field>`

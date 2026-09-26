@@ -105,6 +105,43 @@ void main() {
     expect(r.source, _appRouter);
   });
 
+  test('two imports added at once each land in their own section', () {
+    // A router importing no connector yet: the connector import opens the
+    // relative block after the last import, and Flutter's sorts after that
+    // same import in the package block — one offset, computed against one
+    // parse, so the package import could land below the relative one.
+    source.file.writeAsStringSync('''
+import 'package:auto_route/auto_route.dart';
+
+part 'app_router.gr.dart';
+
+class AppRouter extends RootStackRouter {
+  @override
+  List<AutoRoute> get routes => [];
+}
+''');
+    final r = source.wirePage(
+      routeType: 'ItemRoute',
+      connectorImport: '../connectors/item_page_connector.dart',
+      path: '/item/:id',
+      public: false,
+      importMaterial: true,
+    );
+    final material = r.source.indexOf(
+      "import 'package:flutter/material.dart';",
+    );
+    final connector = r.source.indexOf(
+      "import '../connectors/item_page_connector.dart';",
+    );
+    expect(material, greaterThan(0));
+    expect(connector, greaterThan(material), reason: r.source);
+    expect(r.changes.take(2), [
+      "import '../connectors/item_page_connector.dart';",
+      "import 'package:flutter/material.dart';",
+    ]);
+    expectParses(r.source);
+  });
+
   test('unwire is the inverse of wire (route set returns to the original)', () {
     final wired = source.wirePage(
       routeType: 'IntroRoute',
