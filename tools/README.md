@@ -1420,10 +1420,18 @@ Two corollaries fall out, and both are already how this CLI behaves:
 Thin commands over well-separated layers — adding a generator, a naming
 convention, or a generated-file suffix is a one-place change.
 
+The directories are listed lowest first, and each imports only from the ones
+before it — `redux`, `routing` and `engine` are peers that import neither way,
+as are `scaffold` and `flow`, and `skills`, `upgrade` and `template`.
+`test/layering_test.dart` holds that order, and names the one import that still
+breaks it.
+
 ```text
 lib/src/
   util/        Casing (name normalization), prompt (the wizard),
-               console (the swappable stdout/stderr sink)
+               console (the swappable stdout/stderr sink), FrxRefusal,
+               frxVersion, isGenerated() — which paths are build_runner output
+  config/      FrxConfig — .frxrc loading + flag injection
   ast/         Construction — one place that knows a constructor from a
                function call, unresolved; declarations — find a class by name;
                RenameEdits — one file's rename, off the token stream, so an
@@ -1431,38 +1439,44 @@ lib/src/
                SourceIndex — read+parse a file once per read scope, and the
                rule for when a tree has to be clean. The reader tier and the
                audit both go through it; VmReader — a view-model's constructor
-               parameters, read out of source, for the equality check
+               parameters, read out of source, for the equality check;
+               ast_edit — the splice every editor makes, and EditOutcome, the
+               shape every editor's result has; workspace_uri — a directive's
+               URI resolved to a file
   workspace/   FrxWorkspace — resolve the repo root & packages once;
-               isGenerated() / packageRootOf() / notSubstateDirs live here
+               packageRootOf() / notSubstateDirs live here; locateFile;
+               TypeImports (what a generated file must import to name a type)
   model/       SubstateArtifact, PageArtifact  — the SINGLE home for naming
                conventions (field, stateType, routeType, connectorImport, …);
                NamingConvention — the same conventions read *backwards*;
-               TargetResolver — substate-vs-page detection;
+               ArtifactKind — substate or page;
                SelectorShape — what a selector declaration *is*, for the
                reader, the audit, the scaffold and the facade writer alike;
                placement — where a declaration belongs, for the audit
   redux/       AppStateSource, SelectorsSource, StateSource, StoreSource
-               (the persistor's change log), ast_edit — including EditOutcome,
-               the shape every one of their results has
+               (the persistor's change log)
   routing/     RoutesSource, NavSource          (AST read/edit: pure String→String)
-  audit/       the checks `doctor` walks, and the Finding/Fix they report —
-               a remedy is named once, and one check runs on its own
-  flow/        FlowReader + RouteMapReader (read behaviour out of the AST),
-               mermaid renderers, FlowDocs (the docs/flows export & its check)
-  graph/       GraphReader — joins every reader above into one AppGraph,
-               with the seams it could not follow named rather than dropped
-  scaffold/    ArtifactTemplates + the substate/page/tabs scaffolders,
-               TypeImports (what a generated file must import to name a type)
   engine/      Changeset — the planned edits; WriteTransaction — the one thing
                that applies them, and the rollback boundary a batch widens;
                write_path (the tail: plan, guard, apply, report), WriteReport
                (the machine write format), build_step (format + build_runner),
                diff (unified diff)
-  config/      FrxConfig — .frxrc loading + flag injection
+  scaffold/    ArtifactTemplates + the substate/page/tabs scaffolders
+  flow/        FlowReader + RouteMapReader (read behaviour out of the AST),
+               mermaid renderers, FlowDocs (the docs/flows export & its check)
+  graph/       GraphReader — joins every reader above into one AppGraph,
+               with the seams it could not follow named rather than dropped
+  skills/      the agent skills, rendered from the commands they are handed
+  upgrade/     frx's own self-update
+  template/    the packed project template `create` unpacks
+  audit/       the checks `doctor` walks, and the Finding/Fix they report —
+               a remedy is named once, and one check runs on its own
   commands/    WritingCommand — the base every command that writes extends:
                it declares the shared flags and applies the WritePlan the
-               command returns; Wiring — an edited file and what to say about it
+               command returns; Wiring — an edited file and what to say about
+               it; TargetResolver — substate-vs-page detection
   command_runner.dart
+  contract/    the editor's generated constants, read off the runner
 bin/frx.dart   entrypoint
 ```
 
