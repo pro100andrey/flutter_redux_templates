@@ -27,17 +27,17 @@ import 'left_in_place.dart';
 /// rather than detected, for `--kind field`'s reason: a getter is named in
 /// camel case, which is also a substate's own spelling.
 mixin SelectorRemoval on WritingCommand {
-  /// The plan for the getter named by the raw positional argument.
+  /// The plan for the getter named by [raw], the positional argument as typed.
   ///
-  /// The raw argument, not `requireName()`: the address `graph` and `doctor`
+  /// The raw argument, not `requireName`: the address `graph` and `doctor`
   /// print is `SelectTheme.isWaiting`, and the name validator rejects the dot.
   /// Pasting what the tool just told you is the case worth supporting.
   WritePlan removeSelector(
-    FrxWorkspace repo, {
+    FrxWorkspace repo,
+    String raw, {
     required String? state,
     required bool apply,
   }) => inSourceIndex(() {
-    final raw = argResults!.rest.isEmpty ? '' : argResults!.rest.first;
     if (raw.isEmpty) {
       refuse('Which selector? Pass `SelectTheme.isWaiting`.');
     }

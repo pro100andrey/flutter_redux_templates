@@ -239,9 +239,23 @@ abstract class WritingCommand extends Command<int> with NameArg {
   @override
   bool get createsNames => true;
 
+  /// A usage error, from [planFor] as from [run].
+  ///
+  /// The usage text `args` appends names the runner's executable, and a
+  /// [planFor] called with results a test built has no runner — so it threw a
+  /// null check where the command meant to say what was wrong.
+  @override
+  Never usageException(String message) => runner == null
+      ? throw UsageException(message, argParser.usage)
+      : super.usageException(message);
+
   @override
   Future<int> run() async {
     final results = argResults!;
+    // The arity first: a command line with a name missing is wrong wherever it
+    // is typed, and asked after the workspace it was answered with "no
+    // monorepo root" outside one.
+    requireArgs(results);
     final repo = FrxWorkspace.locate(startDir: results['root'] as String?);
     final plan = await planFor(repo, results);
     return runChangeset(

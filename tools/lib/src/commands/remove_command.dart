@@ -135,16 +135,21 @@ class RemoveCommand extends WritingCommand
     final state = results['state'] as String?;
     final apply = applying(results);
 
-    // Before `requireName()`, which is the whole reason this branch is first:
+    // Before `requireName`, which is the whole reason this branch is first:
     // the address `graph` and `doctor` print is `SelectTheme.isWaiting`, and
     // the name validator rejects the dot. Pasting what the tool just told you
     // is the case worth supporting, so the raw argument is read there and
     // [removeSelector] decides what it means.
     if (forced == 'selector') {
-      return removeSelector(repo, state: state, apply: apply);
+      return removeSelector(
+        repo,
+        requireArgs(results).single,
+        state: state,
+        apply: apply,
+      );
     }
 
-    final name = requireName();
+    final name = requireName(results);
 
     final onDisk = RemovableResolver(repo);
 

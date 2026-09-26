@@ -97,10 +97,10 @@ class RenameCommand extends Command<int> with NameArg {
   @override
   Future<int> run() async {
     final results = argResults!;
-    final oldName = requireCasing(0);
+    final oldName = requireCasing(results, 0);
     // The new name is written, into every place the old one was: a field, a
     // getter, a class.
-    final newName = requireCasing(1);
+    final newName = requireCasing(results, 1);
     requireWritable(newName, what: 'new name');
     if (oldName.snake == newName.snake) {
       usageException('Old and new names are the same.');

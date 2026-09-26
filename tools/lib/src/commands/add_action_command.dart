@@ -83,7 +83,7 @@ class AddActionCommand extends WritingCommand {
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
     // Stripped so `ArchiveTask` and `ArchiveTaskAction` scaffold the same
     // artifact — and so `remove`, which strips, finds either.
-    final name = ArtifactName.actionStem(requireName());
+    final name = ArtifactName.actionStem(requireName(results));
     final state = requireSubstate(results['state'] as String?);
     final artifact = SubstateArtifact(state);
     requireStateFile(repo, artifact);

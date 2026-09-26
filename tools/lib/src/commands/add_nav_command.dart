@@ -64,8 +64,8 @@ class AddNavCommand extends WritingCommand {
 
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
-    final fromName = requireCasing(0);
-    final toName = requireCasing(1);
+    final fromName = requireCasing(results, 0);
+    final toName = requireCasing(results, 1);
     if (fromName.camel == toName.camel) {
       usageException('A page cannot navigate to itself.');
     }

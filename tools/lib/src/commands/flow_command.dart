@@ -125,7 +125,7 @@ class FlowCommand extends Command<int> with NameArg {
     required bool json,
     bool doc = false,
   }) {
-    final input = requireName();
+    final input = requireName(argResults!);
     final artifact = PageArtifact(input);
     // Found as `--routes` finds it, so a page the map draws is one this reads:
     // a connector the router imports from a subfolder counts.

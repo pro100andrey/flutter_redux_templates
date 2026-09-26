@@ -54,8 +54,9 @@ class AddSelectorCommand extends WritingCommand {
 
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
-    final substate = requireCasing(0);
+    final substate = requireCasing(results, 0);
     final getter = requireCasing(
+      results,
       1,
       creates: true,
       taken: DartNames.objectMembers,

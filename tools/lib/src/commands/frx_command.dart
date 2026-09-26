@@ -1,3 +1,4 @@
+import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 
 import '../util/casing.dart';
@@ -39,6 +40,12 @@ extension VisibleCommands on CommandRunner<int> {
 ///
 /// The names are the ones [Command.invocation] already prints, so the message
 /// cannot drift from the usage line: `frx_command_test` asserts the two agree.
+///
+/// Each helper reads the [ArgResults] it is handed rather than
+/// [Command.argResults], which is null until a runner has parsed a command
+/// line: a writing command's `planFor` is called with the results it plans
+/// from, and a test that builds them itself gets the same parse the runner
+/// would have made.
 mixin NameArg on Command<int> {
   /// Whether this command's names become new Dart — a class, a field, a
   /// value — and so must be names Dart accepts ([DartNames]).
@@ -59,8 +66,8 @@ mixin NameArg on Command<int> {
   /// The message names them rather than counting them: "expected two arguments"
   /// leaves the reader to find out which two, and the answer is already written
   /// one line above in [invocation].
-  List<String> requireArgs() {
-    final rest = argResults!.rest;
+  List<String> requireArgs(ArgResults results) {
+    final rest = results.rest;
     if (rest.length != positionals.length) {
       usageException(
         'Expected ${positionals.length} argument'
@@ -81,11 +88,12 @@ mixin NameArg on Command<int> {
   /// is refused when Dart would not take it — or when [taken] says the context
   /// already owns it.
   Casing requireCasing(
+    ArgResults results,
     int at, {
     bool creates = false,
     Map<String, String> taken = const {},
   }) {
-    final raw = requireArgs()[at];
+    final raw = requireArgs(results)[at];
     final Casing name;
     try {
       name = Casing.parse(raw);
@@ -118,8 +126,10 @@ mixin NameArg on Command<int> {
   ///
   /// A scaffolder's name is checked as a Dart name ([createsNames]); [taken]
   /// adds what the context already owns.
-  Casing requireName({Map<String, String> taken = const {}}) =>
-      requireCasing(0, creates: createsNames, taken: taken);
+  Casing requireName(
+    ArgResults results, {
+    Map<String, String> taken = const {},
+  }) => requireCasing(results, 0, creates: createsNames, taken: taken);
 
   /// Every value of a repeatable option, parsed to a [Casing].
   ///
@@ -159,10 +169,11 @@ mixin NameArg on Command<int> {
   ///
   /// The name half is one this command writes, checked like [requireName]'s.
   (Casing, String) requireSpec(
+    ArgResults results,
     int at, {
     Map<String, String> taken = const {},
   }) {
-    final raw = requireArgs()[at];
+    final raw = requireArgs(results)[at];
     final (Casing, String) split;
     try {
       final parsed = splitSpec(raw);

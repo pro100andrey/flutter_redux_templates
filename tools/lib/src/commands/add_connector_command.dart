@@ -29,7 +29,7 @@ class AddConnectorCommand extends WritingCommand {
 
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
-    final typed = requireName();
+    final typed = requireName(results);
     // See [ArtifactName]: `Toolbar` and `ToolbarConnector` are one artifact.
     final name = ArtifactName.connectorStem(typed);
     final widget = _requireWidget(repo, name);

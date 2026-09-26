@@ -99,8 +99,12 @@ class AddFieldCommand extends WritingCommand {
   /// supplies `ResultSuccess`" reads `models/lib`. Outside a scope every lookup
   /// builds its own index, so that directory was walked once per question.
   WritePlan _plan(FrxWorkspace repo, ArgResults results) {
-    final substate = requireCasing(0);
-    final (field, type) = requireSpec(1, taken: DartNames.freezedMembers);
+    final substate = requireCasing(results, 0);
+    final (field, type) = requireSpec(
+      results,
+      1,
+      taken: DartNames.freezedMembers,
+    );
 
     final defaultExpr = results['default'] as String?;
     // A freezed state is constructed with no args (`XState()`), so every field

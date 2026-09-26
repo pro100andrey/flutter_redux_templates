@@ -66,7 +66,7 @@ class AddPageCommand extends WritingCommand {
     // `CheckoutPage` and the artifact as `Checkout`, so the class, the file it
     // was written to and the route registered for it were three different
     // spellings, and the command exited 0.
-    final typed = requireName();
+    final typed = requireName(results);
     final public = results['public'] as bool;
 
     final List<PageParam> params;

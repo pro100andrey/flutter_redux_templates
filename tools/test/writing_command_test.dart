@@ -6,6 +6,7 @@ import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/command_runner.dart';
+import 'package:tools/src/commands/add_model_command.dart';
 import 'package:tools/src/commands/writing_command.dart';
 import 'package:tools/src/engine/build_step.dart';
 import 'package:tools/src/engine/changeset.dart';
@@ -146,6 +147,49 @@ void main() {
         throwsA(isA<FrxRefusal>()),
       );
     });
+
+    test('a real command plans from the results it is handed', () async {
+      // The name helpers read `argResults`, which only a runner sets, so no
+      // real command's plan could be asked for this way.
+      final command = AddModelCommand();
+      final plan = await command.planFor(
+        FrxWorkspace(fx.root),
+        command.argParser.parse(['money']),
+      );
+      expect(plan.header, contains('Money'));
+      expect(
+        plan.changes.changes.map((c) => p.basename(c.path)),
+        contains('money.dart'),
+      );
+    });
+
+    test('and a usage error in them is one, runner or not', () {
+      final command = AddModelCommand();
+      expect(
+        () => command.planFor(
+          FrxWorkspace(fx.root),
+          command.argParser.parse([]),
+        ),
+        throwsA(isA<UsageException>()),
+      );
+    });
+  });
+
+  group('the command line, before the workspace', () {
+    test('a missing name is a usage error even outside a project', () async {
+      // Locating the workspace came first, so the answer to a mistyped command
+      // line was "no monorepo root" and exit 70 — about the directory rather
+      // than the typing.
+      final nowhere = Directory.systemTemp.createTempSync('frx_nowhere_');
+      addTearDown(() => nowhere.deleteSync(recursive: true));
+      final captured = CapturedConsole();
+      final code = await withConsole(
+        captured,
+        () => FrxRunner().runFrx(['add-model', '--root', nowhere.path]),
+      );
+      expect(code, FrxRunner.exitUsage, reason: captured.errors);
+      expect(captured.errors, contains('<name>'));
+    });
   });
 
   group('refusing', () {
@@ -210,6 +254,9 @@ class _Probe extends WritingCommand {
   String get description => 'Writes a probe file.';
 
   @override
+  List<String> get positionals => const [];
+
+  @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async =>
       WritePlan(
         changes: Changeset([
@@ -230,6 +277,9 @@ class _Codegen extends WritingCommand {
 
   @override
   String get description => 'Writes a file that needs generating.';
+
+  @override
+  List<String> get positionals => const [];
 
   @override
   WriteFlags get flags => const WriteFlags(buildRunner: true);
@@ -255,6 +305,9 @@ class _Refuses extends WritingCommand {
 
   @override
   String get description => 'Always refuses.';
+
+  @override
+  List<String> get positionals => const [];
 
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async =>

@@ -43,7 +43,7 @@ class AddTabsCommand extends WritingCommand {
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
     // See [PageArtifact], which owns the stemming — the shell and each tab
     // take either spelling, and neither is stemmed here.
-    final typed = requireName();
+    final typed = requireName(results);
     final tabArgs = results['tab'] as List<String>;
     if (tabArgs.length < 2) {
       usageException('Provide at least two --tab options.');

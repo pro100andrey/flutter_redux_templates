@@ -66,7 +66,7 @@ class AddSubstateCommand extends WritingCommand {
 
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
-    final name = requireName(taken: _taken);
+    final name = requireName(results, taken: _taken);
     final force = results['force'] as bool;
     final kind = SubstateKind.parse(results['kind'] as String);
     final source = AppStateSource.of(repo);

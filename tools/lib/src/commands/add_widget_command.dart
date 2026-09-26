@@ -49,7 +49,7 @@ class AddWidgetCommand extends WritingCommand {
 
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
-    final name = requireName();
+    final name = requireName(results);
     final kind = WidgetKind.values.byName(results['kind'] as String);
     final dir = _requireDir(results['dir'] as String?, kind, repo);
 

@@ -23,7 +23,7 @@ class _Probe extends Command<int> with NameArg {
 
   @override
   Future<int> run() async {
-    captured = requireName();
+    captured = requireName(argResults!);
     return 0;
   }
 }

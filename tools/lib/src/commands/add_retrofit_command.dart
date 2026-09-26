@@ -28,7 +28,7 @@ class AddRetrofitCommand extends WritingCommand {
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
     // See `add-model`, including why the name is read first.
-    final name = requireName();
+    final name = requireName(results);
 
     requirePackage(PackageKind.httpClient, repo);
 

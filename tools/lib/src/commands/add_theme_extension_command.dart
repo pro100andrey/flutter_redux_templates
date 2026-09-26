@@ -25,7 +25,7 @@ class AddThemeExtensionCommand extends WritingCommand {
 
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
-    final name = requireName();
+    final name = requireName(results);
 
     return WritePlan(
       changes: Changeset([

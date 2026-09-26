@@ -32,7 +32,7 @@ class AddEnumCommand extends WritingCommand {
 
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
-    final name = requireName();
+    final name = requireName(results);
     final valueArgs = results['value'] as List<String>;
     if (valueArgs.isEmpty) {
       usageException('Provide at least one --value.');

@@ -54,7 +54,7 @@ class AddModelCommand extends WritingCommand {
     // The name first: a usage error is about the command line and this is about
     // the workspace, so checking the workspace first answered `frx add-model`
     // with no argument by sending the user to create a package.
-    final name = requireName();
+    final name = requireName(results);
 
     // `models` is optional, so this is a target-existence check like the one
     // `add-action` runs on a substate — not a package to conjure.
