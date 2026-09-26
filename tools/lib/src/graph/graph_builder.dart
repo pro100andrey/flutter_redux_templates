@@ -8,7 +8,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 
 import '../ast/declarations.dart';
-import '../util/casing.dart';
+import '../flow/disk_names.dart';
 import 'graph_model.dart';
 
 /// Collects nodes, edges and blind spots as the passes of a read find them.
@@ -82,7 +82,8 @@ class GraphBuilder {
 /// widget is still the connector, and a node called `_Factory` names nothing
 /// anyone would look for — three files in a project all called that would be
 /// one node. A file of private classes only is named by the file, which by
-/// the convention is the artifact's name.
+/// the convention is the artifact's name — and by the stem as it is written
+/// when no casing takes it, `_quiet_panel.dart` being a file all the same.
 String artifactNameIn(CompilationUnit unit, File file) {
   for (final c in classesIn(unit)) {
     final name = c.namePart.typeName.lexeme;
@@ -90,5 +91,6 @@ String artifactNameIn(CompilationUnit unit, File file) {
       return name;
     }
   }
-  return Casing.parse(p.basenameWithoutExtension(file.path)).pascal;
+  final stem = p.basenameWithoutExtension(file.path);
+  return casingOf(stem)?.pascal ?? stem;
 }

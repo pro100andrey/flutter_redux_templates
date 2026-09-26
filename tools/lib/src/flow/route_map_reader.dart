@@ -1,7 +1,7 @@
 import '../ast/source_index.dart';
-import '../model/page_artifact.dart';
 import '../routing/routes_source.dart';
 import '../workspace/frx_workspace.dart';
+import 'disk_names.dart';
 import 'flow_model.dart';
 import 'flow_reader.dart';
 import 'route_map.dart';
@@ -33,7 +33,7 @@ class RouteMapReader {
     final seen = <String>{};
 
     for (final entry in routes.readRoutes()) {
-      final artifact = PageArtifact.fromRouteType(entry.routeType);
+      final artifact = pageOfRoute(entry.routeType);
       if (artifact == null) {
         continue;
       }
@@ -111,7 +111,7 @@ class RouteMapReader {
     final route = step.route;
     return NavEdge(
       from: from,
-      to: route == null ? null : PageArtifact.fromRouteType(route)?.name.camel,
+      to: route == null ? null : pageOfRoute(route)?.name.camel,
       toRoute: route,
       method: step.navigationMethod,
       expr: step.target,

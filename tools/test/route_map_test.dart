@@ -260,6 +260,65 @@ void main() {
     });
   });
 
+  group('a navigation target that is not a route construction', () {
+    /// The map with the splash page dispatching [body] from `onGo`, and
+    /// importing the router under [prefix] when given.
+    RouteMap mapWith(String body, {String? prefix}) {
+      final ws = _workspace();
+      File(
+        p.join(ws.root.path, 'app/lib/connectors/splash_page_connector.dart'),
+      ).writeAsStringSync('''
+${prefix == null ? '' : "import '../navigation/app_router.dart' as $prefix;"}
+
+class _Factory extends VmFactory<AppState, SplashPageConnector, _Vm> {
+  @override
+  _Vm fromStore() => _Vm(onGo: () => $body);
+}
+''');
+      return RouteMapReader(ws).read();
+    }
+
+    test('a route behind `??` is left open, not read as a type', () {
+      // Read as text it was a route type called `next ?? HomeRoute`, and
+      // casing that threw — `graph`, `flow --routes` and `flow --md` all
+      // died on one connector.
+      final map = mapWith(
+        'dispatch(GoAction.replace(next ?? const SettingsRoute()))',
+      );
+      final hop = _from(map, 'splash').single;
+      expect(hop.to, isNull);
+      expect(hop.toRoute, isNull);
+      expect(hop.method, 'replace');
+    });
+
+    test('a variable whose name ends in Route names no page', () {
+      final map = mapWith('dispatch(GoAction.push(nextRoute))');
+      final hop = _from(map, 'splash').single;
+      expect(hop.to, isNull, reason: 'there is no page called `next`');
+      expect(hop.toRoute, isNull);
+    });
+
+    test('a route reached through an import prefix is the route', () {
+      for (final body in [
+        'dispatch(GoAction.push(nav.RegistrationRoute()))',
+        'dispatch(GoAction.push(const nav.RegistrationRoute()))',
+      ]) {
+        final hop = _from(mapWith(body, prefix: 'nav'), 'splash').single;
+        expect(hop.to, 'registration', reason: body);
+        expect(hop.toRoute, 'RegistrationRoute', reason: body);
+      }
+    });
+
+    test('a route type no casing can read is left open', () {
+      final hop = _from(
+        mapWith('dispatch(GoAction.push(const _HiddenRoute()))'),
+        'splash',
+      ).single;
+      expect(hop.to, isNull);
+      expect(hop.toRoute, '_HiddenRoute');
+    });
+  });
+
   group('renderRouteMap', () {
     test(
       'groups the public pages and gives the initial route its own shape',

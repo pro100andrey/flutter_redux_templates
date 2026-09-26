@@ -12,8 +12,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../ast/source_index.dart';
-import '../util/casing.dart';
 import '../workspace/frx_workspace.dart';
+import 'disk_names.dart';
 import 'flow_model.dart';
 
 /// What one action file holds: every action class it declares, and the action
@@ -74,19 +74,18 @@ class ActionIndex {
   /// Each file's actions, once it has been read.
   final _byPath = <String, List<GraphAction>>{};
 
+  /// A folder whose name casing will not take — `_shared/`, `2fa/` — is not
+  /// a substate however it is laid out, and its actions have no substate to
+  /// be named under; they are left out rather than stopping every read.
   static Map<String, ({String substate, File file})> _actionFilesIn(
     FrxWorkspace workspace,
   ) => {
     for (final dir in workspace.substateDirsIn())
-      // Before the name is parsed: a folder that is not a substate — `_shared/`,
-      // `2fa/` — has no `actions/`, and its name is not an identifier.
       if (Directory(p.join(dir.path, 'actions')) case final actions
           when actions.existsSync())
-        for (final file in sourceIndex.filesUnder(actions))
-          p.canonicalize(file.path): (
-            substate: Casing.parse(p.basename(dir.path)).camel,
-            file: file,
-          ),
+        if (casingOf(p.basename(dir.path)) case final substate?)
+          for (final file in sourceIndex.filesUnder(actions))
+            p.canonicalize(file.path): (substate: substate.camel, file: file),
   };
 
   /// The actions [file] declares, main first — empty when frx models none
@@ -110,8 +109,9 @@ class ActionIndex {
       return const [];
     }
     final main = read.infos.first.className;
+    final stem = p.basenameWithoutExtension(file.path);
     final qualifier = main.startsWith('_')
-        ? Casing.parse(p.basenameWithoutExtension(file.path)).pascal
+        ? casingOf(stem)?.pascal ?? stem
         : main;
     return [
       for (final (i, info) in read.infos.indexed)

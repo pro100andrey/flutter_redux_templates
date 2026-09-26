@@ -599,13 +599,20 @@ class DispatchVisitor extends RecursiveAstVisitor<void> {
     return kept.isEmpty ? null : kept.join(', ');
   }
 
-  /// `const LogInRoute()` → `LogInRoute`; anything unrecognised → null.
-  static String? _routeTypeOf(Expression e) {
-    final src = e.toSource().replaceAll('const ', '').trim();
-    final open = src.indexOf('(');
-    final name = open < 0 ? src : src.substring(0, open);
-    return name.endsWith('Route') ? name : null;
-  }
+  /// The route type [e] constructs — `LogInRoute` for `const LogInRoute()`,
+  /// `LogInRoute(id: id)` or `nav.LogInRoute()` — or null when it builds none.
+  ///
+  /// Off the tree, like the action a dispatch constructs. Read as text up to
+  /// the first `(`, `next ?? const HomeRoute()` was a route type called
+  /// `next ?? HomeRoute`, a `nextRoute` variable was the page `next`, and an
+  /// import prefix stayed glued to the class — and casing any of them threw.
+  /// A target that is not a construction is not a route frx can name; the
+  /// hop is kept, with nowhere to point, and the graph says why.
+  static String? _routeTypeOf(Expression e) => switch (_constructionOf(e)) {
+    (:final className, constructor: _) when className.endsWith('Route') =>
+      className,
+    _ => null,
+  };
 
   /// The condition of the nearest enclosing `if`, so a guarded dispatch can be
   /// drawn as an `alt` block. Stops at the callback boundary.
