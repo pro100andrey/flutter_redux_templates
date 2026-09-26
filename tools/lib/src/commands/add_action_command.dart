@@ -1,6 +1,8 @@
 import 'package:args/args.dart';
 import 'package:path/path.dart' as p;
 
+import '../ast/declarations.dart';
+import '../ast/source_index.dart';
 import '../engine/changeset.dart';
 import '../model/artifact_name.dart';
 import '../model/substate_artifact.dart';
@@ -180,6 +182,22 @@ class AddActionCommand extends WritingCommand {
       );
     }
     final artifact = SubstateArtifact(state);
+    // Asked of the tolerant tree first, so "not wired" is said only when the
+    // block is missing: a facade that does not parse refuses the edit below
+    // too, and it is that refusal, not this one, the author has to act on.
+    final wired =
+        extensionTypeNamed(
+          sourceIndex.unitFor(selectors.file),
+          artifact.selectorType,
+        ) !=
+        null;
+    if (!wired) {
+      return _WaitingSelector(
+        null,
+        '${artifact.selectorType} is not wired — `isWaiting` not added '
+        '(run `frx add-substate ${state.snake}` first, or add it by hand).',
+      );
+    }
     final SelectorsAddResult result;
     try {
       result = selectors.addSelector(
@@ -202,13 +220,8 @@ class AddActionCommand extends WritingCommand {
           ),
         ],
       );
-    } on FrxRefusal {
-      // The substate is not in the facade, so there is no block to add to.
-      return _WaitingSelector(
-        null,
-        '${artifact.selectorType} is not wired — `isWaiting` not added '
-        '(run `frx add-substate ${state.snake}` first, or add it by hand).',
-      );
+    } on FrxRefusal catch (e) {
+      return _WaitingSelector(null, '`isWaiting` not added: ${e.message}');
     }
     if (result.alreadyPresent) {
       return _WaitingSelector(

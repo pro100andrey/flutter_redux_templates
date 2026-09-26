@@ -136,6 +136,27 @@ void main() {
     );
   });
 
+  test('a facade that does not parse is reported as that, not as unwired', () {
+    // The slice is wired; selectors.dart has lost a `;`. Calling that "not
+    // wired" sent the author to run add-substate over a slice that exists.
+    fx.put(
+      'business/lib/redux/selectors.dart',
+      fx
+          .read('business/lib/redux/selectors.dart')
+          .replaceFirst('_state.logIn.email;', '_state.logIn.email'),
+    );
+    return addAction(['refresh', '-s', 'log_in', '-k', 'waiting']).then((r) {
+      expect(r.stderr, isNot(contains('is not wired')));
+      expect(r.stderr, contains('does not parse'));
+      expect(
+        fx
+            .file('business/lib/redux/log_in/actions/refresh_action.dart')
+            .existsSync(),
+        isTrue,
+      );
+    });
+  });
+
   test('the live template carries no per-slice isWaiting', () {
     // It carried four, one per auth slice, and nothing read them: the modal
     // barrier folds off `SelectComposites.isBusy`, and `frx graph` listed all
