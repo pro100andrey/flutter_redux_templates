@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:tools/src/upgrade/executable_swap.dart';
 import 'package:tools/src/upgrade/upgrade.dart';
 
 /// Upgrading the binary in place.
@@ -292,6 +293,76 @@ void main() {
       reason: 'the check is worth nothing if it fires after the replacement',
     );
   });
+
+  test(
+    'a line for another file ending in the same name vouches for nothing',
+    () async {
+      // The match was `endsWith(asset)`, so `old-frx-0.4.0-….tar.gz` read as
+      // this asset's line. Both installers anchor on whitespace and the exact
+      // name; a manifest that does not list the file does not verify it.
+      latest('v0.4.0');
+      await publish('0.4.0', Upgrader.platformSlug!, 'unlisted');
+      final checksums = File(p.join(root.path, 'serve', 'checksums.txt'));
+      final listed = checksums.readAsStringSync().trim().split(RegExp(r'\s+'));
+      checksums.writeAsStringSync('${listed.first}  old-${listed.last}\n');
+      final exe = installed('old');
+
+      await expectLater(
+        upgrader('0.3.0', exe).run(),
+        throwsA(
+          isA<UpgradeException>().having(
+            (e) => e.message,
+            'message',
+            contains('not listed'),
+          ),
+        ),
+      );
+      expect(exe.readAsStringSync(), 'old');
+    },
+  );
+
+  test('a binary-mode line from sha256sum is read as the same name', () async {
+    // `sha256sum -b` writes `<digest> *<name>`; install.sh accepts it too.
+    latest('v0.4.0');
+    await publish('0.4.0', Upgrader.platformSlug!, 'binary mode');
+    final checksums = File(p.join(root.path, 'serve', 'checksums.txt'));
+    final listed = checksums.readAsStringSync().trim().split(RegExp(r'\s+'));
+    checksums.writeAsStringSync('${listed.first} *${listed.last}\n');
+    final exe = installed('old');
+
+    await upgrader('0.3.0', exe).run();
+
+    expect(exe.readAsStringSync(), 'binary mode');
+  });
+
+  test(
+    'a binary that cannot be made executable replaces nothing',
+    () {
+      // chmod's exit code went unread: a staged copy it failed on was renamed
+      // over a working frx, leaving a binary on PATH that cannot be run.
+      final exe = installed('working');
+      final fresh = File(p.join(root.path, 'fresh'))..writeAsStringSync('new');
+      final chmod = File(p.join(root.path, 'failing-chmod'))
+        ..writeAsStringSync(
+          '#!/bin/sh\necho "operation not permitted" >&2\nexit 1\n',
+        );
+      Process.runSync('chmod', ['+x', chmod.path]);
+
+      expect(
+        () => replaceExecutable(exe, fresh: fresh, chmod: chmod.path),
+        throwsA(
+          isA<UpgradeException>().having(
+            (e) => e.message,
+            'message',
+            contains('operation not permitted'),
+          ),
+        ),
+      );
+      expect(exe.readAsStringSync(), 'working');
+      expect(File('${exe.path}.new').existsSync(), isFalse);
+    },
+    testOn: 'posix',
+  );
 
   test('a release with no checksums.txt is refused', () async {
     latest('v0.4.0');
