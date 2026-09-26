@@ -105,7 +105,9 @@ class WritePlan {
   final String? closing;
 
   /// Root the human plan's paths are printed relative to; null is the working
-  /// directory, where whoever reads the plan typed the command.
+  /// directory, where whoever reads the plan typed the command. A diff's
+  /// headers are not among them: they are a format `git apply` reads, and are
+  /// always relative to the repo root.
   ///
   /// Only a person reads these. The editor runs every writing command with
   /// `--json` and opens a written file by the absolute path the result
@@ -185,8 +187,8 @@ class WriteOptions {
 /// command's own narration (`+ field: …`, `• already present — skipped`) stays
 /// with the command, in [WritePlan.narrate].
 ///
-/// [repoRoot] anchors the machine report's diffs; [refresh] runs after every
-/// write it applies.
+/// [repoRoot] anchors every diff, human and machine; [refresh] runs after
+/// every write it applies.
 Future<int> runChangeset(
   WritePlan plan,
   WriteOptions options, {
@@ -235,7 +237,7 @@ Future<int> runChangeset(
   final report = WriteReport.of(
     changes,
     command: options.command,
-    relativeTo: relativeTo ?? repoRoot.path,
+    relativeTo: repoRoot.path,
     warnings: plan.warnings,
   );
 
@@ -251,7 +253,10 @@ Future<int> runChangeset(
     printWarnings(plan.warnings);
 
     if (options.diff) {
-      final diff = report.diff(from: relativeTo);
+      // From the repo root whatever [WritePlan.relativeTo] says: a diff
+      // header is read by `git apply`, which a header climbing out of the
+      // working directory with `..` is not.
+      final diff = report.diff(from: repoRoot.path);
       if (diff.isNotEmpty) {
         console.out
           ..write(diff)

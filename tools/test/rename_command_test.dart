@@ -179,6 +179,25 @@ const kept = ConnectivityState();
     expect(fx.read('app/lib/navigation/app_router.dart'), router);
   });
 
+  test('--diff names its files from the repo root, for git apply', () async {
+    // The tests run from tools/ against a fixture in the temp directory, so a
+    // header taken from the working directory climbs out of it with `..`.
+    final res = await runInProcess(fx, [
+      'rename',
+      'home',
+      'dashboard',
+      '--diff',
+    ]);
+    expect(res.exitCode, 0, reason: res.stderr);
+    final headers = [
+      for (final line in res.stdout.split('\n'))
+        if (line.startsWith('--- ') || line.startsWith('+++ ')) line,
+    ];
+    expect(headers, isNotEmpty);
+    expect(headers, everyElement(matches(RegExp(r'^(---|\+\+\+) [ab]/\w'))));
+    expect(headers, contains('--- a/app/lib/navigation/app_router.dart'));
+  });
+
   test(
     'a preview refuses the move --apply would, and names the way past',
     () async {
