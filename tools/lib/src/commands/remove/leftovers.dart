@@ -132,33 +132,25 @@ List<_Leftover> _leftoversOf(
 
   final packages = repo.packageLibs();
   final found = <_Leftover>[];
-  for (final package in FrxWorkspace.sourcePackages) {
-    for (final tree in const ['lib', 'test']) {
-      final dir = Directory(p.join(repo.root.path, package, tree));
-      if (!dir.existsSync()) {
-        continue;
-      }
-      for (final file in sourceIndex.filesUnder(dir)) {
-        final path = p.normalize(file.absolute.path);
-        if (deleted.contains(path) || isGenerated(path)) {
-          continue;
-        }
-        final source = edited[path] ?? sourceIndex.sourceOf(file);
-        final names = <String>{
-          for (final (:uri, offset: _) in directivesIn(source))
-            if (workspaceTarget(uri, from: path, packages: packages)
-                case final target? when deleted.contains(target))
-              p.basename(target),
-          // Parsed only when the text says a name at all — most files do not.
-          if (gone.any(source.contains) ||
-              slots.any((s) => source.contains(s.from)) ||
-              members.any((m) => source.contains(m.name)))
-            ..._namesIn(source, gone: gone, slots: slots, members: members),
-        };
-        if (names.isNotEmpty) {
-          found.add((path: path, names: names.toList()));
-        }
-      }
+  for (final file in repo.sourceFiles()) {
+    final path = p.normalize(file.absolute.path);
+    if (deleted.contains(path)) {
+      continue;
+    }
+    final source = edited[path] ?? sourceIndex.sourceOf(file);
+    final names = <String>{
+      for (final (:uri, offset: _) in directivesIn(source))
+        if (workspaceTarget(uri, from: path, packages: packages)
+            case final target? when deleted.contains(target))
+          p.basename(target),
+      // Parsed only when the text says a name at all — most files do not.
+      if (gone.any(source.contains) ||
+          slots.any((s) => source.contains(s.from)) ||
+          members.any((m) => source.contains(m.name)))
+        ..._namesIn(source, gone: gone, slots: slots, members: members),
+    };
+    if (names.isNotEmpty) {
+      found.add((path: path, names: names.toList()));
     }
   }
   return found..sort((a, b) => a.path.compareTo(b.path));

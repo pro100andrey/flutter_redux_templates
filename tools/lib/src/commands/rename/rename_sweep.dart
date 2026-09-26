@@ -4,24 +4,25 @@ import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:path/path.dart' as p;
 
 import '../../ast/ast_edit.dart';
+import '../../ast/source_index.dart';
 import '../../engine/changeset.dart';
 import '../../engine/dart_process.dart';
 import '../../util/console.dart';
-import '../../util/generated_files.dart';
+import '../../workspace/frx_workspace.dart';
 import '../writing_command.dart';
 import 'rename_plan.dart';
-
-/// The packages a rename reaches: the three a substate or a page is wired
-/// through.
-const _swept = ['business', 'app', 'ui'];
 
 /// One rewritten file: what it said, what it will say, and how many edits
 /// that took.
 typedef _Rewrite = ({String before, String after, int count});
 
 /// [plan] as what `WritingCommand` carries out: its moves, plus its rewrite
-/// applied to every non-generated `.dart` under the `business`/`app`/`ui` lib
-/// and test trees.
+/// applied to every non-generated `.dart` of the project's own source —
+/// [FrxWorkspace.sourceFiles], lib and test trees alike.
+///
+/// Every source package, not only the three a substate or a page is wired
+/// through: `storage` persists the state classes and imports their files, and
+/// a rename that swept `business`, `app` and `ui` left it naming the old ones.
 ///
 /// The preview, the guard, the apply and the codegen are the base's, as they
 /// are for every other writing command; what is rename's own is the sweep that
@@ -42,42 +43,29 @@ WritePlan writePlanOf(RenamePlan plan) {
   // naming `.connectivity` reported success over a package whose tests no
   // longer compiled.
   final edits = <String, _Rewrite>{};
-  for (final (package, tree) in [
-    for (final package in _swept)
-      for (final tree in const ['lib', 'test']) (package, tree),
-  ]) {
-    final dir = Directory(p.join(repoRoot, package, tree));
-    if (!dir.existsSync()) {
-      continue;
+  for (final f in FrxWorkspace(Directory(repoRoot)).sourceFiles()) {
+    final original = sourceIndex.sourceOf(f);
+    final planned = plan.rename.of(
+      parseString(content: original, throwIfDiagnostics: false).unit,
+      path: p.normalize(f.absolute.path),
+    );
+    var content = applyEdits(original, planned);
+    var count = planned.length;
+    // What neither the tree nor a textual sweep can do, done by something
+    // that knows what the text is *for*. A string literal must survive a
+    // rename — a persistence key does — and the persistor's change log is a
+    // string that *names a substate*, so the general rule is right and wrong
+    // at the same time.
+    if (plan.afterEdits case final afterEdits?) {
+      final fixed = afterEdits(f.path, content);
+      if (fixed != content) {
+        content = fixed;
+        count++;
+      }
     }
-    for (final f in dir.listSync(recursive: true).whereType<File>()) {
-      if (!f.path.endsWith('.dart') || isGenerated(f.path)) {
-        continue;
-      }
 
-      final original = f.readAsStringSync();
-      final planned = plan.rename.of(
-        parseString(content: original, throwIfDiagnostics: false).unit,
-        path: p.normalize(f.absolute.path),
-      );
-      var content = applyEdits(original, planned);
-      var count = planned.length;
-      // What neither the tree nor a textual sweep can do, done by something
-      // that knows what the text is *for*. A string literal must survive a
-      // rename — a persistence key does — and the persistor's change log is a
-      // string that *names a substate*, so the general rule is right and
-      // wrong at the same time.
-      if (plan.afterEdits case final afterEdits?) {
-        final fixed = afterEdits(f.path, content);
-        if (fixed != content) {
-          content = fixed;
-          count++;
-        }
-      }
-
-      if (content != original) {
-        edits[f.path] = (before: original, after: content, count: count);
-      }
+    if (content != original) {
+      edits[f.path] = (before: original, after: content, count: count);
     }
   }
 

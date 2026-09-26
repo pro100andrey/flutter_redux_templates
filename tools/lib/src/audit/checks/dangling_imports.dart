@@ -26,44 +26,31 @@ import '../finding.dart';
 /// was deleted.
 void checkDanglingImports(FrxWorkspace repo, List<Finding> into) {
   final packages = repo.packageLibs();
-  for (final package in FrxWorkspace.sourcePackages) {
-    for (final tree in const ['lib', 'test']) {
-      final dir = Directory(p.join(repo.root.path, package, tree));
-      if (!dir.existsSync()) {
+  for (final file in repo.sourceFiles()) {
+    // Read as text, not parsed: the audit parses only what it has to, and
+    // every file has imports. A directive is one line of a known shape.
+    final source = sourceIndex.sourceOf(file);
+    for (final (uri: value, :offset) in directivesIn(source)) {
+      final target = workspaceTarget(
+        value,
+        from: file.absolute.path,
+        packages: packages,
+      );
+      // A generated file that is not there yet is build_runner's to write.
+      if (target == null || isGenerated(target) || File(target).existsSync()) {
         continue;
       }
-      for (final file in sourceIndex.filesUnder(dir)) {
-        if (isGenerated(file.path)) {
-          continue;
-        }
-        // Read as text, not parsed: the audit parses only what it has to, and
-        // every file has imports. A directive is one line of a known shape.
-        final source = sourceIndex.sourceOf(file);
-        for (final (uri: value, :offset) in directivesIn(source)) {
-          final target = workspaceTarget(
-            value,
-            from: file.absolute.path,
-            packages: packages,
-          );
-          // A generated file that is not there yet is build_runner's to write.
-          if (target == null ||
-              isGenerated(target) ||
-              File(target).existsSync()) {
-            continue;
-          }
 
-          final at = positionInSource(source, offset);
-          into.add(
-            Finding.error(
-              '${p.relative(file.path, from: repo.root.path)} imports '
-              '"$value", which does not exist.',
-              file: file.path,
-              line: at.line,
-              column: at.column,
-            ),
-          );
-        }
-      }
+      final at = positionInSource(source, offset);
+      into.add(
+        Finding.error(
+          '${p.relative(file.path, from: repo.root.path)} imports '
+          '"$value", which does not exist.',
+          file: file.path,
+          line: at.line,
+          column: at.column,
+        ),
+      );
     }
   }
 }

@@ -95,6 +95,36 @@ void main() {
     },
   );
 
+  test('a reference in any source package follows, not only in the three '
+      'a substate is wired through', () async {
+    // The persistor is the template's own case: `storage` reads the state
+    // classes to write them, and a rename that swept business, app and ui
+    // left it importing a file that had moved.
+    fx.put('storage/lib/persistor.dart', '''
+import 'package:business/redux/connectivity/models/connectivity_state.dart';
+
+const kept = ConnectivityState();
+''');
+
+    final res = await runInProcess(fx, [
+      'rename',
+      'connectivity',
+      'network',
+      '--apply',
+      '--no-format',
+    ]);
+    expect(res.exitCode, 0, reason: res.stderr);
+    expect(
+      fx.read('storage/lib/persistor.dart'),
+      allOf(
+        contains(
+          "import 'package:business/redux/network/models/network_state.dart';",
+        ),
+        contains('const kept = NetworkState();'),
+      ),
+    );
+  });
+
   test('a page renamed onto a registered route names that route', () async {
     // `HomePage` is the page `Home`, whose route is `HomeRoute`; the refusal
     // spelled the route from the typed name and named a `HomePageRoute` the

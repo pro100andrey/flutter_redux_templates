@@ -221,6 +221,26 @@ class FrxWorkspace {
     }
   }
 
+  /// Every `.dart` file of the project's own source that somebody wrote: the
+  /// `lib/` of each of [packages] (by default all of [sourcePackages]) that is
+  /// there, and its `test/` too unless [tests] is off.
+  ///
+  /// The sweep the audit's import check, `remove`'s leftovers and `rename`
+  /// each walk. Build_runner output is left out ([SourceIndex.filesUnder]
+  /// asks `isGenerated`): nobody decided what it says, and the next build
+  /// rewrites it. Listed through the index, so a run that sweeps twice walks
+  /// once.
+  Iterable<File> sourceFiles({
+    bool tests = true,
+    Iterable<String>? packages,
+  }) sync* {
+    for (final package in packages ?? sourcePackages) {
+      for (final tree in ['lib', if (tests) 'test']) {
+        yield* sourceIndex.filesUnder(_dir([package, tree]));
+      }
+    }
+  }
+
   Directory get uiThemeExtensions => _dir(['ui', 'lib', 'theme', 'extensions']);
   Directory get uiPages => _dir(['ui', 'lib', 'pages']);
   Directory get uiLib => _dir(['ui', 'lib']);

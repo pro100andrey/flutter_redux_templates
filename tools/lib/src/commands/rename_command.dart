@@ -24,7 +24,7 @@ import 'writing_command.dart';
 ///
 /// The mechanics are scoped: a fixed set of distinctive *identifier* renames
 /// (`OldState` → `NewState`, `OldRoute` → `NewRoute`, …) is applied to whole
-/// tokens across the `business`/`app`/`ui` lib and test trees, the camel field
+/// tokens across every source package's lib and test trees, the camel field
 /// only where it names the `AppState` slot ([FieldRename]), and a URI only
 /// when the file it names — or the file holding it — moves ([Relocation]).
 /// Previews by default, applies with `--apply`, and `dart analyze` after is the
