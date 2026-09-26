@@ -1,6 +1,5 @@
 import 'package:path/path.dart' as p;
 
-import '../../ast/source_index.dart';
 import '../../engine/changeset.dart';
 import '../../model/substate_artifact.dart';
 import '../../redux/selectors_source.dart';
@@ -10,7 +9,7 @@ import '../../workspace/frx_workspace.dart';
 import '../substate_target.dart';
 import '../wiring.dart';
 import '../writing_command.dart';
-import 'left_in_place.dart';
+import 'leftovers.dart';
 
 /// `remove --kind selector`: one computed getter on the facade — the inverse
 /// of `add-selector`.
@@ -32,7 +31,7 @@ mixin SelectorRemoval on WritingCommand {
   /// The raw argument, not `requireName`: the address `graph` and `doctor`
   /// print is `SelectTheme.isWaiting`, and the name validator rejects the dot.
   /// Pasting what the tool just told you is the case worth supporting.
-  WritePlan removeSelector(
+  Removal removeSelector(
     FrxWorkspace repo,
     String raw, {
     required String? state,
@@ -93,36 +92,29 @@ mixin SelectorRemoval on WritingCommand {
       );
     }
 
-    // Outside the facade it is somebody's connector, and frx does not rewrite
-    // those. Named in the preview rather than refused: unlike a reader inside
-    // the file being spliced, this one is in a file the guard leaves alone, so
-    // it is a thing to go fix, not a reason the removal cannot be described.
-    final outside = _readsSelector(repo, getter);
-
     final wiring = [
       Wiring.of('Selectors', selectors.file, unwired, way: WiringWay.unwired),
     ];
 
-    return WritePlan(
-      changes: Changeset(wiring.edits),
-      header: 'Remove selector "$selectorType.$getter"',
-      narrate: () {
-        console.out.writeln();
-        wiring.narrate();
-        narrateLeftInPlace('Still reads ".$getter"', outside);
-      },
+    return Removal(
+      WritePlan(
+        changes: Changeset(wiring.edits),
+        header: 'Remove selector "$selectorType.$getter"',
+        narrate: () {
+          console.out.writeln();
+          wiring.narrate();
+        },
+      ),
+      // Outside the facade a reader is somebody's connector, and frx does not
+      // rewrite those. Named in the preview rather than refused: unlike a
+      // reader inside the file being spliced, this one is in a file the guard
+      // leaves alone, so it is a thing to go fix, not a reason the removal
+      // cannot be described.
+      members: [
+        if (SubstateArtifact.substateOfSelectorType(selectorType)
+            case final field?)
+          (owner: SubstateArtifact.parse(field), name: getter),
+      ],
     );
   }
-
-  /// Files outside `business` whose source names `.<getter>`.
-  ///
-  /// Textual, and it decides nothing — it only names files for the preview, so
-  /// a `.title` that belongs to a widget costs a line of output and never a
-  /// wrong edit. Resolving it properly is `frx graph`'s job and it does it.
-  List<String> _readsSelector(FrxWorkspace repo, String getter) => [
-    for (final dir in [repo.appLib, repo.uiLib])
-      if (dir.existsSync())
-        for (final file in sourceIndex.filesUnder(dir))
-          if (sourceIndex.sourceOf(file).contains('.$getter')) file.path,
-  ];
 }

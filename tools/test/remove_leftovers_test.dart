@@ -12,8 +12,11 @@ import 'support/in_process.dart';
 /// dispatching a deleted action, the home page pushing a deleted route were
 /// found by the analyzer afterwards. The previews here are only previews —
 /// what is asserted is that the plan names them before anything is done.
+///
+/// Some cases scaffold what they remove with `add-action`; the fixture's
+/// `dart format` is off, since what is asserted is the preview, not a layout.
 void main() {
-  final fx = useFixture();
+  final fx = useFixture(format: false);
 
   Future<String> preview(List<String> args) async {
     final res = await runInProcess(fx, ['remove', ...args]);
@@ -81,4 +84,113 @@ void main() {
     final out = await preview(['task', '--kind', 'model']);
     expect(out, isNot(contains('Still names what is removed')));
   });
+
+  group('a waiting action and the getter it takes from the facade', () {
+    setUp(() async {
+      final res = await runInProcess(fx, [
+        'add-action',
+        'SaveProfile',
+        '--state',
+        'log_in',
+        '-k',
+        'waiting',
+      ]);
+      expect(res.exitCode, 0, reason: res.stderr);
+    });
+
+    test('a connector that dispatches it and reads the getter is one line, '
+        'naming both', () async {
+      const connector = 'app/lib/connectors/profile_connector.dart';
+      fx.put(
+        connector,
+        'import '
+        "'package:business/redux/log_in/actions/save_profile_action.dart';\n"
+        'class P with Selectors {\n'
+        '  bool get busy => logIn.isWaiting;\n'
+        '  void save() => dispatch(SaveProfileAction());\n'
+        '}\n',
+      );
+
+      final out = await preview(['SaveProfile']);
+      expect(
+        out,
+        leaves(
+          connector,
+          'save_profile_action.dart, SaveProfileAction, .isWaiting',
+        ),
+      );
+      expect(connector.allMatches(out), hasLength(1), reason: out);
+    });
+
+    test(
+      'a longer name that starts with the getter is not a read of it',
+      () async {
+        // `isWaitingForType` is async_redux's own, and the connector below
+        // reads nothing the removal takes.
+        fx.put(
+          'app/lib/connectors/busy_connector.dart',
+          'bool busy(Wait w) => w.isWaitingForType<Object>();\n',
+        );
+
+        final out = await preview(['SaveProfile']);
+        expect(out, isNot(contains('busy_connector.dart')));
+      },
+    );
+  });
+
+  test('a field: whatever still copies it into the slice, or reads it '
+      'through the slot', () async {
+    fx
+      // The fixture's `value` has no setter, so the deletion list is empty
+      // and what is named here is only what reads the field.
+      ..put(
+        'business/lib/redux/connectivity/actions/reset_action.dart',
+        'AppState reduce() => state.copyWith.logIn(value: null);\n',
+      )
+      ..put(
+        'app/lib/connectors/value_connector.dart',
+        'class C with Selectors { String? get v => logIn.value; }\n',
+      )
+      // A `value` that is somebody else's: a widget parameter and a notifier.
+      ..put(
+        'ui/lib/switch.dart',
+        'Object s(ValueNotifier<bool> n) => Switch(value: n.value);\n',
+      );
+
+    final out = await preview([
+      'value',
+      '--kind',
+      'field',
+      '--state',
+      'log_in',
+    ]);
+    expect(
+      out,
+      leaves(
+        'business/lib/redux/connectivity/actions/reset_action.dart',
+        '.value',
+      ),
+    );
+    expect(out, contains('app/lib/connectors/value_connector.dart — .value'));
+    expect(out, isNot(contains('ui/lib/switch.dart')));
+  });
+
+  test(
+    'a selector: the connectors reading it, not the words it starts',
+    () async {
+      fx
+        ..put(
+          'app/lib/connectors/email_connector.dart',
+          'class C with Selectors { String? get e => logIn.email; }\n',
+        )
+        ..put(
+          'ui/lib/email_field.dart',
+          'bool ok(String s) => s.emailIsValid;\n',
+        );
+
+      final out = await preview(['SelectLogIn.email', '--kind', 'selector']);
+      expect(out, leaves('app/lib/connectors/email_connector.dart', '.email'));
+      expect(out, isNot(contains('ui/lib/email_field.dart')));
+    },
+  );
 }

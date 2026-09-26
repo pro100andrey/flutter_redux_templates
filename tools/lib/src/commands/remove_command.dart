@@ -105,7 +105,7 @@ class RemoveCommand extends WritingCommand
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async =>
       withLeftovers(_plan(repo, results), repo);
 
-  WritePlan _plan(FrxWorkspace repo, ArgResults results) {
+  Removal _plan(FrxWorkspace repo, ArgResults results) {
     final forced = results['kind'] as String?;
     final state = results['state'] as String?;
 
@@ -234,17 +234,21 @@ class RemoveCommand extends WritingCommand
     }
 
     return switch (resolution.kind!) {
-      .substate => removeSubstate(
-        name,
-        resolver.appState ??
-            refuse('Could not locate app_state.dart to remove a substate.'),
-        repo,
+      .substate => Removal(
+        removeSubstate(
+          name,
+          resolver.appState ??
+              refuse('Could not locate app_state.dart to remove a substate.'),
+          repo,
+        ),
       ),
-      .page => removePage(
-        name,
-        resolver.routes ??
-            refuse('Could not locate app_router.dart to remove a page.'),
-        repo,
+      .page => Removal(
+        removePage(
+          name,
+          resolver.routes ??
+              refuse('Could not locate app_router.dart to remove a page.'),
+          repo,
+        ),
       ),
     };
   }

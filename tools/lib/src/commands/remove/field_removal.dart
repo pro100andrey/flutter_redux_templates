@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import 'package:path/path.dart' as p;
 
 import '../../ast/source_index.dart';
@@ -16,7 +14,7 @@ import '../../workspace/type_imports.dart';
 import '../substate_target.dart';
 import '../wiring.dart';
 import '../writing_command.dart';
-import 'left_in_place.dart';
+import 'leftovers.dart';
 
 /// `remove --kind field`: one field of one substate — the factory parameter,
 /// the getter on the facade and the setter action that copies it — the inverse
@@ -38,7 +36,7 @@ import 'left_in_place.dart';
 /// command, which names this kind when the name it was handed is a field.
 mixin FieldRemoval on WritingCommand {
   /// The plan for field [name] of the substate that owns it.
-  WritePlan removeField(
+  Removal removeField(
     Casing name,
     FrxWorkspace repo, {
     required String? state,
@@ -138,71 +136,39 @@ mixin FieldRemoval on WritingCommand {
     final setter = artifact.actionFile(repo.businessRedux, 'set_${name.snake}');
     final hasSetter = setter.existsSync();
 
-    // The slice's other actions are *not* deleted — `add_tasks_action.dart` is
-    // the slice's, not the field's — but the ones that assign it stop
-    // compiling, and "run the audit" in the closing line does not say which
-    // files. Named here, at the moment of the decision, from the preview.
-    final holders = _actionsNaming(repo, artifact, field, except: setter);
-
-    return WritePlan(
-      changes: Changeset([
-        ...wiring.edits,
-        if (hasSetter) DeleteFile(setter.path),
-      ]),
-      header:
-          'Remove field "$field" from ${artifact.stateType}  '
-          '(substate: ${owner.snake})',
-      narrate: () {
-        console.out.writeln();
-        wiring.narrate();
-        narrateLeftInPlace('Still names "$field"', holders);
-      },
-      closing:
-          '✓ Removed field "$field" from ${artifact.stateType}'
-          '${hasSetter ? ' (with its setter action)' : ''}.\n'
-          '  Note: reducers that assigned it and connectors that read it now '
-          'dangle — run `frx doctor` / `dart analyze`.',
-      // The freezed part still declares the field in `copyWith` and `==`, so
-      // the state does not compile until it is regenerated. Same package as
-      // `add-field`'s, and an incremental build handles it.
-      build: (_) => BuildStep.build(
-        FrxWorkspace.packageRootOf(stateFile.path),
-        nextHint: 'regenerate the freezed part without the field',
+    return Removal(
+      WritePlan(
+        changes: Changeset([
+          ...wiring.edits,
+          if (hasSetter) DeleteFile(setter.path),
+        ]),
+        header:
+            'Remove field "$field" from ${artifact.stateType}  '
+            '(substate: ${owner.snake})',
+        narrate: () {
+          console.out.writeln();
+          wiring.narrate();
+        },
+        closing:
+            '✓ Removed field "$field" from ${artifact.stateType}'
+            '${hasSetter ? ' (with its setter action)' : ''}.\n'
+            '  Note: reducers that assigned it and connectors that read it now '
+            'dangle — run `frx doctor` / `dart analyze`.',
+        // The freezed part still declares the field in `copyWith` and `==`, so
+        // the state does not compile until it is regenerated. Same package as
+        // `add-field`'s, and an incremental build handles it.
+        build: (_) => BuildStep.build(
+          FrxWorkspace.packageRootOf(stateFile.path),
+          nextHint: 'regenerate the freezed part without the field',
+        ),
       ),
+      // The slice's other actions are *not* deleted — `add_tasks_action.dart`
+      // is the slice's, not the field's — but the ones that assign it stop
+      // compiling, and so do the connectors that read its getter. One member,
+      // because the state's field and the facade's getter are both reached as
+      // `logIn.<field>`.
+      members: [(owner: artifact, name: field)],
     );
-  }
-
-  /// The slice's action files that still name [field], [except] the setter this
-  /// removal already deletes.
-  ///
-  /// Text, not a parse: this is a warning list, and the question "does anything
-  /// in here still say the word" is exactly what it looks like. A false
-  /// positive costs a line of output; the alternative — saying nothing — is
-  /// what left `add_tasks_action.dart` assigning a field that no longer exists
-  /// with the command reporting `✓`.
-  List<String> _actionsNaming(
-    FrxWorkspace repo,
-    SubstateArtifact artifact,
-    String field, {
-    required File except,
-  }) {
-    final dir = artifact.actionsDir(repo.businessRedux);
-    if (!dir.existsSync()) {
-      return const [];
-    }
-
-    final word = RegExp('\\b${RegExp.escape(field)}\\b');
-    final naming = <String>[];
-    for (final file in sourceIndex.filesUnder(dir, recursive: false)) {
-      if (p.equals(file.path, except.path)) {
-        continue;
-      }
-      if (word.hasMatch(sourceIndex.sourceOf(file))) {
-        naming.add(file.path);
-      }
-    }
-
-    return naming..sort();
   }
 
   /// The one substate whose state class declares [field].
