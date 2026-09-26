@@ -189,15 +189,20 @@ Future<int> runChangeset(
   }
 
   // Errors go to stderr in both modes, so a `--json` consumer's stdout stays
-  // parseable and the non-zero exit carries the whole truth.
-  final collisions = changes.collisions;
-  if (options.preview == null &&
-      collisions.isNotEmpty &&
-      options.overwrite != true) {
-    for (final f in collisions) {
-      console.err.writeln('✗ ${p.relative(f)} already exists.');
+  // parseable and the non-zero exit carries the whole truth. What is missing
+  // no flag can answer; what exists, `--force` can where the command has it.
+  final blocking = [
+    for (final c in changes.collisions)
+      if (c.missing || options.overwrite != true) c,
+  ];
+  if (options.preview == null && blocking.isNotEmpty) {
+    for (final c in blocking) {
+      console.err.writeln(
+        '✗ ${p.relative(c.path)} '
+        '${c.missing ? 'does not exist' : 'already exists'}.',
+      );
     }
-    if (options.overwrite != null) {
+    if (options.overwrite != null && blocking.any((c) => !c.missing)) {
       console.err.writeln(kOverwriteHint);
     }
     return 70;

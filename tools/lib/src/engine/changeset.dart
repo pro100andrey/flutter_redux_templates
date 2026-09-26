@@ -137,14 +137,33 @@ class Changeset {
       if (c is! DeleteFile && c is! DeleteDirectory) c.path,
   ];
 
-  /// The [WriteFile] targets that already exist — what the overwrite guard
-  /// refuses without `--force`. An [EditFile] is not included: editing an
-  /// existing file is the point, not a collision.
-  List<String> get collisions => [
+  /// What the disk stands in the way of: a [WriteFile] target or [MoveFile]
+  /// destination that already exists, and a [MoveFile] source that does not.
+  ///
+  /// A move is here because `renameSync` replaces its destination without a
+  /// word, and a move whose source is gone would throw halfway through the
+  /// apply. An [EditFile] is not included: editing an existing file is the
+  /// point, not a collision.
+  List<Collision> get collisions => [
     for (final c in _changes)
-      if (c is WriteFile && File(c.path).existsSync()) c.path,
+      ...switch (c) {
+        WriteFile() when File(c.path).existsSync() => [
+          (path: c.path, missing: false),
+        ],
+        MoveFile() => [
+          if (!File(c.from).existsSync()) (path: c.from, missing: true),
+          if (File(c.path).existsSync()) (path: c.path, missing: false),
+        ],
+        _ => const <Collision>[],
+      },
   ];
 }
+
+/// A path the disk has in the way of a planned change: one that is there and
+/// would be replaced, or — `missing` — one a move needs and is not there.
+///
+/// Only the first kind is something `--force` can answer.
+typedef Collision = ({String path, bool missing});
 
 /// One rollback boundary, across as many changesets as are staged into it.
 ///

@@ -24,7 +24,33 @@ void main() {
         WriteFile(at('there.dart'), 'new'),
         WriteFile(at('fresh.dart'), 'new'),
       ]);
-      expect(plan.collisions, [at('there.dart')]);
+      expect(plan.collisions, [(path: at('there.dart'), missing: false)]);
+    });
+
+    test('a move onto a file that exists collides', () {
+      // `renameSync` replaces its destination without a word, so a move onto
+      // an unwired file of the same name would have deleted it.
+      file('from.dart').writeAsStringSync('mine');
+      file('to.dart').writeAsStringSync('theirs');
+      final plan = Changeset([
+        MoveFile(from: at('from.dart'), path: at('to.dart')),
+      ]);
+      expect(plan.collisions, [(path: at('to.dart'), missing: false)]);
+    });
+
+    test('a move of a file that is not there collides', () {
+      final plan = Changeset([
+        MoveFile(from: at('gone.dart'), path: at('to.dart')),
+      ]);
+      expect(plan.collisions, [(path: at('gone.dart'), missing: true)]);
+    });
+
+    test('a move into free space does not', () {
+      file('from.dart').writeAsStringSync('mine');
+      final plan = Changeset([
+        MoveFile(from: at('from.dart'), path: at('deep/to.dart')),
+      ]);
+      expect(plan.collisions, isEmpty);
     });
 
     test('an edit of an existing file does not', () {
