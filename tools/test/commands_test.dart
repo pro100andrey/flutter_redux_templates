@@ -831,6 +831,57 @@ class _Content extends StatelessWidget {
     });
   });
 
+  group("add-substate refuses a name an action's member already has", () {
+    // The substate's getter lands on `Selectors`, which every action mixes in
+    // through `Action`: a member of the same name in any action overrides it
+    // with another type, and the analyzer refuses every such action at once.
+    Future<Ran> add(String name, [List<String> extra = const []]) =>
+        runInProcess(fx, ['add-substate', name, ...extra, '--no-format']);
+
+    test('value, the payload every setter takes', () async {
+      final r = await add('value');
+      expect(r.exitCode, 64);
+      expect(r.stderr, contains('"value"'));
+      expect(fx.file('business/lib/redux/value').existsSync(), isFalse);
+    });
+
+    test("async_redux's own members", () async {
+      for (final name in ['store', 'dispatch', 'status', 'connector']) {
+        final r = await add(name);
+        expect(r.exitCode, 64, reason: name);
+      }
+    });
+
+    test('a member a project action declares', () async {
+      fx.put('business/lib/redux/language/actions/set_language_action.dart', '''
+import '../../app_state.dart';
+import '../../common/action.dart';
+
+class SetLanguageAction extends Action {
+  SetLanguageAction(this.locale);
+
+  final String locale;
+
+  @override
+  AppState reduce() => state.copyWith.language(locale: locale);
+}
+''');
+      final r = await add('locale');
+      expect(r.exitCode, 64);
+      expect(r.stderr, contains('SetLanguageAction.locale'));
+    });
+
+    test('but not a name only a setter of its own would have held', () async {
+      // `query` was the search kind's payload; it is `value` now.
+      final r = await add('query', ['-k', 'search']);
+      expect(r.exitCode, 0, reason: r.stderr);
+      expect(
+        fx.read('business/lib/redux/query/actions/set_query_action.dart'),
+        contains('final String value;'),
+      );
+    });
+  });
+
   group('add-substate guards the folder, not the files', () {
     // A substate is regenerated as a unit, so its guard is on the directory
     // rather than on each file the write engine checks — a different guard,

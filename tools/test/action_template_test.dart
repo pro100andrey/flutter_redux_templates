@@ -70,6 +70,22 @@ void main() {
     expectParses(ArtifactTemplates.themeExtension(Casing.parse('spacing')));
   });
 
+  test("a setter's payload is `value`, as the template's setters name it", () {
+    // `Action` mixes in `Selectors`, which has a getter per substate. A
+    // payload named after its field overrode the getter of a substate with
+    // that name — `add-field login language:String? --action` beside the
+    // template's `language` slice was an invalid_override.
+    final src = ArtifactTemplates.fieldSetter(
+      Casing.parse('login'),
+      Casing.parse('language'),
+      'String?',
+    );
+    expect(src, contains('SetLanguageAction(this.value);'));
+    expect(src, contains('final String? value;'));
+    expect(src, contains('state.copyWith.login(language: value)'));
+    expect(src, isNot(contains('this.language')));
+  });
+
   group('the generated base class', () {
     test("is the app's own Action, for every kind", () {
       // Every hand-written action in the repo extends `Action` — it is what

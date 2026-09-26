@@ -127,7 +127,7 @@ void main() {
     expect(setter.existsSync(), isTrue);
     final src = setter.readAsStringSync();
     expect(src, contains('class SetNicknameAction extends Action'));
-    expect(src, contains('state.copyWith.logIn(nickname: nickname)'));
+    expect(src, contains('state.copyWith.logIn(nickname: value)'));
   });
 
   test('--action imports the package its field type comes from', () async {
@@ -147,7 +147,7 @@ void main() {
     final src = fx
         .file('business/lib/redux/log_in/actions/set_tags_action.dart')
         .readAsStringSync();
-    expect(src, contains('final IList<String> tags;'));
+    expect(src, contains('final IList<String> value;'));
     expect(
       src,
       contains(

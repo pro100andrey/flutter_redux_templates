@@ -145,9 +145,19 @@ ${viewModelSeam('${n.pascal}Connector')}''';
     return '$imports\nclass ${n.pascal}Action $clause {\n$overrides$body}\n';
   }
 
+  /// What a setter's payload field is called, whatever field it sets — as
+  /// every setter in the template names it (`SetEmailAction.value`).
+  ///
+  /// Never the field's own name: `Action` mixes in `Selectors`, which has a
+  /// getter per substate, so a payload called `language` overrides the
+  /// `language` slice's getter with a `String?`, and the analyzer refuses the
+  /// action. One fixed name is one name for `add-substate` to keep a slice
+  /// from taking.
+  static const setterPayload = 'value';
+
   /// A `Set<Field>Action` that copies [field] (of [type]) onto the [substate]
   /// via `state.copyWith.<substate>(...)` — the setter `add-field --action`
-  /// emits alongside a new state field.
+  /// emits alongside a new state field. Its payload is [setterPayload].
   ///
   /// [type] is written into the file, so whatever supplies it has to be
   /// imported here too — asked of [TypeImports] rather than left to the caller,
@@ -177,13 +187,13 @@ ${viewModelSeam('${n.pascal}Connector')}''';
     return '''
 $imports
 class Set${field.pascal}Action extends Action {
-  Set${field.pascal}Action(this.${field.camel});
+  Set${field.pascal}Action(this.$setterPayload);
 
-  final $type ${field.camel};
+  final $type $setterPayload;
 
   @override
   AppState reduce() =>
-      state.copyWith.${substate.camel}(${field.camel}: ${field.camel});
+      state.copyWith.${substate.camel}(${field.camel}: $setterPayload);
 }
 ''';
   }
