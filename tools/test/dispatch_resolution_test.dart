@@ -487,15 +487,22 @@ class _Factory extends VmFactory<AppState, ${name}Connector, _Vm> {
         'SignupRegion',
         'registration',
       ),
+      // A third region reaching the second one's action: one entry for it.
+      'app/lib/connectors/team_region_connector.dart': region(
+        'TeamRegion',
+        'registration',
+      ),
       'app/lib/connectors/home_page_connector.dart': '''
 import 'login_region_connector.dart';
 import 'signup_region_connector.dart';
+import 'team_region_connector.dart';
 
 class HomePageConnector extends StatelessWidget {
   @override
   Widget build(BuildContext context) => HomePage(
     login: const LoginRegionConnector(),
     signup: const SignupRegionConnector(),
+    team: const TeamRegionConnector(),
   );
 }
 ''',
@@ -510,6 +517,7 @@ class HomePageConnector extends StatelessWidget {
       expect(writes, {
         'LoginRegion ▸ onEmail': 'logIn.email',
         'SignupRegion ▸ onEmail': 'registration.email',
+        'TeamRegion ▸ onEmail': 'registration.email',
       });
       // And the graph, as before, agrees.
       for (final substate in ['logIn', 'registration']) {
@@ -538,7 +546,10 @@ class HomePageConnector extends StatelessWidget {
           ((u! as Map)['steps'] as List).single as Map,
       ];
       expect(steps.first.containsKey('action'), isFalse);
-      expect(steps.last['action'], 'SetEmailAction (SignupRegion)');
+      expect(steps.skip(1).map((s) => s['action']), [
+        'SetEmailAction (SignupRegion)',
+        'SetEmailAction (SignupRegion)',
+      ]);
 
       final diagram = renderSequence(r.home);
       expect(diagram, contains('copyWith(logIn.email)'));

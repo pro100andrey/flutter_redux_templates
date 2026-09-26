@@ -141,10 +141,17 @@ class FlowReader {
           // second region whose `SetEmailAction` imports another file's has
           // one of its own, named for the region, so each region's lane
           // shows what its own dispatch does.
+          // A third region reaching the second one's action shares its key.
           var key = step.target;
           if (actions[key] case final other? when !_sameAction(other, info)) {
-            key =
-                '$key (${useCase.region ?? UseCase.regionOf(connectorClass)})';
+            final spelled = key;
+            key = actions.keys.firstWhere(
+              (k) =>
+                  k.startsWith('$spelled (') && _sameAction(actions[k]!, info),
+              orElse: () =>
+                  '$spelled '
+                  '(${useCase.region ?? UseCase.regionOf(connectorClass)})',
+            );
             keys[slot] = key;
           }
           actions.putIfAbsent(key, () => info);
