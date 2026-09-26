@@ -126,9 +126,11 @@ void main() {
   test('a substate outside the facade still gets its action', () async {
     // The action is what was asked for; refusing the whole command over the
     // half it volunteered would be the worse trade.
-    Directory(
-      fx.path('business/lib/redux/stray/actions'),
-    ).createSync(recursive: true);
+    // A slice with its state file, which is what makes it one, and no block in
+    // the facade.
+    fx.file('business/lib/redux/stray/models/stray_state.dart')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('class StrayState {}\n');
     final r = await addAction(['save', '-s', 'stray', '-k', 'waiting']);
     expect(r.stderr, contains('SelectStray is not wired'));
     expect(

@@ -10,6 +10,7 @@ import '../scaffold/artifact_templates.dart';
 import '../util/casing.dart';
 import '../util/console.dart';
 import '../workspace/frx_workspace.dart';
+import 'substate_target.dart';
 import 'wiring.dart';
 import 'writing_command.dart';
 
@@ -83,27 +84,9 @@ class AddActionCommand extends WritingCommand {
     // Stripped so `ArchiveTask` and `ArchiveTaskAction` scaffold the same
     // artifact — and so `remove`, which strips, finds either.
     final name = ArtifactName.actionStem(requireName());
-    final stateArg = results['state'] as String?;
-    if (stateArg == null || stateArg.trim().isEmpty) {
-      usageException('--state <substate> is required.');
-    }
-
-    final Casing state;
-    try {
-      state = Casing.parse(stateArg);
-    } on FormatException catch (e) {
-      usageException(e.message);
-    }
-
+    final state = requireSubstate(results['state'] as String?);
     final artifact = SubstateArtifact(state);
-    final stateDir = artifact.dir(repo.businessRedux);
-    if (!stateDir.existsSync()) {
-      refuse(
-        'Substate "${state.snake}" not found under '
-        '${p.relative(repo.businessRedux.path)}.\n'
-        'Available: ${repo.substateDirs().join(', ')}',
-      );
-    }
+    requireStateFile(repo, artifact);
 
     final kind = ActionKind.parse(results['kind'] as String);
     final mixins = ActionMixin.expand(results['mixin'] as List<String>);
