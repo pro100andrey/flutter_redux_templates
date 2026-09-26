@@ -9,6 +9,7 @@ import 'remove/leftovers.dart';
 import 'remove/page_removal.dart';
 import 'remove/selector_removal.dart';
 import 'remove/substate_removal.dart';
+import 'substate_target.dart';
 import 'target_resolver.dart';
 import 'writing_command.dart';
 
@@ -113,7 +114,13 @@ class RemoveCommand extends WritingCommand with SelectorRemoval, FieldRemoval {
       withLeftovers(_plan(repo, results), repo);
 
   Removal _plan(FrxWorkspace repo, ArgResults results) {
-    final state = results['state'] as String?;
+    // The folder `--state` names, spelled the way `add-action --state` spells
+    // it: `forgotPassword` made `forgot_password/`, and was then looked for
+    // as a folder called `forgotPassword`.
+    final state = switch (results['state']) {
+      final String raw => requireSubstate(raw).snake,
+      _ => null,
+    };
     final forced = switch (results['kind']) {
       final String kind => RemoveKind.values.byName(kind),
       _ => null,
@@ -184,7 +191,7 @@ class RemoveCommand extends WritingCommand with SelectorRemoval, FieldRemoval {
     String? state,
   ) =>
       _lookUp(onDisk, files, name, state) ??
-      refuse(notFound(files, name, state));
+      refuse(notFound(onDisk.repo, files, name, state));
 
   /// The one kind [name] is, when `--kind` does not say — with the artifact
   /// already found, for a file set.

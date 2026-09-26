@@ -218,6 +218,106 @@ void main() {
     );
   });
 
+  test('a getter kept beside one removed is still named', () async {
+    // The note went out only when the facade was left unchanged, so a kept
+    // getter disappeared from the plan the moment another one went.
+    await ok([
+      'add-action',
+      'SaveProfile',
+      '--state',
+      'log_in',
+      '-k',
+      'waiting',
+    ]);
+    final facade = fx.file('business/lib/redux/selectors.dart');
+    facade.writeAsStringSync(
+      facade.readAsStringSync().replaceFirst(
+        'bool get isConnected',
+        'bool get isSaving => '
+            '_state.wait.isWaitingForType<SaveProfileAction>();\n'
+            '  bool get busy => isSaving;\n'
+            '  bool get isConnected',
+      ),
+    );
+
+    final res = await runInProcess(fx, ['remove', 'SaveProfile']);
+    expect(res.exitCode, 0, reason: res.stderr);
+    expect(res.stdout, contains('- SelectLogIn.isWaiting'));
+    expect(
+      res.stdout,
+      contains('SelectConnectivity.isSaving kept — another member'),
+    );
+  });
+
+  test(
+    "a waiting getter is the action's only when the facade imports it",
+    () async {
+      // Two slices, each with a `LoadAction`; only log-in's waits. Removing
+      // connectivity's took log-in's `isWaiting` and its import.
+      await ok(['add-action', 'Load', '--state', 'log_in', '-k', 'waiting']);
+      await ok(['add-action', 'Load', '--state', 'connectivity']);
+      final facade = fx.file('business/lib/redux/selectors.dart');
+      final before = facade.readAsStringSync();
+
+      await ok([
+        'remove',
+        'Load',
+        '--kind',
+        'action',
+        '--state',
+        'connectivity',
+        '--apply',
+      ]);
+      expect(facade.readAsStringSync(), before);
+      expect(
+        fx
+            .file('business/lib/redux/connectivity/actions/load_action.dart')
+            .existsSync(),
+        isFalse,
+      );
+    },
+  );
+
+  test('--state is the substate as add-action spells it', () async {
+    await ok(['add-action', 'Archive', '--state', 'logIn']);
+    await ok([
+      'remove',
+      'Archive',
+      '--kind',
+      'action',
+      '--state',
+      'logIn',
+      '--apply',
+    ]);
+    expect(
+      fx
+          .file('business/lib/redux/log_in/actions/archive_action.dart')
+          .existsSync(),
+      isFalse,
+    );
+  });
+
+  test('a miss names the file the resolver looked for', () async {
+    final action = await runInProcess(fx, [
+      'remove',
+      'ArchiveTaskAction',
+      '--kind',
+      'action',
+    ]);
+    expect(action.exitCode, 70);
+    expect(action.stderr, contains('looked for archive_task_action.dart'));
+
+    final connector = await runInProcess(fx, [
+      'remove',
+      'TaskConnector',
+      '--kind',
+      'connector',
+    ]);
+    expect(connector.exitCode, 70);
+    expect(connector.stderr, contains('task_connector.dart does not exist'));
+    expect(connector.stderr, isNot(contains('connector_connector')));
+  });
+
   test('one action name under two substates is refused, not guessed', () async {
     for (final s in const ['log_in', 'connectivity']) {
       await ok(['add-action', 'Reset', '--state', s]);
