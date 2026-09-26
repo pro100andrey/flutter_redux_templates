@@ -101,7 +101,13 @@ class WritePlan {
   /// `add-nav` names the callback the developer still has to hook up.
   final String? closing;
 
-  /// Root to print paths relative to.
+  /// Root the human plan's paths are printed relative to; null is the working
+  /// directory, where whoever reads the plan typed the command.
+  ///
+  /// Only a person reads these. The editor runs every writing command with
+  /// `--json` and opens a written file by the absolute path the result
+  /// carries, so where these paths start is a matter of reading, not a
+  /// contract.
   final String? relativeTo;
 
   /// What the command still has to do once its changes have landed and

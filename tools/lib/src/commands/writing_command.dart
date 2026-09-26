@@ -173,7 +173,8 @@ abstract class WritingCommand extends Command<int> with NameArg {
   ///
   /// Redeclaring one the base owns throws, which is the invariant made
   /// structural: `args` refuses a duplicate name whichever declaration comes
-  /// second. Called last only so the shared flags read first in `--help`.
+  /// second. Called after the shared flags only so they read first in
+  /// `--help`; a destructive command's `--apply` follows its own options.
   void describeArgs(ArgParser parser) {}
 
   /// What this command would do to [repo].
@@ -219,7 +220,7 @@ abstract class WritingCommand extends Command<int> with NameArg {
   }
 
   /// A command that writes files writes the names it is given into them.
-  /// `remove` is the one that does not, and says so.
+  /// `remove` and `rename` look theirs up, and say so.
   @override
   bool get createsNames => true;
 
