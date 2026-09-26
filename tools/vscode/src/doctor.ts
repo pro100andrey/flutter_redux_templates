@@ -143,8 +143,8 @@ export class FrxDoctor {
    * Run `frx doctor` and reveal its findings in the FRX output channel.
    *
    * On this audit's own project, not the active editor's: the findings it
-   * re-mirrors are this one's, and with two projects open "Doctor — fix" could
-   * repair the one being edited and then re-audit the other.
+   * re-mirrors are this one's, and with two projects open "Doctor — fix" would
+   * otherwise repair the one being edited and then re-audit the other.
    */
   async run(): Promise<void> {
     const target = await project.resolveTarget(this._context, this._root);

@@ -44,8 +44,8 @@ export interface Invocation {
    *
    * Recorded rather than read back off `cmd`, which says less than it seems:
    * the fallback's command is `dart` on macOS and Linux and an absolute
-   * `dart.exe` or `dart.bat` on Windows, so a check for the bare name asked the
-   * fallback whether it could be upgraded.
+   * `dart.exe` or `dart.bat` on Windows, so a check for the bare name would ask
+   * the fallback whether it can be upgraded.
    */
   source: 'configured' | 'installed' | 'dart-run';
   /** The binary's own `--version`, where it was read: an installed one. */

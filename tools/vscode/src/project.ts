@@ -66,8 +66,8 @@ export function commandProject(uri: vscode.Uri | undefined): string | null {
  * @param root the project to act on — by default the one a command is about
  *   (see [commandProject]). What is drawn or audited for the window passes the
  *   session's instead: the Map, the Flow view, and the audit's own commands,
- *   which with two projects open repaired the one being edited and re-audited
- *   the other.
+ *   which with two projects open would otherwise repair the one being edited
+ *   and re-audit the other.
  */
 export async function resolveTarget(
   context: vscode.ExtensionContext,

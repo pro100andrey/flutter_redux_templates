@@ -108,9 +108,9 @@ export async function runScaffold(opts: ScaffoldOptions): Promise<Written | null
  * Never for a command that cannot take it (`BUILD_COMMANDS`, off the CLI's own
  * parsers), never while the watch is running — it regenerates on its own — and
  * otherwise as `frx.runBuildRunner` says. In `ask` mode that means asking now,
- * before anything is written, so the answer rides on the one run: the
- * scaffolders used to ask afterwards and run a build of their own, `add-field`
- * built without asking, and `rename` took `ask` to mean never.
+ * before anything is written, so the answer rides on the one run: the same
+ * question at the same moment for every command that builds, a scaffold, a
+ * field, a rename or a removal.
  */
 export async function buildFlag(app: App, command: string): Promise<string[]> {
   if (!(BUILD_COMMANDS as readonly string[]).includes(command)) return [];

@@ -5,8 +5,8 @@
 // `frx graph --json` answers all of them — it carries the rows `list-substates`
 // and `list-routes` print, whole — so one read per change, held here, is what
 // they share, and whoever draws from it redraws when it changes. Asked
-// separately, a change cost a read for the tree, another for the Map, and two
-// list reads for a picker.
+// separately, each change would cost a read for the tree, another for the Map,
+// and two list reads per picker.
 import * as vscode from 'vscode';
 
 import * as frx from './frx';

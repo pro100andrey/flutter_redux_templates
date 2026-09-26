@@ -74,8 +74,8 @@ export function parseCheck(stdout: string): UpgradeCheck | null {
  *
  * Keyed on where the invocation came from, not on what its command looks like:
  * the fallback's command is `dart` on macOS and Linux and an absolute
- * `dart.exe` or `dart.bat` on Windows, and checking for the bare name let the
- * fallback be asked — and offer an "Upgrade" that has nothing to replace.
+ * `dart.exe` or `dart.bat` on Windows, and a check for the bare name would let
+ * the fallback be asked — and offer an "Upgrade" with nothing to replace.
  */
 export async function maybeCheckForUpgrade(
   context: vscode.ExtensionContext,

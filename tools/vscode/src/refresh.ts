@@ -76,8 +76,8 @@ export class RefreshScheduler {
  * picked up once per cycle instead, from the watch's own "Built with" line.
  *
  * The suffixes are the CLI's (`FrxWorkspace.isGenerated`), through the
- * contract. The copy this kept had three of its five, so a theme extension's
- * `.g.theme.dart` and flutter_gen's `.gen.dart` each set off a refresh.
+ * contract — a theme extension's `.g.theme.dart` and flutter_gen's
+ * `.gen.dart` as much as freezed's.
  */
 export function isGenerated(file: string): boolean {
   return GENERATED_SUFFIXES.some((suffix) => file.endsWith(suffix));

@@ -171,11 +171,9 @@ export const OVERWRITE_HINT = '${_escape(kOverwriteHint)}';
   /// The commands that take `-b`, read off each parser the way [kinds] reads
   /// `--kind`.
   ///
-  /// The editor used to decide for itself which scaffolds needed codegen, and
-  /// ran `dart run build_runner build` in a package it guessed from a path in
-  /// the human report. Which package to build, and how — a removed page wants
-  /// a clean first — is the CLI's to know; the editor now only asks for the
-  /// build, on exactly the commands that can run one.
+  /// Which package to build, and how — a removed page wants a clean first — is
+  /// the CLI's to know, so the editor runs no build of its own: it asks for
+  /// one, on exactly the commands that can run one.
   static Iterable<String> buildingCommands() => [
     for (final command in FrxRunner().visibleCommands)
       if (command.argParser.options.containsKey('build-runner')) command.name,
@@ -278,11 +276,9 @@ export const LAYOUT = {
 
   /// The kinds of node and edge `frx graph --json` emits.
   ///
-  /// The editor had them as two hand-kept unions in `queries.ts` and two
-  /// string sets in the Map's page, which classified the edge kinds it happened
-  /// to know and sent any other down a default branch. Emitted off the enums,
-  /// a kind added in Dart reaches every `Record<EdgeKind, …>` as a compile
-  /// error until somebody decides what it means.
+  /// Emitted off the enums, so a kind added in Dart reaches every
+  /// `Record<EdgeKind, …>` in the editor as a compile error until somebody
+  /// decides what it means, rather than drawing down a default branch.
   static String _graph() =>
       '''
 /**

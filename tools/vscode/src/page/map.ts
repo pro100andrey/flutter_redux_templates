@@ -29,10 +29,10 @@ const DATA: Picture = JSON.parse(document.getElementById('picture')!.textContent
 /**
  * What a relation does to state, by its kind: changes it, reads it, or neither.
  *
- * A `Record` over the generated kinds rather than two sets of the ones this page
- * happened to know, which sent any other down the "neither" branch unremarked:
- * a kind the CLI adds now stops the page compiling until it is classified here.
- * One newer than this build still arrives at runtime, and reads as neither.
+ * A `Record` over the generated kinds, so a kind the CLI adds stops the page
+ * compiling until it is classified here, where a set of the known ones would
+ * send it down the "neither" branch unremarked. One newer than this build still
+ * arrives at runtime, and reads as neither.
  */
 const EFFECT: Record<EdgeKind, 'changes' | 'reads' | 'other'> = {
   dispatches: 'changes',

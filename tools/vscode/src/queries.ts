@@ -72,9 +72,8 @@ export function parseWritePlan(stdout: string): WritePlan | null {
  * The first file [plan] created or overwrote whose path ends with `suffix`, or
  * null — absolute, as the format states every path.
  *
- * What a scaffolder opens afterwards. It used to be regexed out of the human
- * report and resolved against the directory the command ran in, which is why
- * the CLI had to keep printing that report's paths relative to the cwd.
+ * What a scaffolder opens afterwards — off the changeset's absolute paths, so
+ * it does not depend on how the human report prints them.
  */
 export function writtenFile(plan: WritePlan, suffix: string): string | null {
   const hit = plan.changes.find(
@@ -193,8 +192,8 @@ export interface WhichMatch {
  * Generous, because the `dart run` fallback compiles the CLI before every call
  * — seconds, more on a cold machine — and the graph of a large app takes its
  * own time on top. What matters is that it is finite: a refresh asked for while
- * one runs waits for that one to end, so a child that never exited held every
- * later refresh of the tree and the audit for the rest of the session.
+ * one runs waits for that one to end, so a child that never exits would hold
+ * every later refresh of the tree and the audit for the rest of the session.
  */
 export const READ_TIMEOUT_MS = 120_000;
 

@@ -208,8 +208,7 @@ interface Destructive {
 
 /**
  * Preview → plan → confirm → apply: the one pipeline behind both destructive
- * commands, which kept a copy each that differed only in their titles and in
- * the removal's usage-error branch.
+ * commands. What differs between them is [Destructive].
  *
  * The preview runs without `--apply`, so it writes nothing and emits the
  * changeset; the apply runs `--json` too, so what ran can be compared with what

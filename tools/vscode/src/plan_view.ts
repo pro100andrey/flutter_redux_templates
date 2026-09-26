@@ -201,11 +201,9 @@ let pending: Pending | null = null;
  * Show [plan] as a document beside the code, and wait for the answer its own
  * tab carries.
  *
- * One question, asked in one place. It used to be two calls — one to write and
- * open the document, one to wait on it — joined by a module-level "where the
- * last plan was written" that the second read back, and a second retirement of
- * the previous plan kept "defensively" in case the first had not run. Here the
- * document and the wait are the same plan's from the start.
+ * One question, asked in one place: the document and the wait belong to the
+ * same plan from the start, so nothing has to find the document again, and a
+ * plan being written can already be retired by the next.
  *
  * Three things end the wait and nothing else does: ✓ Apply, ✕ Discard, and
  * closing the tab (a No — the document says so, and it is the gesture that was
