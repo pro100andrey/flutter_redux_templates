@@ -167,6 +167,97 @@ void main() {
     });
   });
 
+  group('the collision guard', () {
+    File probe() => File(p.join(fx.root.path, 'probe.txt'));
+
+    test('a target that is not UTF-8 is a collision, not a crash', () async {
+      // The report read every overwrite target as text before the guard ran,
+      // so a Latin-1 byte was an uncaught FileSystemException and exit 255.
+      probe().writeAsBytesSync([0x2f, 0x2f, 0x20, 0xe9, 0x0a]);
+      final res = await run(_Probe(), []);
+      expect(res.exitCode, exitFailure, reason: res.stderr);
+      expect(res.stderr, contains('probe.txt already exists.'));
+      expect(res.stderr, contains(kOverwriteHint));
+      expect(probe().readAsBytesSync(), [0x2f, 0x2f, 0x20, 0xe9, 0x0a]);
+    });
+
+    test('--force replaces it, and the result does not pretend to diff '
+        'text it could not read', () async {
+      probe().writeAsBytesSync([0xe9, 0x0a]);
+      final res = await run(_Probe(), ['--force', '--json']);
+      expect(res.exitCode, 0, reason: res.stderr);
+      final change =
+          ((jsonDecode(res.stdout) as Map)['changes'] as List).single as Map;
+      expect(change['op'], 'overwrite');
+      expect(change['diff'], contains('Binary files'));
+      expect(probe().readAsStringSync(), 'written by the probe');
+    });
+
+    group('in a preview, as in the run it previews', () {
+      // The guard ran only when writing, so a preview showed a plan the run
+      // then refused — and a move onto a file already there showed as a plain
+      // move, with nothing said about how to get past it.
+      test('a blocked overwrite is marked, and refused the same way', () async {
+        probe().writeAsStringSync('mine\n');
+        final res = await run(_Probe(), ['--dry-run']);
+        expect(res.exitCode, exitFailure);
+        expect(res.stdout, contains('probe.txt  ✗ already exists'));
+        expect(res.stdout, isNot(contains('nothing written')));
+        expect(res.stderr, contains('probe.txt already exists.'));
+        expect(res.stderr, contains(kOverwriteHint));
+      });
+
+      test('--force makes it a previewed overwrite', () async {
+        probe().writeAsStringSync('mine\n');
+        final res = await run(_Probe(), ['--dry-run', '--force']);
+        expect(res.exitCode, 0, reason: res.stderr);
+        expect(res.stdout, contains('overwrite'));
+        expect(res.stdout, isNot(contains('✗')));
+      });
+
+      test('a machine preview refuses with nothing on stdout', () async {
+        probe().writeAsStringSync('mine\n');
+        final res = await run(_Probe(), ['--dry-run', '--json']);
+        expect(res.exitCode, exitFailure);
+        expect(res.stdout, isEmpty);
+        expect(res.stderr, contains(kOverwriteHint));
+      });
+
+      test('a move onto a file already there names the remedy', () async {
+        File(p.join(fx.root.path, 'from.txt')).writeAsStringSync('moved\n');
+        File(p.join(fx.root.path, 'to.txt')).writeAsStringSync('mine\n');
+        final preview = await run(_Mover(), []);
+        final applied = await run(_Mover(), ['--apply']);
+
+        for (final res in [preview, applied]) {
+          expect(res.exitCode, exitFailure);
+          expect(
+            res.stderr,
+            contains('to.txt already exists. Move it away or remove it first.'),
+          );
+          expect(res.stderr, isNot(contains('--force')), reason: 'not taken');
+        }
+        expect(
+          preview.stdout,
+          matches(
+            RegExp(r'from\.txt → \S*to\.txt  ✗ destination already exists'),
+          ),
+        );
+        expect(
+          File(p.join(fx.root.path, 'to.txt')).readAsStringSync(),
+          'mine\n',
+        );
+      });
+
+      test('so does a move whose source is gone', () async {
+        final res = await run(_Mover(), []);
+        expect(res.exitCode, exitFailure);
+        expect(res.stdout, contains('✗ source does not exist'));
+        expect(res.stderr, contains('from.txt does not exist.'));
+      });
+    });
+  });
+
   group('the plan, without applying it', () {
     // The payoff of handing a plan back rather than performing it: what a
     // command decided is readable without a process, a workspace teardown or a
@@ -368,6 +459,33 @@ class _Destructive extends _Probe {
 
   @override
   WriteFlags get flags => const WriteFlags.destructive(applies: 'the probe');
+}
+
+/// Moves `from.txt` to `to.txt` on `--apply`, as `rename` moves a page.
+class _Mover extends WritingCommand {
+  @override
+  String get name => 'mover';
+
+  @override
+  String get description => 'Moves a file.';
+
+  @override
+  List<String> get positionals => const [];
+
+  @override
+  WriteFlags get flags => const WriteFlags.destructive(applies: 'the move');
+
+  @override
+  Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async =>
+      WritePlan(
+        changes: Changeset([
+          MoveFile(
+            from: p.join(repo.root.path, 'from.txt'),
+            path: p.join(repo.root.path, 'to.txt'),
+          ),
+        ]),
+        header: 'Move "thing"',
+      );
 }
 
 /// Records whether its plan saw one source index throughout.

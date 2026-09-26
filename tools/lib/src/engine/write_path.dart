@@ -203,17 +203,6 @@ Future<int> runChangeset(
   final transaction = currentTransaction;
   final batch = transaction is BatchTransaction ? transaction : null;
 
-  // Frozen before anything is applied: a creation's operation and diff are both
-  // read off the disk as it stands, so the same snapshot taken afterwards would
-  // report every new file as an overwrite of itself. See [WriteReport].
-  final report = WriteReport.of(
-    changes,
-    command: options.command,
-    relativeTo: relativeTo ?? repoRoot.path,
-    warnings: plan.warnings,
-  );
-  batch?.reports.add(report);
-
   if (!asJson) {
     console.out
       ..writeln(plan.header)
@@ -227,24 +216,34 @@ Future<int> runChangeset(
     for (final c in changes.collisions)
       if (c.missing || options.overwrite != true) c,
   ];
-  if (options.preview == null && blocking.isNotEmpty) {
-    for (final c in blocking) {
-      console.err.writeln(
-        '✗ ${p.relative(c.path)} '
-        '${c.missing ? 'does not exist' : 'already exists'}.',
-      );
-    }
-    if (options.overwrite != null && blocking.any((c) => !c.missing)) {
-      console.err.writeln(kOverwriteHint);
-    }
+  final refusal = _refusalOf(blocking, overwrite: options.overwrite);
+
+  // A run that writes is refused before anything is read or said about the
+  // plan. A human preview shows the plan first, marked where it is blocked,
+  // and then refuses as the run would: a preview that passed what `--apply`
+  // then refused was a promise the command did not keep. A machine preview
+  // refuses as a machine run does, with nothing on stdout.
+  if (refusal.isNotEmpty && (options.preview == null || asJson)) {
+    refusal.forEach(console.err.writeln);
     return exitFailure;
   }
+
+  // Frozen before anything is applied: a creation's operation and diff are both
+  // read off the disk as it stands, so the same snapshot taken afterwards would
+  // report every new file as an overwrite of itself. See [WriteReport]. And
+  // after the guard, so that a target it refuses is never read at all.
+  final report = WriteReport.of(
+    changes,
+    command: options.command,
+    relativeTo: relativeTo ?? repoRoot.path,
+    warnings: plan.warnings,
+  );
 
   if (!asJson) {
     if (changes.isNotEmpty) {
       console.out
         ..writeln('Files:')
-        ..write(report.human(from: relativeTo))
+        ..write(report.human(from: relativeTo, blocked: blocking))
         ..writeln();
     }
 
@@ -260,6 +259,12 @@ Future<int> runChangeset(
       }
     }
   }
+
+  if (refusal.isNotEmpty) {
+    refusal.forEach(console.err.writeln);
+    return exitFailure;
+  }
+  batch?.reports.add(report);
 
   if (options.preview case final notice?) {
     // The planned state carries the build step too, so the two states really
@@ -328,6 +333,26 @@ Future<int> runChangeset(
   }
 
   return 0;
+}
+
+/// What the collision guard says about [blocking]: a `✗` line per path, and
+/// the remedy where there is one — empty when nothing stands in the way.
+///
+/// [overwrite] null is a command that offers no `--force` to overwrite with,
+/// whose remedy is to clear the way by hand; it rides on the `✗` line, which
+/// is the line the editor shows when a preview refuses. Where `--force` is the
+/// remedy it is [kOverwriteHint] on a line of its own, the sentence the editor
+/// keys its overwrite offer on.
+List<String> _refusalOf(List<Collision> blocking, {required bool? overwrite}) {
+  final byHand = overwrite == null ? ' Move it away or remove it first.' : '';
+  return [
+    for (final c in blocking)
+      if (c.missing)
+        '✗ ${p.relative(c.path)} does not exist.'
+      else
+        '✗ ${p.relative(c.path)} already exists.$byHand',
+    if (overwrite != null && blocking.any((c) => !c.missing)) kOverwriteHint,
+  ];
 }
 
 /// [warnings] as the human report says them: a `⚠` line each, then a blank

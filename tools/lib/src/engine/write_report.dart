@@ -148,10 +148,16 @@ class WriteReport {
   /// and `batch` prints it from the reports its intents handed over, where all
   /// the transaction itself holds is flat lists of paths with no operation on
   /// them.
-  String human({String? from}) {
+  ///
+  /// A change one of the [blocked] collisions stands in the way of says so at
+  /// the end of its line, so a preview shows what the run would refuse.
+  String human({String? from, List<Collision> blocked = const []}) {
     final out = StringBuffer();
     for (final c in _changes) {
-      out.writeln(c.line(from));
+      final why = [for (final b in blocked) ?c.blockedBy(b)];
+      out.writeln(
+        why.isEmpty ? c.line(from) : '${c.line(from)}  ✗ ${why.join(', ')}',
+      );
     }
     return out.toString();
   }
@@ -211,13 +217,28 @@ class _Frozen {
         // An overwrite is read now, while the disk still holds what it
         // replaces.
         WriteFile() => (
-          before: op == 'overwrite' ? File(c.path).readAsStringSync() : '',
+          before: op == 'overwrite' ? _textOf(File(c.path)) : '',
           after: c.content,
         ),
         EditFile() => (before: c.before, after: c.after),
         DeleteFile() || DeleteDirectory() || MoveFile() => null,
       },
     );
+  }
+
+  /// [file]'s content as text, or null when it is not UTF-8 or cannot be
+  /// read.
+  ///
+  /// Null rather than a throw: what is being replaced is the reader's to see
+  /// when it can be shown, and never a reason for `--force` to fail — a target
+  /// that could not be read as text crashed the run it was supposed to be
+  /// overwritten by.
+  static String? _textOf(File file) {
+    try {
+      return file.readAsStringSync();
+    } on FileSystemException {
+      return null;
+    }
   }
 
   /// An [operationOf] verb.
@@ -227,8 +248,9 @@ class _Frozen {
   /// A move's source.
   final String? from;
 
-  /// The two texts a diff is made of, for a write or an edit.
-  final ({String before, String after})? text;
+  /// The two texts a diff is made of, for a write or an edit. A null
+  /// `before` is content that could not be read as text.
+  final ({String? before, String after})? text;
 
   /// What the machine diff's header names [path] relative to.
   final String? root;
@@ -236,6 +258,14 @@ class _Frozen {
   /// `  <verb>  <path>`, two spaces, unaligned — the shape the scaffolders have
   /// always printed. A `move` names its source too, and a `delete-directory`
   /// prints as a delete with a trailing separator.
+  /// What [b] says about this change, or null when it is about another.
+  String? blockedBy(Collision b) => switch (b) {
+    (path: final at, missing: false) when at == path =>
+      op == 'move' ? 'destination already exists' : 'already exists',
+    (path: final at, missing: true) when at == from => 'source does not exist',
+    _ => null,
+  };
+
   String line(String? base) {
     final where = p.relative(path, from: base);
     return switch (op) {
@@ -245,16 +275,21 @@ class _Frozen {
     };
   }
 
-  String diff(String? base) => switch (text) {
-    (:final before, :final after) => unifiedDiff(
-      before,
-      after,
-      // A diff header is a format rather than an address: `git apply` and
-      // every viewer read `a/app/lib/x.dart`, never `a/app\lib\x.dart`.
-      path: posixPath(p.relative(path, from: base)),
-    ),
-    null => '',
-  };
+  String diff(String? base) {
+    // A diff header is a format rather than an address: `git apply` and every
+    // viewer read `a/app/lib/x.dart`, never `a/app\lib\x.dart`.
+    final name = posixPath(p.relative(path, from: base));
+    return switch (text) {
+      (:final String before, :final after) => unifiedDiff(
+        before,
+        after,
+        path: name,
+      ),
+      // What git says of a side it cannot show as lines.
+      (before: null, after: _) => 'Binary files a/$name and b/$name differ\n',
+      null => '',
+    };
+  }
 
   /// Its address, its operation, and — where there is text to show — a
   /// unified diff.

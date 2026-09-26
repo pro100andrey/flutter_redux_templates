@@ -757,15 +757,28 @@ mixin MarksRowBusy on Action {
     );
 
     test(
-      'a dry run over an existing folder plans instead of refusing',
+      'a dry run over an existing folder shows the plan and refuses as the '
+      'run would; with --force it previews the overwrite',
       () async {
+        // A preview that passed what the run then refused was a promise the
+        // command did not keep.
         final planned = await runInProcess(fx, [
           'add-substate',
           'cart',
           '--dry-run',
         ]);
-        expect(planned.exitCode, 0, reason: planned.stderr);
-        expect(planned.stdout, contains('overwrite'));
+        expect(planned.exitCode, 70);
+        expect(planned.stdout, contains('✗ already exists'));
+        expect(planned.stderr, contains('--force'));
+
+        final forced = await runInProcess(fx, [
+          'add-substate',
+          'cart',
+          '--dry-run',
+          '--force',
+        ]);
+        expect(forced.exitCode, 0, reason: forced.stderr);
+        expect(forced.stdout, contains('overwrite'));
       },
     );
   });

@@ -180,6 +180,25 @@ const kept = ConnectivityState();
   });
 
   test(
+    'a preview refuses the move --apply would, and names the way past',
+    () async {
+      // The preview skipped the guard and showed a plain move, exit 0;
+      // --apply then refused with no remedy at all.
+      put('ui/lib/pages/dashboard_page.dart', '// mine\n');
+      final res = await runInProcess(fx, ['rename', 'home', 'dashboard']);
+      expect(res.exitCode, 70);
+      expect(res.stdout, contains('✗ destination already exists'));
+      expect(
+        res.stderr,
+        contains(
+          'dashboard_page.dart already exists. Move it away or remove it '
+          'first.',
+        ),
+      );
+    },
+  );
+
+  test(
     'the machine result is one shape in both states, build included',
     () async {
       Future<Map<String, Object?>> json(List<String> args) async {
