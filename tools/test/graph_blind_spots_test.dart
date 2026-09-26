@@ -333,6 +333,76 @@ class App { build() => MakeConnector(); }
     });
   });
 
+  group('a page whose regions dispatch same-named actions', () {
+    // Each region's dispatch is resolved against the region's own imports;
+    // resolved against whichever region the flow met first, both edges went
+    // to one substate's action.
+    test('reaches each region its own', () {
+      final g = _graphOf({
+        '$_redux/app_state.dart': r'''
+@freezed
+abstract class AppState with _$AppState {
+  const factory AppState({
+    required LogInState logIn,
+    required ForgotState forgot,
+  }) = _AppState;
+}
+''',
+        '$_redux/log_in/actions/set_email_action.dart': _action(
+          'SetEmailAction',
+        ),
+        '$_redux/forgot/actions/set_email_action.dart': _action(
+          'SetEmailAction',
+        ),
+        'app/lib/navigation/app_router.dart': '''
+class AppRouter extends RootStackRouter {
+  @override
+  List<AutoRoute> get routes => [
+    AutoRoute(page: AuthRoute.page, path: '/auth', initial: true),
+  ];
+}
+''',
+        'app/lib/connectors/auth_page_connector.dart': '''
+import 'forgot_region_connector.dart';
+import 'log_in_region_connector.dart';
+
+class AuthPageConnector extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => AuthPage(
+    logIn: const LogInRegionConnector(),
+    forgot: const ForgotRegionConnector(),
+  );
+}
+''',
+        'app/lib/connectors/log_in_region_connector.dart': '''
+import 'package:business/redux/log_in/actions/set_email_action.dart';
+class _Factory {
+  _Vm fromStore() => _Vm(onEmail: (v) => dispatch(SetEmailAction(v)));
+}
+class LogInRegionConnector {}
+''',
+        'app/lib/connectors/forgot_region_connector.dart': '''
+import 'package:business/redux/forgot/actions/set_email_action.dart';
+class _Factory {
+  _Vm fromStore() => _Vm(onEmail: (v) => dispatch(SetEmailAction(v)));
+}
+class ForgotRegionConnector {}
+''',
+      });
+      for (final substate in ['logIn', 'forgot']) {
+        expect(
+          _edges(
+            g,
+            from: 'page:auth',
+            to: 'action:$substate.SetEmailAction',
+          ),
+          isNotEmpty,
+          reason: substate,
+        );
+      }
+    });
+  });
+
   group('an action imported', () {
     AppGraph read() => _graphOf({
       '$_redux/app_state.dart': r'''

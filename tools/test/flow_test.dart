@@ -848,8 +848,14 @@ void main() {
             ..parent.createSync(recursive: true)
             ..writeAsStringSync(source);
       return FlowReader(
-        FrxWorkspace.locate(startDir: root.path),
-      ).readAction(file).dispatches.map((d) => d.target).toList();
+            FrxWorkspace.locate(startDir: root.path),
+          )
+          .readActionsWithImports(file)
+          .infos
+          .first
+          .dispatches
+          .map((d) => d.target)
+          .toList();
     }
 
     test('from the reducer', () {
@@ -961,7 +967,7 @@ class SomeAction extends Action {
 ''');
       return FlowReader(
         FrxWorkspace.locate(startDir: root.path),
-      ).readAction(file).writesLabel;
+      ).readActionsWithImports(file).infos.first.writesLabel;
     }
 
     // freezed puts the substate name in a different place in each shape, and
@@ -1096,6 +1102,67 @@ class _Factory {
 ''');
       expect(steps.single.route, 'HomeRoute');
       expect(steps.single.routeArgs, isNull);
+    });
+  });
+
+  group('the action a dispatch means', () {
+    // Resolved the way the graph resolves it — the imported file, the
+    // dispatcher's own file, then a name only one substate declares — so the
+    // two cannot disagree about which action a page dispatches.
+    PageFlow read(String connector) {
+      final root = Directory.systemTemp.createTempSync('frx_flow_resolve_');
+      addTearDown(() => root.deleteSync(recursive: true));
+      void put(String rel, String content) => File(p.join(root.path, rel))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(content);
+      put('app/lib/navigation/app_router.dart', '// router\n');
+      put('business/lib/redux/todos/actions/add_todo_action.dart', '''
+class AddTodoAction extends Action with WaitingAction {
+  @override
+  AppState reduce() => state.copyWith.todos(draft: null);
+}
+
+// Not action-shaped by name or by its direct base.
+class ClearTodos extends TodoStep {}
+''');
+      put('business/lib/redux/todos/actions/lonely_action.dart', '''
+class LonelyAction extends Action {
+  @override
+  AppState reduce() => state.copyWith.todos(lonely: true);
+}
+''');
+      final file =
+          File(p.join(root.path, 'app/lib/connectors/t_connector.dart'))
+            ..parent.createSync(recursive: true)
+            ..writeAsStringSync(connector);
+      return FlowReader(FrxWorkspace.locate(startDir: root.path)).read(
+        connectorFile: file,
+        page: 't',
+        connectorClass: 'TConnector',
+        pageClass: 'TPage',
+      );
+    }
+
+    test("is never the file's main action standing in for another", () {
+      final flow = read('''
+import 'package:business/redux/todos/actions/add_todo_action.dart';
+class _Factory {
+  _Vm fromStore() => _Vm(onClear: () => dispatch(ClearTodos()));
+}
+''');
+      final info = flow.actions['ClearTodos']!;
+      expect(info.className, 'ClearTodos');
+      expect(info.mixins, isEmpty);
+      expect(info.writes, isEmpty);
+    });
+
+    test('is found by a name only one substate declares', () {
+      final flow = read('''
+class _Factory {
+  _Vm fromStore() => _Vm(onLonely: () => dispatch(LonelyAction()));
+}
+''');
+      expect(flow.actions['LonelyAction']!.writesLabel, 'todos.lonely');
     });
   });
 

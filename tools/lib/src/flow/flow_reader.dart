@@ -7,6 +7,7 @@ import 'package:path/path.dart' as p;
 import '../ast/declarations.dart';
 import '../ast/source_index.dart';
 import '../ast/workspace_uri.dart';
+import '../graph/action_index.dart';
 import '../redux/app_state_source.dart';
 import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
@@ -126,14 +127,7 @@ class FlowReader {
           if (step.isNavigation || actions.containsKey(step.target)) {
             continue;
           }
-
-          // By the class the expression constructs, not by its spelling: a
-          // named constructor is still the class, and the file is keyed on
-          // the class.
-          final actionFile = actionFiles[step.className];
-          actions[step.target] = actionFile == null
-              ? ActionInfo(className: step.target)
-              : readAction(actionFile, step.className);
+          actions[step.target] = _actionFor(step, actionFiles, file);
         }
       }
 
@@ -199,30 +193,51 @@ class FlowReader {
     return (steps: v.steps, actionFiles: _actionFilesFrom(unit, file.parent));
   }
 
-  /// What a single action does: its mixins, whether it's async, the AppState
-  /// field it writes, any cascading dispatches, and whether it can fail loudly.
-  ///
-  /// [className] picks the class when the file declares more than one action
-  /// — `CloseTaskAction` beside `OpenTaskAction`. Left out, or naming none of
-  /// them, it is the file's main action.
-  ActionInfo readAction(File file, [String? className]) {
-    final read = readActionsWithImports(file);
-    if (className != null) {
-      for (final info in read.infos) {
-        if (info.className == className) {
-          return info;
-        }
-      }
-    }
-    return read.infos.first;
+  /// What [step], dispatched from [file] under its [imports], does — the
+  /// action [ActionIndex.resolve] says it means, so a page's diagram and the
+  /// graph cannot disagree about it. A bare name when it means none frx
+  /// models.
+  ActionInfo _actionFor(
+    DispatchStep step,
+    Map<String, File> imports,
+    File file,
+  ) {
+    final className = step.className;
+    final resolved = step.opaque || className == null
+        ? null
+        : actionIndex.resolve(
+            className,
+            imported: imports[className],
+            dispatcher: file,
+          );
+    return resolved?.action.info ?? ActionInfo(className: step.target);
   }
+
+  /// Every action under the workspace's substates, for the one rule a
+  /// dispatch is resolved by — see [ActionIndex.resolve].
+  ///
+  /// One per index scope, like everything read here: its listing is a
+  /// snapshot of `redux/`, and a reader running inside another's scope — the
+  /// page walk inside the graph's — shares it rather than reading the actions
+  /// again.
+  ActionIndex get actionIndex =>
+      _scoped.actionIndex ??= ActionIndex(workspace, readActionsWithImports);
+
+  /// What this reader has read in the index scope it is running in.
+  ///
+  /// Keyed on the scope's index, so it cannot outlive the snapshot its trees
+  /// came from; outside a scope every lookup gets a fresh index, and so a
+  /// fresh memo — the index's own rule for a caller that has not said how
+  /// long its snapshot is good for.
+  _Scoped get _scoped => _perScope[sourceIndex] ??= _Scoped();
+
+  final _perScope = Expando<_Scoped>();
 
   /// Every action class [file] declares — see [readActionsIn] for why a file
   /// is not one action — plus the action files its imports resolve to, from
   /// one parse: a caller following cascades needs both what an action
   /// dispatches and which file each dispatched name refers to.
-  ({List<ActionInfo> infos, Map<String, File> actionFiles})
-  readActionsWithImports(File file) {
+  ActionsRead readActionsWithImports(File file) {
     final unit = sourceIndex.unitFor(file);
     return (
       infos: readActionsIn(unit, file, composed: _composed),
@@ -375,6 +390,11 @@ class FlowReader {
   /// Package name → `lib/`, read once: every import of every file the walk
   /// reaches is resolved against it.
   late final Map<String, String> _packages = workspace.packageLibs();
+}
+
+/// What one [FlowReader] has read in one index scope.
+class _Scoped {
+  ActionIndex? actionIndex;
 }
 
 /// Finds the `_Vm(...)` construction and treats each named argument as one

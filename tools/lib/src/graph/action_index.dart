@@ -1,4 +1,6 @@
-/// The actions on disk, under the identity the graph knows them by.
+/// The actions on disk, under the identity the graph knows them by — and the
+/// one rule for which of them a dispatch means, which the page walk and the
+/// graph both resolve by.
 ///
 /// Read from disk rather than from the page flows: an action no page reaches
 /// still exists, and leaving it out would hide exactly the dead code the
@@ -11,10 +13,12 @@ import 'package:path/path.dart' as p;
 
 import '../ast/source_index.dart';
 import '../flow/flow_model.dart';
-import '../flow/flow_reader.dart';
 import '../util/casing.dart';
 import '../workspace/frx_workspace.dart';
-import 'graph_model.dart';
+
+/// What one action file holds: every action class it declares, and the action
+/// files its imports resolve to.
+typedef ActionsRead = ({List<ActionInfo> infos, Map<String, File> actionFiles});
 
 /// An action plus the identity the graph knows it by.
 class GraphAction {
@@ -46,76 +50,81 @@ class GraphAction {
   final bool sharesFile;
 
   String get className => info.className;
-
-  GraphNode get node => GraphNode(
-    id: id,
-    kind: NodeKind.action,
-    name: info.className,
-    substate: substate,
-    file: file,
-    line: sharesFile ? info.line : null,
-    column: sharesFile ? info.column : null,
-    fields: {
-      if (info.mixins.isNotEmpty) 'mixins': info.mixins,
-      'isAsync': info.isAsync,
-      if (info.throwsUserException) 'throwsUserException': true,
-    },
-  );
 }
 
-/// Every action under `business/lib/redux/*/actions/`, looked up the three
-/// ways the graph asks for one: by file and class, by class name, and by
-/// mixin.
+/// Every action under `business/lib/redux/*/actions/`, looked up the ways a
+/// reader asks for one: by file and class, by class name, by mixin — and by
+/// what a dispatch of a class name means, see [resolve].
+///
+/// A file is read the first time something asks about it. A page's walk asks
+/// about the files its dispatches import, and only a dispatch no import
+/// accounts for asks about them all.
 class ActionIndex {
-  ActionIndex._(this._byPath);
+  /// The actions under [workspace]'s substates, each file read through the
+  /// function given.
+  ActionIndex(FrxWorkspace workspace, this._read)
+    : _files = _actionFilesIn(workspace);
 
-  /// Reads the actions off [workspace], each file through [reader] once.
-  factory ActionIndex.read(FrxWorkspace workspace, FlowReader reader) {
-    final byPath = <String, List<GraphAction>>{};
-    // `substateDirsIn`, which is where the rule lives. This used to walk the
-    // directory itself and skip `isSubstateDir` entirely, so an `actions/`
-    // under `redux/services/` would have been read as a substate's; the first
-    // fix applied the rule but spelled it here, which is the same duplication
-    // one level down.
-    for (final dir in workspace.substateDirsIn()) {
-      final actionsDir = Directory(p.join(dir.path, 'actions'));
+  final ActionsRead Function(File) _read;
+
+  /// Every file that may hold an action, by canonical path, in listing order,
+  /// with the substate its folder names.
+  final Map<String, ({String substate, File file})> _files;
+
+  /// Each file's actions, once it has been read.
+  final _byPath = <String, List<GraphAction>>{};
+
+  static Map<String, ({String substate, File file})> _actionFilesIn(
+    FrxWorkspace workspace,
+  ) => {
+    for (final dir in workspace.substateDirsIn())
       // Before the name is parsed: a folder that is not a substate — `_shared/`,
       // `2fa/` — has no `actions/`, and its name is not an identifier.
-      if (!actionsDir.existsSync()) {
-        continue;
-      }
+      if (Directory(p.join(dir.path, 'actions')) case final actions
+          when actions.existsSync())
+        for (final file in sourceIndex.filesUnder(actions))
+          p.canonicalize(file.path): (
+            substate: Casing.parse(p.basename(dir.path)).camel,
+            file: file,
+          ),
+  };
 
-      final substate = Casing.parse(p.basename(dir.path)).camel;
-      for (final file in sourceIndex.filesUnder(actionsDir)) {
-        final read = reader.readActionsWithImports(file);
-        // A file here need not hold an action. The template's own idiom is a
-        // `mixin … on Action` with the shared `reduce()`, and a mixin is never
-        // dispatched — so a node for it could only ever be reported as reached
-        // by nobody.
-        if (!read.infos.first.declaresClass) {
-          continue;
-        }
-
-        final main = read.infos.first.className;
-        final qualifier = main.startsWith('_')
-            ? Casing.parse(p.basenameWithoutExtension(file.path)).pascal
-            : main;
-        byPath[p.canonicalize(file.path)] = [
-          for (final (i, info) in read.infos.indexed)
-            GraphAction(
-              id: _idOf(substate, qualifier, info.className),
-              substate: substate,
-              file: file.path,
-              info: info,
-              imports: read.actionFiles,
-              isMain: i == 0,
-              sharesFile: read.infos.length > 1,
-            ),
-        ];
-      }
+  /// The actions [file] declares, main first — empty when frx models none
+  /// there.
+  List<GraphAction> inFile(File file) {
+    final key = p.canonicalize(file.path);
+    final listed = _files[key];
+    if (listed == null) {
+      return const [];
     }
+    return _byPath[key] ??= _actionsOf(listed.substate, listed.file);
+  }
 
-    return ActionIndex._(byPath);
+  List<GraphAction> _actionsOf(String substate, File file) {
+    final read = _read(file);
+    // A file here need not hold an action. The template's own idiom is a
+    // `mixin … on Action` with the shared `reduce()`, and a mixin is never
+    // dispatched — so a node for it could only ever be reported as reached
+    // by nobody.
+    if (!read.infos.first.declaresClass) {
+      return const [];
+    }
+    final main = read.infos.first.className;
+    final qualifier = main.startsWith('_')
+        ? Casing.parse(p.basenameWithoutExtension(file.path)).pascal
+        : main;
+    return [
+      for (final (i, info) in read.infos.indexed)
+        GraphAction(
+          id: _idOf(substate, qualifier, info.className),
+          substate: substate,
+          file: file.path,
+          info: info,
+          imports: read.actionFiles,
+          isMain: i == 0,
+          sharesFile: read.infos.length > 1,
+        ),
+    ];
   }
 
   /// `action:<substate>.<Class>` for a public class. A private one is
@@ -132,20 +141,13 @@ class ActionIndex {
       ? 'action:$substate.$qualifier.$className'
       : 'action:$substate.$className';
 
-  /// Keyed by canonical path, in listing order; each file's actions in
-  /// source order, the main one first.
-  final Map<String, List<GraphAction>> _byPath;
-
+  /// Every action, file by file in listing order, each file's in source
+  /// order with the main one first.
   Iterable<GraphAction> get all sync* {
-    for (final actions in _byPath.values) {
-      yield* actions;
+    for (final listed in _files.values) {
+      yield* inFile(listed.file);
     }
   }
-
-  /// The actions declared in [file], main first — empty when frx models none
-  /// there.
-  List<GraphAction> inFile(File file) =>
-      _byPath[p.canonicalize(file.path)] ?? const [];
 
   /// The action called [className] in [file], or null when the file declares
   /// no such action.
@@ -156,6 +158,41 @@ class ActionIndex {
       }
     }
     return null;
+  }
+
+  /// The modelled action a dispatch of [className] means, or null when there
+  /// is none to name.
+  ///
+  /// [imported] is where the dispatcher's imports say the class lives, when
+  /// they say. Failing that, the dispatcher's own file [dispatcher] is tried:
+  /// an action dispatching a step declared beside it, or a file's second
+  /// action dispatching its first, imports nothing to find it by. A class the
+  /// file holds that is not an action is not one here either — never the
+  /// file's main action standing in for it.
+  ///
+  /// Failing both, a class name exactly one substate declares is taken as
+  /// that action, and the answer says it was inferred: the import it came
+  /// through was one frx does not follow — a barrel it could not read, a
+  /// `part`, a conditional import — and a name only one action has is better
+  /// evidence than no answer at all, which reads as "nothing dispatches this".
+  /// Two candidates stay unresolved; picking one would be a guess.
+  ({GraphAction action, bool inferred})? resolve(
+    String className, {
+    required File? imported,
+    required File dispatcher,
+  }) {
+    final read =
+        (imported == null ? null : at(imported, className)) ??
+        at(dispatcher, className);
+    if (read != null) {
+      return (action: read, inferred: false);
+    }
+    // Never a private one: `_Started` is its own library's, and the one in
+    // another file is not the one this file names.
+    final named = className.startsWith('_')
+        ? const <GraphAction>[]
+        : this.named(className);
+    return named.length == 1 ? (action: named.single, inferred: true) : null;
   }
 
   /// Every action called [className] — one per substate that declares it,

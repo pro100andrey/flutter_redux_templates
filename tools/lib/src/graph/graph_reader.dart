@@ -58,7 +58,7 @@ class _GraphRead {
 
   late final flowReader = FlowReader(workspace);
   late final appState = AppStateSource.of(workspace);
-  late final actions = ActionIndex.read(workspace, flowReader);
+  late final ActionIndex actions = flowReader.actionIndex;
 
   /// Every Dart file of the app's own packages, by canonical path, in listing
   /// order — each read once however many passes ask.
@@ -119,6 +119,7 @@ class _GraphRead {
   // ---- actions ------------------------------------------------------
   void _addActions() {
     for (final a in actions.all) {
+      final node = _actionNode(a);
       // An action's substate is the folder it sits in, and nothing about the
       // folder says `AppState` still composes it. Emitted as it was, the node
       // named a substate no consumer could find — the Map folded its edges
@@ -134,9 +135,9 @@ class _GraphRead {
               kind: NodeKind.action,
               name: a.info.className,
               file: a.file,
-              line: a.node.line,
-              column: a.node.column,
-              fields: a.node.fields,
+              line: node.line,
+              column: node.column,
+              fields: node.fields,
             ),
           )
           ..unresolved.add(
@@ -156,7 +157,7 @@ class _GraphRead {
         }
         continue;
       }
-      graph.addNode(a.node);
+      graph.addNode(node);
       // The file is owned by its main action alone. A file holding several
       // is swept once for what it reads, and the sweep attributes by file —
       // so the file's name is the owner, and the others are reached by class
@@ -187,9 +188,7 @@ class _GraphRead {
   /// plus an [Unresolved] note when it cannot be pinned to a class in a file.
   ///
   /// [file] is where the dispatcher's imports say the class lives, when they
-  /// say. Failing that, the dispatcher's own file [at] is tried: an action
-  /// dispatching a step declared beside it, or a file's second action
-  /// dispatching its first, imports nothing to find it by.
+  /// say, and [at] the dispatcher's own file — see [ActionIndex.resolve].
   ///
   /// [owner] is the node whose reading hit the gap — what makes the note
   /// attributable to a subgraph rather than only to the whole project.
@@ -207,7 +206,8 @@ class _GraphRead {
       _opaqueDispatch(step, at, owner: owner);
       return null;
     }
-    if (_resolve(className, file, at) case final known?) {
+    if (actions.resolve(className, imported: file, dispatcher: File(at))
+        case final known?) {
       return (id: known.action.id, inferred: known.inferred);
     }
     final id = 'action:$className';
@@ -240,37 +240,6 @@ class _GraphRead {
         ),
       );
     return (id: id, inferred: false);
-  }
-
-  /// The modelled action a dispatch of [className] means, or null when there
-  /// is none to name — the one rule both the routed walk and the sweep of
-  /// every file resolve a dispatch by.
-  ///
-  /// [file] is where the dispatcher's imports say the class lives, then the
-  /// dispatcher's own file [at]. Failing both, a class name exactly one
-  /// substate declares is taken as that action, and the edge says it was
-  /// [inferred]: the import it came through was one frx does not follow —
-  /// a barrel it could not read, a `part`, a conditional import — and a
-  /// name only one action has is better evidence than no edge at all, which
-  /// reads as "nothing dispatches this". Two candidates stay unresolved;
-  /// picking one would be a guess.
-  ({GraphAction action, bool inferred})? _resolve(
-    String className,
-    File? file,
-    String at,
-  ) {
-    final read =
-        (file == null ? null : actions.at(file, className)) ??
-        actions.at(File(at), className);
-    if (read != null) {
-      return (action: read, inferred: false);
-    }
-    // Never a private one: `_Started` is its own library's, and the one in
-    // another file is not the one this file names.
-    final named = className.startsWith('_')
-        ? const <GraphAction>[]
-        : actions.named(className);
-    return named.length == 1 ? (action: named.single, inferred: true) : null;
   }
 
   /// Records a dispatch of a value frx cannot trace to a class —
@@ -398,20 +367,22 @@ class _GraphRead {
       final flow = entry.value;
       final id = 'page:${entry.key}';
       for (final useCase in flow.useCases) {
+        // Resolved against the file that holds the dispatch, as the page walk
+        // resolved it — a use case on a region against the region's imports —
+        // and the gap reported there: the page's own file has no such line.
+        final file = flow.regionFiles[useCase.owner] ?? flow.connectorFile;
+        final at = file ?? id;
+        final imports = file == null
+            ? const <String, File>{}
+            : _consumerAt(File(file)).dispatches.actionFiles;
         for (final step in useCase.steps) {
           if (step.isNavigation) {
             continue;
           }
 
-          final file = flow.actions[step.target]?.file;
-          // The gap is reported against the file that holds the dispatch: a
-          // use case on a region names the region, and the page's own file
-          // has no such line.
-          final at =
-              flow.regionFiles[useCase.owner] ?? flow.connectorFile ?? id;
           final to = _dispatchTarget(
             step,
-            file == null ? null : File(file),
+            imports[step.className],
             at,
             owner: id,
           );
@@ -605,10 +576,10 @@ class _GraphRead {
           );
           continue;
         }
-        final known = _resolve(
+        final known = actions.resolve(
           className,
-          read.actionFiles[className],
-          consumer.file.path,
+          imported: read.actionFiles[className],
+          dispatcher: consumer.file,
         );
         if (known != null) {
           // Read through an import beats inferred by name, whichever came
@@ -1146,6 +1117,22 @@ class _Consumer {
   /// The files this one imports, by canonical path, for the files frx read.
   late final Set<String> imports = _reader.importedFilesOf(unit, file.parent);
 }
+
+/// The node for [a], under the substate its folder names.
+GraphNode _actionNode(GraphAction a) => GraphNode(
+  id: a.id,
+  kind: NodeKind.action,
+  name: a.info.className,
+  substate: a.substate,
+  file: a.file,
+  line: a.sharesFile ? a.info.line : null,
+  column: a.sharesFile ? a.info.column : null,
+  fields: {
+    if (a.info.mixins.isNotEmpty) 'mixins': a.info.mixins,
+    'isAsync': a.info.isAsync,
+    if (a.info.throwsUserException) 'throwsUserException': true,
+  },
+);
 
 /// The `Select<Pascal>` type the substate [field] is given, or null for a
 /// field no casing can parse.
