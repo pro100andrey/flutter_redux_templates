@@ -9,6 +9,7 @@ library;
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
+import '../flow/names.dart';
 import '../model/selector_shape.dart';
 
 /// The selector ids [node] calls, given an index of call site → node id.
@@ -120,11 +121,25 @@ Set<String> facadesIn(CompilationUnit unit) {
     }
   }
 
-  final names = _FacadeNameVisitor(types);
-  unit.accept(names);
+  final names = boundNamesIn(
+    unit,
+    typed: types,
+    // An unresolved parse cannot tell a constructor from a function call, so
+    // `_Reader(state)` arrives as a method invocation; the name being a facade
+    // type is what settles it.
+    initializedBy: (e) => switch (e) {
+      MethodInvocation(target: null, :final methodName) => types.contains(
+        methodName.name,
+      ),
+      InstanceCreationExpression(:final constructorName) => types.contains(
+        constructorName.type.name.lexeme,
+      ),
+      _ => false,
+    },
+  );
   // The types as well: `_Reader(state).chats.unreadTotal` names no variable at
   // all, and the head of that chain is the type.
-  return {...types, ...names.names};
+  return {...types, ...names};
 }
 
 /// Every class and mixin in a unit and what it is built from, so [facadesIn]
@@ -150,50 +165,6 @@ Map<String, List<String>> _supertypesIn(CompilationUnit unit) {
     }
   }
   return out;
-}
-
-/// The names bound to one of [types] — declared as one, or assigned one.
-class _FacadeNameVisitor extends RecursiveAstVisitor<void> {
-  _FacadeNameVisitor(this.types);
-
-  final Set<String> types;
-  final names = <String>{};
-
-  @override
-  void visitVariableDeclarationList(VariableDeclarationList node) {
-    final annotated = _named(node.type);
-    for (final v in node.variables) {
-      if (annotated || _constructs(v.initializer)) {
-        names.add(v.name.lexeme);
-      }
-    }
-    super.visitVariableDeclarationList(node);
-  }
-
-  @override
-  void visitRegularFormalParameter(RegularFormalParameter node) {
-    final name = node.name?.lexeme;
-    if (name != null && _named(node.type)) {
-      names.add(name);
-    }
-    super.visitRegularFormalParameter(node);
-  }
-
-  bool _named(TypeAnnotation? type) =>
-      type is NamedType && types.contains(type.name.lexeme);
-
-  /// Whether [expression] builds a facade. An unresolved parse cannot tell a
-  /// constructor from a function call, so `_Reader(state)` arrives as a method
-  /// invocation; the name being a facade type is what settles it.
-  bool _constructs(Expression? expression) => switch (expression) {
-    MethodInvocation(target: null) => types.contains(
-      expression.methodName.name,
-    ),
-    InstanceCreationExpression() => types.contains(
-      expression.constructorName.type.name.lexeme,
-    ),
-    _ => false,
-  };
 }
 
 /// Finds selector reads by shape, so a mention in a comment or a string cannot

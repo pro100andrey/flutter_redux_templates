@@ -10,6 +10,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
 import '../flow/flow_model.dart';
+import '../flow/names.dart';
 import '../model/selector_shape.dart';
 import 'graph_model.dart';
 import 'state_reads.dart';
@@ -229,21 +230,12 @@ class _BodyReader extends RecursiveAstVisitor<void> {
 
   @override
   void visitSimpleIdentifier(SimpleIdentifier node) {
-    final parent = node.parent;
-
-    // The right half of `a.b` — a name reached through something, not one
-    // standing on its own. This is what the old "not preceded by a dot"
-    // lookbehind expressed.
-    if (parent is PrefixedIdentifier && parent.identifier == node) {
-      return;
-    }
-
-    if (parent is PropertyAccess && parent.propertyName == node) {
-      return;
-    }
-
-    if (parent is MethodInvocation && parent.methodName == node) {
-      _waitedOn(parent);
+    // A member of something — the right half of `a.b`, the name of a call —
+    // is not a name standing on its own, so it is no sibling.
+    if (memberAccessOf(node) case final access?) {
+      if (access is MethodInvocation) {
+        _waitedOn(access);
+      }
       return;
     }
 

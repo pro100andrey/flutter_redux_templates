@@ -13,6 +13,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
 import '../flow/flow_model.dart';
+import '../flow/names.dart';
 
 /// Every `<state>.<substate>[.<field>]` chain under [node].
 ///
@@ -37,48 +38,23 @@ import '../flow/flow_model.dart';
 /// the facade names are (`facadesIn`): a name bound elsewhere and arriving
 /// untyped is not seen, which costs a missed read, not an invented one.
 Set<StateRead> stateReadsIn(AstNode node) {
-  final names = _StateNames();
-  node.accept(names);
-  final v = _StateReadVisitor({..._StateReadVisitor.spelled, ...names.bound});
+  final bound = boundNamesIn(
+    node,
+    typed: const {'AppState'},
+    initializedBy: _isState,
+  );
+  final v = _StateReadVisitor({..._StateReadVisitor.spelled, ...bound});
   node.accept(v);
   return v.reads;
 }
 
-/// The names in a subtree bound to an `AppState` — see [stateReadsIn].
-class _StateNames extends RecursiveAstVisitor<void> {
-  final bound = <String>{};
-
-  static bool _isAppState(TypeAnnotation? type) =>
-      type is NamedType && type.name.lexeme == 'AppState';
-
-  @override
-  void visitRegularFormalParameter(RegularFormalParameter node) {
-    final name = node.name?.lexeme;
-    if (name != null && _isAppState(node.type)) {
-      bound.add(name);
-    }
-    super.visitRegularFormalParameter(node);
-  }
-
-  @override
-  void visitVariableDeclarationList(VariableDeclarationList node) {
-    final typed = _isAppState(node.type);
-    for (final v in node.variables) {
-      if (typed || _isState(v.initializer)) {
-        bound.add(v.name.lexeme);
-      }
-    }
-    super.visitVariableDeclarationList(node);
-  }
-
-  /// `state`, or `store.state` — the state itself, not a part of it.
-  static bool _isState(Expression? e) => switch (e) {
-    SimpleIdentifier(:final name) => _StateReadVisitor.spelled.contains(name),
-    PrefixedIdentifier(:final identifier) => identifier.name == 'state',
-    PropertyAccess(:final propertyName) => propertyName.name == 'state',
-    _ => false,
-  };
-}
+/// `state`, or `store.state` — the state itself, not a part of it.
+bool _isState(Expression e) => switch (e) {
+  SimpleIdentifier(:final name) => _StateReadVisitor.spelled.contains(name),
+  PrefixedIdentifier(:final identifier) => identifier.name == 'state',
+  PropertyAccess(:final propertyName) => propertyName.name == 'state',
+  _ => false,
+};
 
 class _StateReadVisitor extends RecursiveAstVisitor<void> {
   _StateReadVisitor(this._receivers);
@@ -99,17 +75,7 @@ class _StateReadVisitor extends RecursiveAstVisitor<void> {
 
     // The expression that *is* the state: the identifier itself when bare,
     // else the access or call it is the name of.
-    final parent = node.parent;
-    final Expression receiver;
-    if (parent is PrefixedIdentifier && parent.identifier == node) {
-      receiver = parent;
-    } else if (parent is PropertyAccess && parent.propertyName == node) {
-      receiver = parent;
-    } else if (parent is MethodInvocation && parent.methodName == node) {
-      receiver = parent;
-    } else {
-      receiver = node;
-    }
+    final receiver = memberAccessOf(node) ?? node;
 
     final (substate, access) = _accessOn(receiver);
     if (substate == null) {

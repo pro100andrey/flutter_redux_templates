@@ -6,6 +6,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
 import 'flow_model.dart';
+import 'names.dart';
 
 /// Every function-like declaration in a unit that a callback could be built by,
 /// keyed by name: the members of every class, and the top-level functions.
@@ -291,18 +292,15 @@ class DispatchVisitor extends RecursiveAstVisitor<void> {
     // of an invocation is handled above; either side of a `.` belongs to
     // something else — the right-hand side is a member of another object, and
     // the left-hand side is that object, so `session.userName` beside a
-    // `session()` method used to be read as a call to it.
+    // `session()` method is not a call to it.
     //
     // An argument *label* needs no guard: `onTap:` is a token on the
     // [NamedArgument], not an identifier node, so it never arrives here.
     final parent = node.parent;
-    final isInvocationName =
-        parent is MethodInvocation && parent.methodName == node;
-    final isPartOfDotted =
-        (parent is PropertyAccess && parent.propertyName == node) ||
-        parent is PrefixedIdentifier ||
+    final isReceiver =
+        (parent is PrefixedIdentifier && parent.prefix == node) ||
         (parent is MethodInvocation && parent.target == node);
-    if (!isInvocationName && !isPartOfDotted) {
+    if (!isMemberName(node) && !isReceiver) {
       _follow(node.name, node);
     }
 
