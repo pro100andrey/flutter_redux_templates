@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:path/path.dart' as p;
 
 import '../ast/construction.dart';
 import '../ast/declarations.dart';
@@ -140,23 +141,33 @@ class NavSource {
 
     // `builder: (context, vm) => CatalogPage(onTapItem: vm.onTapItem)`. The
     // page gains an argument, so a `const` construction cannot stay const.
-    final page = Construction.firstIn(
+    final made = Construction.firstIn(
       unit,
       (made) => made.fullName == pageClass,
     );
-    if (page != null) {
-      final keyword = page.constKeyword;
+    if (made != null) {
+      final keyword = made.constKeyword;
       if (keyword != null) {
-        edits.add(Edit.replace(keyword.offset, page.nameOffset, ''));
+        edits.add(Edit.replace(keyword.offset, made.nameOffset, ''));
       }
       edits.add(
         insertIntoList(
-          elements: page.arguments.arguments,
-          closer: page.arguments.rightParenthesis,
+          elements: made.arguments.arguments,
+          closer: made.arguments.rightParenthesis,
           element: '$callback: vm.$callback',
         ),
       );
       changes.add('$pageClass($callback: vm.$callback)');
+    } else if (page.existsSync()) {
+      // The page is there and [wirePage] will give it a required callback,
+      // which this connector would then never pass: half a hop, reported as
+      // done, and a connector that no longer compiles. Refused whole instead.
+      throw FrxRefusal(
+        '${p.relative(connector.path)} builds no `$pageClass(...)` frx can '
+        'find — a prefixed or torn-off construction, say — so the page would '
+        'gain a required `$callback` that nothing passes. Construct it as '
+        '`$pageClass(...)` in the builder and run this again.',
+      );
     }
 
     // The imports after the structural edits, whose offsets an import above

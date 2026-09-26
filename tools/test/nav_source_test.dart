@@ -221,6 +221,55 @@ class ItemPageConnector extends StatelessWidget {
       );
     });
 
+    test(
+      'a page built in a form it cannot find is refused, not half-wired',
+      () {
+        // A prefixed construction is not `CatalogPage(...)` by name, so the
+        // argument was skipped while the page still gained a required callback
+        // — and the connector stopped compiling, with the command reporting
+        // success.
+        final prefixed = _connector
+            .replaceFirst(
+              "import 'package:ui/pages/catalog_page.dart';",
+              "import 'package:ui/pages/catalog_page.dart' as ui;",
+            )
+            .replaceFirst('const CatalogPage()', 'const ui.CatalogPage()');
+        expect(
+          () => wire(connector: prefixed),
+          throwsA(
+            isA<FrxRefusal>().having(
+              (r) => r.message,
+              'message',
+              allOf(
+                contains('catalog_page_connector.dart'),
+                contains('CatalogPage('),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    test('with no page file there is nothing to half-wire', () {
+      // The command skips the page when it is not there, so the connector
+      // needs no argument for it either.
+      final dir = Directory.systemTemp.createTempSync('frx_nav_');
+      addTearDown(() => dir.deleteSync(recursive: true));
+      final wired =
+          NavSource(
+            connector: _tmp('catalog_page_connector.dart', _connector),
+            page: File(p.join(dir.path, 'catalog_page.dart')),
+          ).wireConnector(
+            callback: 'onTapItem',
+            routeType: 'ItemRoute',
+            method: 'push',
+            args: '',
+            params: const [],
+            pageClass: 'OtherPage',
+          );
+      expect(wired.source, contains('final void Function() onTapItem;'));
+    });
+
     test('a connector that does not parse is refused, naming it', () {
       // Offsets read off a recovered tree describe some other file.
       expect(
