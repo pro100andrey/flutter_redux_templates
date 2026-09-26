@@ -12,6 +12,9 @@
 // surfaces the code under test actually touches, not the real `vscode` module,
 // so claiming that type would be a lie.
 import Module = require('module');
+import { afterEach } from 'node:test';
+
+import type { AppGraph } from '../src/queries';
 
 const noop = () => {};
 const disposable = { dispose: noop };
@@ -344,6 +347,66 @@ export function contextKey(key: string): unknown {
     (c) => c.id === 'setContext' && c.args[0] === key,
   );
   return calls.length ? calls[calls.length - 1].args[1] : undefined;
+}
+
+/** What `stub` replaced, newest last, so it can be put back in reverse. */
+const replaced: { mod: any; name: PropertyKey; original: unknown }[] = [];
+
+/**
+ * Replace `mod[name]` with `impl` until the running test ends.
+ *
+ * A module export reassigned by hand outlives the test that did it: every test
+ * after it in the file runs against the replacement, and passes or fails for a
+ * reason that has nothing to do with what it asserts. `reset()` only restores
+ * the vscode stub, so the restore is here, on a root-level `afterEach` — every
+ * test file imports this one first, so the hook is registered in all of them.
+ *
+ * The replacement lands on the module's own export, which is what the code
+ * under test reads at call time (`frx.run(…)` through the module object) — not
+ * on a call one function makes to another inside the same module.
+ */
+export function stub<M extends object, K extends keyof M>(mod: M, name: K, impl: unknown): void {
+  replaced.push({ mod, name, original: mod[name] });
+  (mod as any)[name] = impl;
+}
+
+afterEach(() => {
+  for (let r = replaced.pop(); r; r = replaced.pop()) r.mod[r.name] = r.original;
+});
+
+/** The invocation `fakeFrx` resolves to — an installed binary. */
+export const FAKE_INV = { cmd: 'frx', baseArgs: [], label: 'frx' };
+
+/** What `fakeFrx` answers, by the command it is asked to run. */
+export interface FakeFrx {
+  /** What `frx graph --json` prints; null makes it fail. */
+  graph?: AppGraph | null;
+  /** The `--json` payload of any other command, by its name; null fails it. */
+  json?: Record<string, unknown>;
+}
+
+/**
+ * A resolvable frx whose reads answer from `answers`, recording what it ran.
+ *
+ * A command nobody scripted exits 70 with nothing on stdout — what the real CLI
+ * does for a project it cannot read — so a test that forgot one sees the
+ * unavailable path, not a made-up success.
+ *
+ * `require`d late: this file has to install the `vscode` hook above before any
+ * module that imports `vscode` is loaded.
+ */
+export function fakeFrx(answers: FakeFrx = {}): { runs: string[][] } {
+  const frx = require('../src/frx');
+  const runs: string[][] = [];
+  stub(frx, 'resolveFrx', async () => FAKE_INV);
+  stub(frx, 'run', async (_inv: unknown, args: string[]) => {
+    runs.push(args);
+    const payload = args[0] === 'graph' ? answers.graph : answers.json?.[args[0]];
+    return payload === undefined || payload === null
+      ? { code: 70, stdout: '', stderr: `no answer scripted for ${args[0]}` }
+      : { code: 0, stdout: JSON.stringify(payload), stderr: '' };
+  });
+  return { runs };
 }
 
 /** A tab standing in for the built-in markdown preview bound to [uri]. */

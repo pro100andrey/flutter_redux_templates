@@ -3,8 +3,7 @@
 // The pickers fall back to free text when the lists cannot be read, and what
 // was typed went to the CLI as-is — untrimmed, and as a positional that a
 // leading `-` turns into an option.
-import './helpers';
-import { vscode, reset } from './helpers';
+import { reset, stub, vscode } from './helpers';
 import { test, beforeEach } from 'node:test';
 import * as assert from 'node:assert';
 import queries = require('../src/queries');
@@ -15,8 +14,8 @@ const inv = { cmd: 'frx', baseArgs: [], label: 'frx' };
 beforeEach(() => {
   reset();
   // No lists: the pickers fall back to the input box.
-  (queries as any).listSubstates = async () => null;
-  (queries as any).listRoutes = async () => null;
+  stub(queries, 'listSubstates', async () => null);
+  stub(queries, 'listRoutes', async () => null);
 });
 
 test('a typed substate comes back trimmed', async () => {

@@ -1,5 +1,4 @@
-import './helpers';
-import { vscode, reset } from './helpers';
+import { reset, stub, vscode } from './helpers';
 import { test, beforeEach } from 'node:test';
 import * as assert from 'node:assert';
 import frx = require('../src/frx');
@@ -48,10 +47,10 @@ function context(state: Record<string, unknown> = {}) {
 /** Script `frx.run` and record every invocation. */
 function stubRun(result: { code: number; stdout: string; stderr: string }) {
   const calls: string[][] = [];
-  (frx as any).run = async (_inv: unknown, args: string[]) => {
+  stub(frx, 'run', async (_inv: unknown, args: string[]) => {
     calls.push(args);
     return result;
-  };
+  });
   return calls;
 }
 
@@ -84,24 +83,17 @@ test('an available release is offered, and "Upgrade" runs the upgrade', async ()
   const calls = stubRun({ code: 1, stdout: '{"status":"available","from":"0.3.4","to":"0.3.5"}', stderr: '' });
   let shown = '';
   let offered: string[] = [];
-  const original = vscode.window.showInformationMessage;
-  vscode.window.showInformationMessage = async (message: string, ...items: string[]) => {
+  stub(vscode.window, 'showInformationMessage', async (message: string, ...items: string[]) => {
     shown = message;
     offered = items;
     return 'Upgrade';
-  };
+  });
   const upgraded: unknown[] = [];
-  const originalUpgrade = (frx as any).upgradeFrx;
-  (frx as any).upgradeFrx = async (inv: unknown) => {
+  stub(frx, 'upgradeFrx', async (inv: unknown) => {
     upgraded.push(inv);
     return { code: 0, stdout: '', stderr: '' };
-  };
-  try {
-    await check.maybeCheckForUpgrade(context() as any, installed, 1);
-  } finally {
-    vscode.window.showInformationMessage = original;
-    (frx as any).upgradeFrx = originalUpgrade;
-  }
+  });
+  await check.maybeCheckForUpgrade(context() as any, installed, 1);
   assert.deepStrictEqual(calls, [['upgrade', '--check', '--json']]);
   assert.match(shown, /0\.3\.5 is available/);
   assert.match(shown, /installed: 0\.3\.4/);
@@ -112,15 +104,10 @@ test('an available release is offered, and "Upgrade" runs the upgrade', async ()
 test('a check that fails, or prints no JSON, is silent', async () => {
   stubRun({ code: 70, stdout: '', stderr: '✗ could not reach GitHub' });
   let shown = false;
-  const original = vscode.window.showInformationMessage;
-  vscode.window.showInformationMessage = async () => {
+  stub(vscode.window, 'showInformationMessage', async () => {
     shown = true;
     return undefined;
-  };
-  try {
-    await check.maybeCheckForUpgrade(context() as any, installed, 1);
-  } finally {
-    vscode.window.showInformationMessage = original;
-  }
+  });
+  await check.maybeCheckForUpgrade(context() as any, installed, 1);
   assert.strictEqual(shown, false);
 });

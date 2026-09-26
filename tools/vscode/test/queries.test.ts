@@ -1,4 +1,4 @@
-import './helpers';
+import { stub } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
 import * as path from 'node:path';
@@ -7,8 +7,7 @@ import queries = require('../src/queries');
 
 /** Make the next frx.run resolve to `result` (queries reads frx.run at call time). */
 function stubRun(result: { code: number; stdout: string; stderr: string }): void {
-  // See ui.test.ts: the stub must land on the real module export.
-  (frx as any).run = async () => result;
+  stub(frx, 'run', async () => result);
 }
 
 test('listSubstates: array on success', async () => {
@@ -119,7 +118,7 @@ test('routeMap: null on failure, so the caller can surface frx\'s own message', 
 
 test('routeMap: asks the CLI for the whole app, not one page', async () => {
   let seen: string[] | undefined;
-  (frx as any).run = async (_inv: unknown, args: string[]) => ((seen = args), { code: 0, stdout: 'flowchart LR', stderr: '' });
+  stub(frx, 'run', async (_inv: unknown, args: string[]) => ((seen = args), { code: 0, stdout: 'flowchart LR', stderr: '' }));
   await queries.routeMap({} as any, '/r');
   assert.deepStrictEqual(seen, ['flow', '--routes', '--root', '/r']);
 });

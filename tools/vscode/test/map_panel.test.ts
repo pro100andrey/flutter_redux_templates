@@ -1,7 +1,6 @@
 // The FRX Map's panel around its one read: what it shows when the read fails,
 // and what happens when the panel or a newer read gets there first.
-import './helpers';
-import { vscode } from './helpers';
+import { stub, vscode } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
 import frx = require('../src/frx');
@@ -41,17 +40,17 @@ const context = { extensionUri: vscode.Uri.file('/ext') } as any;
 /** Scripts the reads: each call to `frx graph` returns a promise settled by the test. */
 function setup() {
   const panels: ReturnType<typeof fakePanel>[] = [];
-  vscode.window.createWebviewPanel = () => {
+  stub(vscode.window, 'createWebviewPanel', () => {
     const p = fakePanel();
     panels.push(p);
     return p;
-  };
+  });
   const reads: ((g: AppGraph | null) => void)[] = [];
-  (paths as any).findWorkspaceRoot = () => '/repo';
-  (frx as any).resolveFrx = async () => ({ cmd: 'frx', baseArgs: [], label: 'frx' });
-  (queries as any).graph = () => new Promise<AppGraph | null>((r) => reads.push(r));
+  stub(paths, 'findWorkspaceRoot', () => '/repo');
+  stub(frx, 'resolveFrx', async () => ({ cmd: 'frx', baseArgs: [], label: 'frx' }));
+  stub(queries, 'graph', () => new Promise<AppGraph | null>((r) => reads.push(r)));
   const errors: string[] = [];
-  vscode.window.showErrorMessage = async (m: string) => void errors.push(m);
+  stub(vscode.window, 'showErrorMessage', async (m: string) => void errors.push(m));
   return { panels, reads, errors };
 }
 

@@ -4,8 +4,7 @@
 // keyed on the collision guard's own sentence — anything else sent a refusal
 // like "Create it with `frx add-package models`" round the "already exists.
 // Overwrite?" modal and back through `--force`.
-import './helpers';
-import { vscode } from './helpers';
+import { stub, vscode } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
 import frx = require('../src/frx');
@@ -18,18 +17,18 @@ const inv = { cmd: 'frx', baseArgs: [], label: 'frx' };
 /** Scripts the CLI's answers in order; records the argument lists it was run with. */
 function scriptRuns(answers: RunResult[]): string[][] {
   const runs: string[][] = [];
-  (frx as any).runWithProgress = async (_t: string, _i: unknown, args: string[]) => {
+  stub(frx, 'runWithProgress', async (_t: string, _i: unknown, args: string[]) => {
     runs.push(args);
     return answers.shift() ?? { code: 0, stdout: '', stderr: '' };
-  };
+  });
   return runs;
 }
 
 /** Captures what the user was shown: modal warnings (the overwrite offer) and errors. */
 function capture(answer: string | undefined) {
   const shown = { warnings: [] as string[], errors: [] as string[] };
-  vscode.window.showWarningMessage = async (m: string) => (shown.warnings.push(m), answer);
-  vscode.window.showErrorMessage = async (m: string) => (shown.errors.push(m), undefined);
+  stub(vscode.window, 'showWarningMessage', async (m: string) => (shown.warnings.push(m), answer));
+  stub(vscode.window, 'showErrorMessage', async (m: string) => (shown.errors.push(m), undefined));
   return shown;
 }
 

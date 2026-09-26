@@ -1,4 +1,4 @@
-import './helpers';
+import { stub } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
 import frx = require('../src/frx');
@@ -58,12 +58,12 @@ function provider(graph: AppGraph | null): {
   reads: () => number;
 } {
   let reads = 0;
-  (paths as any).findWorkspaceRoot = () => '/repo';
-  (frx as any).resolveFrx = async () => ({} as any);
-  (queries as any).graph = async () => {
+  stub(paths, 'findWorkspaceRoot', () => '/repo');
+  stub(frx, 'resolveFrx', async () => ({}));
+  stub(queries, 'graph', async () => {
     reads++;
     return graph;
-  };
+  });
   return { p: new tree.FrxTreeProvider({} as any, '/repo'), reads: () => reads };
 }
 

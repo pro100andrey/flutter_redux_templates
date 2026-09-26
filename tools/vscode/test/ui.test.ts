@@ -1,19 +1,13 @@
-import { vscode, reset } from './helpers';
+import { fakeFrx, reset, stub, vscode } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
 import frx = require('../src/frx');
 import queries = require('../src/queries');
 import ui = require('../src/ui');
 
-/** Stub frx.run so list-substates / list-routes return the given payloads. */
+/** Script frx so list-substates / list-routes return the given payloads. */
 function stubList(map: Record<string, unknown>): void {
-  // Deliberately reaching past the types: the point is to replace the real
-  // export so the module under test sees the stub.
-  (frx as any).run = async (_inv: unknown, args: string[]) => ({
-    code: 0,
-    stdout: JSON.stringify(map[args[0]] ?? {}),
-    stderr: '',
-  });
+  fakeFrx({ json: map });
 }
 
 test('pickSubstate: builds items, drops file-less wait, returns picked field', async () => {
@@ -98,18 +92,9 @@ test('pickArtifact: free-text fallback yields an unknown kind', async () => {
 /** Lets the event loop turn, the way a pause between two clicks does. */
 const tick = () => new Promise((r) => setImmediate(r));
 
-/** The real export, restored after a test that replaces it. */
-const realListMixins = queries.listMixins;
-
 /** Scripted `frx list-mixins --json`, in the shape the CLI emits. */
 function stubMixins(): void {
-  // Replacing a module export outlives the test that did it; `reset()` only
-  // restores the vscode stub, so a later test would run against this one and
-  // pass for the wrong reason.
-  test.afterEach(() => {
-    (queries as any).listMixins = realListMixins;
-  });
-  (queries as any).listMixins = async () => [
+  stub(queries, 'listMixins', async () => [
     { name: 'checkInternet', clause: 'CheckInternet', summary: 'connectivity', implies: null,
       conflictsWith: ['abortWhenNoInternet'] },
     { name: 'noDialog', clause: 'NoDialog', summary: 'no dialog', implies: 'checkInternet',
@@ -120,7 +105,7 @@ function stubMixins(): void {
       conflictsWith: ['debounce'] },
     { name: 'debounce', clause: 'Debounce', summary: 'debounce', implies: null,
       conflictsWith: ['retry'] },
-  ];
+  ]);
 }
 
 test('pickMixins: ticking one of a conflicting pair unticks the other', async () => {
@@ -219,9 +204,9 @@ test('pickMixins: a conflicting pair arriving at once does not survive', async (
 
 test('pickMixins: an unreadable catalogue is reported, not passed off as none', async () => {
   reset();
-  (queries as any).listMixins = async () => null;
+  stub(queries, 'listMixins', async () => null);
   let warned = '';
-  vscode.window.showWarningMessage = async (m: string) => ((warned = m), undefined);
+  stub(vscode.window, 'showWarningMessage', async (m: string) => ((warned = m), undefined));
   assert.deepStrictEqual(await ui.pickMixins({} as any, '/r', 'T'), []);
   // A `list-mixins` that refused `--root` looked exactly like skipping the
   // step; the only trace was in the output channel.
@@ -264,13 +249,11 @@ test('pickMixins: a pick survives the pause before the next click', async () => 
 test('resolveOrExplain: comes back null without waiting for the notification to be answered', async () => {
   reset();
   // The CI runner: no binary anywhere and no dart to `dart run` with.
-  const originalResolve = (frx as any).resolveFrx;
-  (frx as any).resolveFrx = async () => null;
+  stub(frx, 'resolveFrx', async () => null);
   // A notification that offers buttons stays up until someone answers it, and
   // the promise behind it stays pending for as long as it does. Modelled as
   // never resolving, which is what a host with nobody at the keyboard is.
-  const originalError = vscode.window.showErrorMessage;
-  vscode.window.showErrorMessage = () => new Promise(() => {});
+  stub(vscode.window, 'showErrorMessage', () => new Promise(() => {}));
   let timer: NodeJS.Timeout | undefined;
   try {
     const outcome = await Promise.race([
@@ -282,7 +265,5 @@ test('resolveOrExplain: comes back null without waiting for the notification to 
     assert.strictEqual(outcome, null);
   } finally {
     clearTimeout(timer);
-    vscode.window.showErrorMessage = originalError;
-    (frx as any).resolveFrx = originalResolve;
   }
 });

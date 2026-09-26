@@ -5,8 +5,7 @@
 // built with while the audit, the Map and the Flow view re-resolved — so after
 // a change of folders the Problems panel and the tree could be about two
 // different apps, and a watch kept building one that was no longer open.
-import './helpers';
-import { vscode } from './helpers';
+import { stub, vscode } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
 import * as fs from 'node:fs';
@@ -73,18 +72,18 @@ function project(): string {
 /** Captures the folder watchers' change handlers as the session registers them. */
 function captureWatchers(): ((uri: any) => void)[] {
   const handlers: ((uri: any) => void)[] = [];
-  vscode.workspace.createFileSystemWatcher = () => ({
+  stub(vscode.workspace, 'createFileSystemWatcher', () => ({
     onDidCreate: (h: any) => handlers.push(h),
     onDidChange: (h: any) => handlers.push(h),
     onDidDelete: (h: any) => handlers.push(h),
     dispose() {},
-  });
+  }));
   return handlers;
 }
 
 function offline(): void {
-  (frx as any).resolveFrx = async () => null;
-  (frx as any).resolveDartCmd = async () => null;
+  stub(frx, 'resolveFrx', async () => null);
+  stub(frx, 'resolveDartCmd', async () => null);
 }
 
 const context = () =>

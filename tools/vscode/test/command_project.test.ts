@@ -3,8 +3,7 @@
 // Commands used to fall back to the first workspace folder while the tree, the
 // audit and the watch scanned every folder — so with `[other, mono]` open the
 // tree showed `mono` and every command said "no frx project here".
-import './helpers';
-import { vscode } from './helpers';
+import { stub, vscode } from './helpers';
 import { test, afterEach } from 'node:test';
 import * as assert from 'node:assert';
 import * as fs from 'node:fs';
@@ -68,7 +67,7 @@ test('with two projects and no editor in either, the window\'s project', () => {
 test('no project anywhere is null, and resolveTarget says so', async () => {
   open(plain());
   const errors: string[] = [];
-  vscode.window.showErrorMessage = async (m: string) => void errors.push(m);
+  stub(vscode.window, 'showErrorMessage', async (m: string) => void errors.push(m));
 
   assert.strictEqual(ui.commandProject(undefined), null);
   assert.strictEqual(await ui.resolveTarget({} as any, undefined), null);
