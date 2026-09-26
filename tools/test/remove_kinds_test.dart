@@ -405,6 +405,40 @@ void main() {
     expect(shell, contains("label: 'Basket'"));
   });
 
+  test('a page registered twice leaves the router and the shell', () async {
+    // `add-page` registers it at the top level, `add-tabs --tab` again under
+    // the shell. The first registration was the only one removal saw: the
+    // nested route and the shell's `DetailsRoute()` tab stayed, naming a
+    // connector that had just been deleted.
+    await ok(['add-page', 'details']);
+    await ok([
+      'add-tabs',
+      'shell',
+      '-t',
+      'details',
+      '-t',
+      'feed',
+      '-t',
+      'chat',
+      '--force',
+    ]);
+    expect(
+      'DetailsRoute.page'.allMatches(
+        fx.read('app/lib/navigation/app_router.dart'),
+      ),
+      hasLength(2),
+    );
+
+    await ok(['remove', 'details', '--kind', 'page', '--apply']);
+    expect(
+      fx.read('app/lib/navigation/app_router.dart'),
+      isNot(contains('DetailsRoute')),
+    );
+    final shell = fx.read('app/lib/connectors/shell_page_connector.dart');
+    expect(shell, isNot(contains('DetailsRoute')));
+    expect(shell, contains('FeedRoute()'));
+  });
+
   group('the name that created it removes it', () {
     // The property the two directions have to share, and the one nothing was
     // testing: `add` derives a path forward from what the user typed, `remove`

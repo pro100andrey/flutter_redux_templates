@@ -39,7 +39,7 @@ Removal removePage(Casing name, RoutesSource routes, FrxWorkspace repo) {
       skipped: 'route ${a.routeType} not registered — nothing to unwire.',
       way: WiringWay.unwired,
     ),
-    if (_shellOf(a, routes, repo) case final shell?)
+    for (final shell in _shellsOf(a, routes, repo))
       Wiring.of(
         'Tab shell',
         shell.file,
@@ -81,18 +81,25 @@ Removal removePage(Casing name, RoutesSource routes, FrxWorkspace repo) {
   );
 }
 
-/// The connector of the tab shell [page] is a tab of, when it is one.
-TabShellSource? _shellOf(
+/// The connectors of the tab shells [page] is a tab of — one per shell its
+/// route is registered under.
+///
+/// Every registration, not the first: a page `add-page` put at the top level
+/// and `add-tabs --tab` nested under a shell is found at the top level first,
+/// which has no shell, and the shell's tab then outlived the route it shows.
+List<TabShellSource> _shellsOf(
   PageArtifact page,
   RoutesSource routes,
   FrxWorkspace repo,
 ) {
-  final parent = routes
-      .readRoutes()
-      .where((r) => r.routeType == page.routeType)
-      .firstOrNull
-      ?.parent;
-  final shell = parent == null ? null : PageArtifact.fromRouteType(parent);
-  final file = shell == null ? null : routes.connectorFor(shell, repo);
-  return file == null ? null : TabShellSource(file);
+  final parents = {
+    for (final r in routes.readRoutes())
+      if (r.routeType == page.routeType) ?r.parent,
+  };
+  return [
+    for (final parent in parents)
+      if (PageArtifact.fromRouteType(parent) case final shell?)
+        if (routes.connectorFor(shell, repo) case final file?)
+          TabShellSource(file),
+  ];
 }
