@@ -33,16 +33,12 @@ void checkRoutesAndConnectors(FrxWorkspace repo, List<Finding> into) {
 
     if (routes.connectorFor(page, repo) == null) {
       final connector = page.connectorFile(routes.connectorsDir);
-      final at = entry.offset == null
-          ? null
-          : positionIn(routes.unit, entry.offset!);
       into.add(
         Finding.error(
-          'Route $type has no ${p.relative(connector.path)}.',
+          'Route $type has no ${repo.rel(connector.path)}.',
           // The connector is missing; anchor on the route registration.
           file: routes.file.path,
-          line: at?.line,
-          column: at?.column,
+          at: positionIn(routes.unit, entry.offset),
         ),
       );
     }
@@ -74,15 +70,11 @@ void checkRoutesAndConnectors(FrxWorkspace repo, List<Finding> into) {
           .whereType<ClassDeclaration>()
           .where(PageArtifact.isRoutePage)
           .firstOrNull;
-      final at = decl == null
-          ? null
-          : positionIn(unit, decl.namePart.typeName.offset);
       into.add(
         Finding.warn(
           'connectors/$fname — $type is not registered in AppRouter.',
           file: f.path,
-          line: at?.line,
-          column: at?.column,
+          at: positionIn(unit, decl?.namePart.typeName.offset),
         ),
       );
     }

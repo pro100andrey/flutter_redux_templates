@@ -95,8 +95,7 @@ typedef PlacementFinding = ({
   PlacementRule rule,
   String file,
   String message,
-  int? line,
-  int? column,
+  Position? at,
 });
 
 /// Every placement finding in [repo], minus the [silenced] rules — and, when
@@ -147,8 +146,7 @@ List<PlacementFinding> placementFindings(
               '${repo.rel(entity.path)} — an action belongs in '
               'redux/<substate>/actions/.',
           // A rule about the filename, not about a line in it.
-          line: null,
-          column: null,
+          at: null,
         ));
       }
 
@@ -189,8 +187,7 @@ List<PlacementFinding> placementFindings(
                 '${repo.rel(entity.path)} — ${selector.label} belongs in '
                 '${repo.rel(repo.selectorsFile.path)}, the single home for '
                 'selectors.',
-            line: at.line,
-            column: at.column,
+            at: at,
           ));
         }
 
@@ -205,8 +202,7 @@ List<PlacementFinding> placementFindings(
                 '${repo.rel(entity.path)} — @RoutePage() '
                 '${decl.namePart.typeName.lexeme} '
                 'belongs in ${repo.rel(repo.appConnectors.path)}.',
-            line: at.line,
-            column: at.column,
+            at: at,
           ));
         }
       }

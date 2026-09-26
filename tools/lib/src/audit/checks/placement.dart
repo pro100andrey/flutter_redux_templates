@@ -1,5 +1,3 @@
-import 'package:path/path.dart' as p;
-
 import '../../ast/positions.dart';
 import '../../ast/source_index.dart';
 import '../../ast/vm_reader.dart';
@@ -26,8 +24,7 @@ void checkPlacement(FrxWorkspace repo, List<Finding> into) {
         f.message,
         file: f.file,
         rule: f.rule.id,
-        line: f.line,
-        column: f.column,
+        at: f.at,
       ),
     );
   }
@@ -81,9 +78,6 @@ void checkViewModels(FrxWorkspace repo, List<Finding> into) {
       final unit = sourceIndex.unitFor(file);
       for (final vm in viewModelsOfFile(file)) {
         for (final field in vm.fieldsOutsideEquality) {
-          final at = field.offset == null
-              ? null
-              : positionIn(unit, field.offset!);
           // Two ways to be uncompared, and telling a reader which one saves the
           // argument. A field absent from the list is an oversight; a field
           // present only as `ids.length` is a decision that does not do what it
@@ -98,12 +92,11 @@ void checkViewModels(FrxWorkspace repo, List<Finding> into) {
                     'only in it compare equal and the rebuild is lost.';
           into.add(
             Finding.warn(
-              '${p.relative(file.path)} — ${vm.className}.${field.name} '
+              '${repo.rel(file.path)} — ${vm.className}.${field.name} '
               '(${field.type}) $how',
               file: file.path,
               rule: rule.id,
-              line: at?.line,
-              column: at?.column,
+              at: positionIn(unit, field.offset),
             ),
           );
         }

@@ -1,5 +1,3 @@
-import 'package:path/path.dart' as p;
-
 import '../../ast/source_index.dart';
 import '../../workspace/frx_workspace.dart';
 import '../finding.dart';
@@ -30,7 +28,7 @@ void checkRecoveredFiles(FrxWorkspace repo, List<Finding> into) {
   for (final file in sourceIndex.recovered) {
     into.add(
       Finding.warn(
-        '${p.relative(file.path)} does not parse — what this audit says about '
+        '${repo.rel(file.path)} does not parse — what this audit says about '
         'it was read off a recovered tree.',
         file: file.path,
       ),

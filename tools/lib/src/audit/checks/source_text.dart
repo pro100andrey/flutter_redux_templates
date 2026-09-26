@@ -53,8 +53,7 @@ void checkSourceText(FrxWorkspace repo, List<Finding> into) {
       '${repo.rel(file.path)} '
       '${describeUnsearchable(kind, offset)}',
       file: file.path,
-      line: at?.line,
-      column: at?.column,
+      at: at,
     ),
   );
 

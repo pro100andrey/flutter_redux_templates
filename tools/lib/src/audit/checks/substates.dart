@@ -36,15 +36,13 @@ void checkSubstates(FrxWorkspace repo, List<Finding> into) {
       s.field,
     ).stateFile(source.reduxDir);
     if (!stateFile.existsSync()) {
-      final at = s.offset == null ? null : positionIn(source.unit, s.offset!);
       into.add(
         Finding.error(
           'AppState.${s.field} (${s.type}) has no '
-          '${p.relative(stateFile.path)}.',
+          '${repo.rel(stateFile.path)}.',
           // The state file is missing; anchor on where the field is declared.
           file: source.file.path,
-          line: at?.line,
-          column: at?.column,
+          at: positionIn(source.unit, s.offset),
         ),
       );
     } else if (!File(
@@ -52,7 +50,7 @@ void checkSubstates(FrxWorkspace repo, List<Finding> into) {
     ).existsSync()) {
       into.add(
         Finding.error(
-          '${p.relative(stateFile.path)} — freezed part missing (run '
+          '${repo.rel(stateFile.path)} — freezed part missing (run '
           'build_runner).',
           file: stateFile.path,
           fix: const BuildRunnerFix('business'),
@@ -106,7 +104,7 @@ void checkChangeLog(FrxWorkspace repo, List<Finding> into) {
     // then reported missing from it.
     into.add(
       Finding.warn(
-        '${p.relative(store.file.path)} has more than one list shaped like the '
+        '${repo.rel(store.file.path)} has more than one list shaped like the '
         'change log, so frx cannot tell which one it is — neither wires it nor '
         'checks it.',
         file: store.file.path,
@@ -144,8 +142,7 @@ void checkChangeLog(FrxWorkspace repo, List<Finding> into) {
           'the change log tests ${entry.field} and prints "${entry.label}", so '
           'the trace names something other than the field it watched.',
           file: store.file.path,
-          line: at.line,
-          column: at.column,
+          at: at,
         ),
       );
     } else if (!substates.contains(entry.field)) {
@@ -154,8 +151,7 @@ void checkChangeLog(FrxWorkspace repo, List<Finding> into) {
           'the change log names "${entry.label}", which AppState no longer '
           'composes.',
           file: store.file.path,
-          line: at.line,
-          column: at.column,
+          at: at,
         ),
       );
     }

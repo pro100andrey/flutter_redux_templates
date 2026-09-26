@@ -800,4 +800,46 @@ mixin WaitingAction on ReduxAction<AppState> {
       );
     });
   });
+
+  test('a path in a finding is named from the project root, wherever frx '
+      'ran', () async {
+    // In process the cwd is tools/ and the fixture a temp dir elsewhere: this
+    // is `doctor --root` from another directory. Named from the cwd, a path
+    // would read `../../tmp/…` here and `business/lib/…` from the root, and
+    // the editor, which runs from the root, would see neither.
+    const facade = 'business/lib/redux/selectors.dart';
+    final twice = fx
+        .read(facade)
+        .replaceFirst(
+          'String? get email => _state.logIn.email;',
+          'String? get email => _state.logIn.email;\n'
+              '  String? get address => _state.logIn.email;',
+        );
+    fx.file('app/lib/connectors/home_page_connector.dart').deleteSync();
+    fx
+      ..put('.claude/settings.json', '{ not json\n')
+      // Selected by the placement sweep's pre-filter, so the audit parses it.
+      ..put('ui/lib/stray.dart', 'extension type SelectStray(AppState _s) {\n')
+      ..put(facade, twice);
+
+    final messages = [for (final f in await findings()) '${f['message']}'];
+
+    String rel(String posix) => p.joinAll(posix.split('/'));
+    final connector = rel('app/lib/connectors/home_page_connector.dart');
+    final state = rel('business/lib/redux/log_in/models/log_in_state.dart');
+    for (final expected in [
+      'Route HomeRoute has no $connector.',
+      '${rel('.claude/settings.json')} is not valid JSON',
+      '${rel('ui/lib/stray.dart')} does not parse',
+      '${rel(facade)} — SelectLogIn',
+      '$state — freezed part missing',
+    ]) {
+      expect(messages, contains(startsWith(expected)), reason: '$messages');
+    }
+    // Not `contains('../')`: a dangling import's message quotes the import.
+    for (final message in messages) {
+      expect(message, isNot(startsWith('..')));
+      expect(message, isNot(contains(fx.root.path)));
+    }
+  });
 }

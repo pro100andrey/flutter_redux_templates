@@ -43,7 +43,7 @@ void checkAgentHooks(FrxWorkspace repo, List<Finding> into) {
   } on FormatException catch (e) {
     into.add(
       Finding.warn(
-        '${p.relative(settings.path)} is not valid JSON (${e.message}) — every '
+        '${repo.rel(settings.path)} is not valid JSON (${e.message}) — every '
         'hook it declares is silently off.',
         file: settings.path,
       ),

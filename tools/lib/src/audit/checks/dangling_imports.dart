@@ -39,14 +39,12 @@ void checkDanglingImports(FrxWorkspace repo, List<Finding> into) {
         continue;
       }
 
-      final at = positionInSource(source, offset);
       into.add(
         Finding.error(
           '${repo.rel(file.path)} imports '
           '"$value", which does not exist.',
           file: file.path,
-          line: at.line,
-          column: at.column,
+          at: positionInSource(source, offset),
         ),
       );
     }
