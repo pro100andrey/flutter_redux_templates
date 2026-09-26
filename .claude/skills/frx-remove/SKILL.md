@@ -50,7 +50,7 @@ frx remove <name> [--kind <kind>] --apply
     --diff                 Print a unified diff of the change.
     --[no-]format          Run `dart format` on the changed files.
                            (defaults to on)
-    --json                 Emit the changeset as JSON instead of the human report (with --dry-run it is marked not applied).
+    --json                 Emit the changeset as JSON instead of the human report (without --apply it is marked not applied).
     --root                 Repo root to search from.
 -b, --[no-]build-runner    Run build_runner in the artifact's package after writing.
 -k, --kind                 Force the target kind (default: auto-detect).

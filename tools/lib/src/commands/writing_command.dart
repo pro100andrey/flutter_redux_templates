@@ -141,7 +141,11 @@ abstract class WritingCommand extends Command<int> with NameArg {
         defaultsTo: true,
         help: 'Run `dart format` on the changed files.',
       )
-      ..addFlag('json', negatable: false, help: kMachineHelp)
+      ..addFlag(
+        'json',
+        negatable: false,
+        help: flags.applies == null ? kMachineHelp : kDestructiveMachineHelp,
+      )
       ..addOption('root', help: kRootHelp);
     if (flags.buildRunner) {
       argParser.addFlag(
