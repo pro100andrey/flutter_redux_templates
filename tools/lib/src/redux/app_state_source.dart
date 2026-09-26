@@ -217,14 +217,11 @@ class AppStateSource extends FileSource {
         'AppState redirecting factory constructor not found in "${file.path}".',
       ));
 
-  ConstructorDeclaration _initialFactory(ClassDeclaration cls) {
-    for (final c in cls.body.members.whereType<ConstructorDeclaration>()) {
-      if (c.name?.lexeme == 'initial') {
-        return c;
-      }
-    }
-    throw FrxRefusal('AppState.initial() factory not found in "${file.path}".');
-  }
+  ConstructorDeclaration _initialFactory(ClassDeclaration cls) =>
+      constructorNamed(cls.body, 'initial') ??
+      (throw FrxRefusal(
+        'AppState.initial() factory not found in "${file.path}".',
+      ));
 
   /// The argument list of the `AppState(...)` call inside `initial()`, whether
   /// or not it is `const`. An unresolved parse renders `const AppState(...)` as

@@ -171,7 +171,7 @@ class SelectorsSource extends FileSource {
       );
     }
 
-    final existing = _getters(ext.body, getterName).firstOrNull;
+    final existing = getterNamed(ext.body, getterName);
     if (existing != null) {
       // Retyping touches the return type and nothing else. The body is the
       // author's — a getter whose expression was hand-written must not be
@@ -308,7 +308,7 @@ class SelectorsSource extends FileSource {
       if (ext == null) {
         continue;
       }
-      final getter = _getters(ext.body, getterName).firstOrNull;
+      final getter = getterNamed(ext.body, getterName);
       if (getter == null || !taken.add(getter)) {
         continue;
       }
@@ -377,8 +377,8 @@ class SelectorsSource extends FileSource {
     final select = extensionTypeNamed(unit, SelectorShape.facadeType);
     final selectors = mixinNamed(unit, SelectorShape.mixinType);
     for (final getter in [
-      if (select != null) ..._getters(select.body, field),
-      if (selectors != null) ..._getters(selectors.body, field),
+      if (select != null) ?getterNamed(select.body, field),
+      if (selectors != null) ?getterNamed(selectors.body, field),
     ]) {
       edits.add(removeDeclaration(content, getter));
       changes.add('getter $field');
@@ -467,17 +467,8 @@ class SelectorsSource extends FileSource {
   /// Where the getter [name] of [selectorType] is declared, or null when the
   /// facade has no such getter — the anchor for a finding about it.
   int? getterOffset(String selectorType, String name) {
-    for (final ext in unit.declarations.whereType<ExtensionTypeDeclaration>()) {
-      if (ext.namePart.typeName.lexeme != selectorType) {
-        continue;
-      }
-
-      for (final m in _getters(ext.body, name)) {
-        return m.name.offset;
-      }
-    }
-
-    return null;
+    final ext = extensionTypeNamed(unit, selectorType);
+    return ext == null ? null : getterNamed(ext.body, name)?.name.offset;
   }
 
   /// The getters keyed on the action type [className] — every
@@ -570,10 +561,4 @@ class SelectorsSource extends FileSource {
     }
     return names;
   }
-
-  /// The getters called [name] among [body]'s members.
-  Iterable<MethodDeclaration> _getters(ClassBody body, String name) => body
-      .members
-      .whereType<MethodDeclaration>()
-      .where((m) => m.isGetter && m.name.lexeme == name);
 }

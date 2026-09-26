@@ -226,9 +226,7 @@ ViewModel? _readViewModelClass(ClassDeclaration decl) {
     equality: stated.names,
     equalityMentions: stated.mentions,
     equalityReadable: stated.readable,
-    declaresOwnEquals: decl.body.members.whereType<MethodDeclaration>().any(
-      (m) => m.name.lexeme == '==',
-    ),
+    declaresOwnEquals: methodNamed(decl.body, '==') != null,
   );
 }
 
@@ -319,26 +317,18 @@ _Equality _equality(
 /// is left as unknown (an empty list) rather than half-read, so the lint stays
 /// quiet instead of guessing wrong.
 _Equality _props(ClassDeclaration decl) {
-  for (final m in decl.body.members.whereType<MethodDeclaration>()) {
-    if (!m.isGetter || m.name.lexeme != 'props') {
-      continue;
-    }
-
-    final body = m.body;
-    final expr = switch (body) {
-      ExpressionFunctionBody(:final expression) => expression,
-      BlockFunctionBody(:final block) => switch (block.statements) {
-        [ReturnStatement(:final expression?)] => expression,
-        _ => null,
-      },
+  // No `props` getter, and no `equals:` before it: the class states no
+  // equality at all, which is not the same as stating one frx cannot read —
+  // but both leave the rule with nothing to check, so both are unreadable.
+  final expr = switch (getterNamed(decl.body, 'props')?.body) {
+    ExpressionFunctionBody(:final expression) => expression,
+    BlockFunctionBody(:final block) => switch (block.statements) {
+      [ReturnStatement(:final expression?)] => expression,
       _ => null,
-    };
-    return expr == null ? const _Equality.unreadable() : _identifiersIn(expr);
-  }
-  // No `equals:` and no `props`: the class states no equality at all, which is
-  // not the same as stating one frx cannot read — but both leave the rule with
-  // nothing to check, so both are unreadable here.
-  return const _Equality.unreadable();
+    },
+    _ => null,
+  };
+  return expr == null ? const _Equality.unreadable() : _identifiersIn(expr);
 }
 
 /// What a written equality list actually compares.

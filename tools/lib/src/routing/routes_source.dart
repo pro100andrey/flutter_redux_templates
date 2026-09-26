@@ -4,6 +4,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 
 import '../ast/construction.dart';
+import '../ast/declarations.dart';
 import '../ast/directives.dart';
 import '../ast/file_source.dart';
 import '../ast/function_bodies.dart';
@@ -329,11 +330,7 @@ class RoutesSource extends FileSource {
 
   /// The `[...]` literal returned by `AppRouter`'s `routes` getter.
   ListLiteral _routesList(CompilationUnit unit) {
-    final router = classIn(unit, 'AppRouter');
-    final getter = router.body.members
-        .whereType<MethodDeclaration>()
-        .where((m) => m.isGetter && m.name.lexeme == 'routes')
-        .firstOrNull;
+    final getter = getterNamed(classIn(unit, 'AppRouter').body, 'routes');
     if (getter == null) {
       throw FrxRefusal('AppRouter.routes getter not found in "${file.path}".');
     }

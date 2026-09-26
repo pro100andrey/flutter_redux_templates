@@ -272,16 +272,10 @@ class NavSource {
 
   /// The `_Vm(...)` that `fromStore` returns.
   static Construction? _vmCreation(ClassDeclaration factory) {
-    for (final m in factory.body.members.whereType<MethodDeclaration>()) {
-      if (m.name.lexeme != 'fromStore') {
-        continue;
-      }
-
-      final made = Construction.of(resultOf(m.body));
-      if (made != null && made.fullName == '_Vm') {
-        return made;
-      }
-    }
-    return null;
+    final fromStore = methodNamed(factory.body, 'fromStore');
+    final made = fromStore == null
+        ? null
+        : Construction.of(resultOf(fromStore.body));
+    return made != null && made.fullName == '_Vm' ? made : null;
   }
 }

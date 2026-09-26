@@ -130,6 +130,45 @@ Map<String, String> fieldTypesOf(ClassDeclaration cls) {
   return types;
 }
 
+/// The getter called [name] among [body]'s members, or null.
+///
+/// [body] rather than the declaration, because a class, a mixin and an
+/// extension type each hold one and nothing else in common: `routes` on the
+/// router, `props` on a view-model, a selector on its facade type.
+MethodDeclaration? getterNamed(ClassBody body, String name) =>
+    _methodNamed(body, name, (m) => m.isGetter);
+
+/// The method called [name] among [body]'s members — neither a getter nor a
+/// setter — or null. An operator counts: `==` finds `operator ==`.
+MethodDeclaration? methodNamed(ClassBody body, String name) =>
+    _methodNamed(body, name, (m) => !m.isGetter && !m.isSetter);
+
+MethodDeclaration? _methodNamed(
+  ClassBody body,
+  String name,
+  bool Function(MethodDeclaration) kind,
+) {
+  for (final m in body.members.whereType<MethodDeclaration>()) {
+    if (m.name.lexeme == name && kind(m)) {
+      return m;
+    }
+  }
+
+  return null;
+}
+
+/// The named constructor [name] among [body]'s members — `initial` for
+/// `AppState.initial()` — or null.
+ConstructorDeclaration? constructorNamed(ClassBody body, String name) {
+  for (final c in body.members.whereType<ConstructorDeclaration>()) {
+    if (c.name?.lexeme == name) {
+      return c;
+    }
+  }
+
+  return null;
+}
+
 /// Whether [cls] declares an instance or static field called [name].
 bool declaresField(ClassDeclaration cls, String name) => cls.body.members
     .whereType<FieldDeclaration>()
