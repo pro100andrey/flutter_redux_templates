@@ -31,7 +31,6 @@ mixin FileRemoval on WritingCommand {
   /// the facade is not touched.
   WritePlan removeFiles(
     RemovableArtifact a, {
-    required bool apply,
     FrxWorkspace? repo,
   }) {
     final facade = a.kind == .action && repo != null
@@ -56,8 +55,6 @@ mixin FileRemoval on WritingCommand {
                 facade.readers,
               );
             },
-      previewOnly: !apply,
-      previewNotice: kPreviewNotice,
       closing: [
         '✓ Removed ${a.kind.flag} "${a.className}".',
         if (a.dangles != null) '  Note: ${a.dangles}.',

@@ -36,7 +36,6 @@ mixin SelectorRemoval on WritingCommand {
     FrxWorkspace repo,
     String raw, {
     required String? state,
-    required bool apply,
   }) => inSourceIndex(() {
     if (raw.isEmpty) {
       refuse('Which selector? Pass `SelectTheme.isWaiting`.');
@@ -112,7 +111,6 @@ mixin SelectorRemoval on WritingCommand {
         wiring.narrate();
         narrateLeftInPlace('Still reads ".$getter"', outside);
       },
-      previewOnly: !apply,
     );
   });
 

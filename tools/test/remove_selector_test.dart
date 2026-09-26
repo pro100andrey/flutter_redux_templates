@@ -1,6 +1,7 @@
 import 'package:test/test.dart';
 
 import 'support/fixture.dart';
+import 'support/in_process.dart';
 
 /// `frx remove --kind selector` — the other half of `add-selector`.
 ///
@@ -64,6 +65,22 @@ void main() {
     expect(res.exitCode, 0, reason: '${res.stderr}');
     expect(selectors(), before);
     expect(res.stdout, contains('SelectLogIn.email'));
+  });
+
+  test('a preview says how to apply it, as every removal does', () async {
+    // Preview mode and its notice were two fields a planner had to set
+    // together; this one set the first, and told a user who had passed no
+    // --dry-run that it had been a dry run.
+    final res = await runInProcess(fx, [
+      'remove',
+      'SelectLogIn.email',
+      '--kind',
+      'selector',
+    ]);
+
+    expect(res.exitCode, 0, reason: res.stderr);
+    expect(res.stdout, contains('re-run with --apply'));
+    expect(res.stdout, isNot(contains('Dry run')));
   });
 
   test('refuses while another getter on the facade reads it', () async {

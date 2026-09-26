@@ -34,25 +34,45 @@ import 'options.dart';
 // imports the base and has it.
 export '../engine/write_path.dart' show WritePlan;
 
-/// Which of the optional writing flags a command takes.
+/// Which of the optional writing flags a command takes, and its stance on
+/// writing at all.
 ///
 /// `--format`, `--json` and `--root` are not here: every writing command takes
 /// all three, and making them optional is how `list-substates` ended up with
 /// its own drifted help text for `--root`.
 class WriteFlags {
+  /// A command that writes when it is run: `--dry-run` shows the plan instead,
+  /// and [force] offers `--force` to overwrite what is already there.
   const WriteFlags({
-    this.dryRun = true,
     this.force = true,
     this.diff = false,
     this.buildRunner = false,
-  });
+  }) : applies = null;
 
-  /// Print the plan and write nothing.
+  /// A command that takes something away, so it previews by *default* and
+  /// writes on `--apply` — the inverse of `--dry-run`, and a difference in
+  /// stance rather than in spelling.
   ///
-  /// Off for the destructive commands, which preview by *default* and write on
-  /// `--apply` — the inverse, and a difference in stance rather than in
-  /// spelling.
-  final bool dryRun;
+  /// `--force` is accepted too, unadvertised, as the spelling `--apply`
+  /// replaced: for the scaffolders it means "overwrite what is there", and
+  /// spelling "actually do it" the same way made `add-page --force` and
+  /// `remove --force` opposites. Here it means only that, so it cannot also
+  /// let a collision through.
+  ///
+  /// [applies] finishes the help of `--apply` — `the removal (delete files +
+  /// unwire)`.
+  const WriteFlags.destructive({
+    required String this.applies,
+    this.diff = false,
+    this.buildRunner = false,
+  }) : force = false;
+
+  /// What `--apply` carries out, for its help; null for a command that writes
+  /// without being asked twice.
+  final String? applies;
+
+  /// Whether this command previews unless told to `--apply`.
+  bool get destructive => applies != null;
 
   /// Overwrite files that already exist.
   final bool force;
@@ -65,24 +85,15 @@ class WriteFlags {
   final bool buildRunner;
 }
 
-/// What a destructive command says when it has only shown you the plan.
-///
-/// `remove` and `rename` preview by default and write on `--apply`, the inverse
-/// of the scaffolders' `--dry-run`, so they cannot use the default notice.
-const kPreviewNotice = 'Preview only — re-run with --apply to apply.';
+/// What a scaffolder's `--dry-run` ends on, when there is no machine report to
+/// print instead.
+const _dryRunNotice = 'Dry run — nothing written.';
 
-/// Whether a destructive command was told to go through with it.
+/// What a destructive command ends on when it has only shown you the plan.
 ///
-/// Two spellings, because `--force` is the retired one and still answers.
-///
-/// **Gated on the command declaring `--apply`, and that is the whole safety of
-/// it.** `--force` means "actually do it" on the two destructive commands and
-/// "overwrite what is already there" on every scaffolder. A command with no
-/// `--apply` cannot get `true` out of this, so `frx add-page Home --force`
-/// cannot come to mean "apply".
-bool applying(ArgResults results) =>
-    results.options.contains('apply') &&
-    (results.flag('apply') || results.flag('force'));
+/// It cannot say the scaffolders' "dry run": nobody asked for one, and the
+/// flag that goes through with it is a different one.
+const kPreviewNotice = 'Preview only — re-run with --apply to apply.';
 
 /// The base every file-writing command is built on.
 abstract class WritingCommand extends Command<int> with NameArg {
@@ -94,7 +105,7 @@ abstract class WritingCommand extends Command<int> with NameArg {
     //
     // A command's own options come after, which is where all but `add-widget`
     // already put them; that one's help really did change.
-    if (flags.dryRun) {
+    if (!flags.destructive) {
       argParser.addFlag(
         'dry-run',
         negatable: false,
@@ -137,6 +148,18 @@ abstract class WritingCommand extends Command<int> with NameArg {
       );
     }
     describeArgs(argParser);
+    // After the command's own options, which is where `remove` has always
+    // listed them.
+    if (flags.applies case final what?) {
+      argParser
+        ..addFlag(
+          'apply',
+          abbr: 'a',
+          negatable: false,
+          help: 'Apply $what. Without it the plan is only previewed.',
+        )
+        ..addFlag('force', abbr: 'f', negatable: false, hide: true);
+    }
   }
 
   /// Which optional flags this command takes. Override to opt in or out.
@@ -220,7 +243,7 @@ abstract class WritingCommand extends Command<int> with NameArg {
         build:
             plan.build ?? (flags.buildRunner ? _generateWhatWasWritten : null),
       ),
-      _optionsFor(results, plan),
+      _optionsFor(results),
       // Always, when the command has a workspace in hand: it is a no-op unless
       // the repo opted into the docs export, and leaving each command to judge
       // whether its edit *could* have moved a route is what let `remove`
@@ -229,17 +252,28 @@ abstract class WritingCommand extends Command<int> with NameArg {
     );
   }
 
+  /// Whether [results] carry the plan out rather than only show it.
+  ///
+  /// A destructive command writes on `--apply` or its retired spelling
+  /// `--force`; every other one unless `--dry-run`. Read off [flags], so a
+  /// command's `--force` means the one thing its stance gives it.
+  bool applying(ArgResults results) => flags.destructive
+      ? results.flag('apply') || results.flag('force')
+      : !results.flag('dry-run');
+
   /// What the command line asked for, read off the flags this command
   /// declared — each in the one meaning [flags] gave it.
   ///
   /// `--force` is "overwrite" only when the base declared it. `add-field`
-  /// declares its own, meaning "retype the field", and `remove` a hidden one
-  /// meaning "apply"; neither lets a file already there be replaced.
-  WriteOptions _optionsFor(ArgResults results, WritePlan plan) => WriteOptions(
+  /// declares its own, meaning "retype the field", and a destructive command's
+  /// means "apply"; neither lets a file already there be replaced.
+  WriteOptions _optionsFor(ArgResults results) => WriteOptions(
     command: name,
-    preview: plan.previewOnly ?? (flags.dryRun && results.flag('dry-run'))
-        ? plan.previewNotice
-        : null,
+    preview: applying(results)
+        ? null
+        : flags.destructive
+        ? kPreviewNotice
+        : _dryRunNotice,
     overwrite: flags.force ? results.flag('force') : null,
     diff: flags.diff && results.flag('diff'),
     format: results.flag('format'),

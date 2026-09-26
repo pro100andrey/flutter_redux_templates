@@ -20,9 +20,8 @@ mixin PageRemoval on WritingCommand {
   WritePlan removePage(
     Casing name,
     RoutesSource routes,
-    FrxWorkspace repo, {
-    required bool apply,
-  }) {
+    FrxWorkspace repo,
+  ) {
     final a = PageArtifact(name);
     // Where the router finds it, which is where doctor and the route map look:
     // a connector moved into a subfolder is the page's all the same. The flat
@@ -75,8 +74,6 @@ mixin PageRemoval on WritingCommand {
           console.err.writeln('⚠ $w');
         }
       },
-      previewOnly: !apply,
-      previewNotice: kPreviewNotice,
       closing: '✓ Removed page "${name.pascal}".',
       // The deleted page lives in `ui`, but build_runner runs in `app`.
       build: (_) => BuildStep.cleanBuild(

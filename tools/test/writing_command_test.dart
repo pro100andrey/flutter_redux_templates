@@ -121,6 +121,26 @@ void main() {
       );
     });
 
+    test('a destructive command previews unless told to --apply', () async {
+      final probe = File(p.join(fx.root.path, 'probe.txt'));
+      final preview = await run(_Destructive(), []);
+      expect(preview.exitCode, 0);
+      expect(preview.stdout, contains('re-run with --apply'));
+      expect(probe.existsSync(), isFalse);
+
+      expect((await run(_Destructive(), ['--apply'])).exitCode, 0);
+      expect(probe.existsSync(), isTrue);
+    });
+
+    test('its --force is the old --apply, and not an overwrite', () async {
+      final probe = File(p.join(fx.root.path, 'probe.txt'))
+        ..writeAsStringSync('mine\n');
+      final res = await run(_Destructive(), ['--force']);
+      expect(res.exitCode, 70, reason: 'applied, and refused at the guard');
+      expect(res.stderr, isNot(contains(kOverwriteHint)));
+      expect(probe.readAsStringSync(), 'mine\n');
+    });
+
     test('--json emits the changeset and nothing else', () async {
       final res = await run(_Probe(), ['--json']);
       final json = jsonDecode(res.stdout) as Map<String, dynamic>;
@@ -329,6 +349,15 @@ class _OwnForce extends _Probe {
   @override
   void describeArgs(ArgParser parser) =>
       parser.addFlag('force', negatable: false, help: 'Not an overwrite.');
+}
+
+/// Writes the probe file only when told to `--apply`, as `remove` does.
+class _Destructive extends _Probe {
+  @override
+  String get name => 'destructive';
+
+  @override
+  WriteFlags get flags => const WriteFlags.destructive(applies: 'the probe');
 }
 
 /// Refuses, to pin the one way of saying so.

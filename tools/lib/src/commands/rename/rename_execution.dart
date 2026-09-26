@@ -33,7 +33,7 @@ Future<int> executeRename(
   ArgResults results, {
   required String command,
 }) async {
-  final goingThrough = applying(results);
+  final goingThrough = results.flag('apply') || results.flag('force');
   final asJson = results.flag('json');
   final repoRoot = plan.repoRoot;
 

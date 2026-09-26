@@ -42,7 +42,6 @@ mixin FieldRemoval on WritingCommand {
     Casing name,
     FrxWorkspace repo, {
     required String? state,
-    required bool apply,
   }) => inSourceIndex(() {
     // One snapshot for the whole plan. Without a scope every lookup builds its
     // own index, and this plan reads the same state file five times and parses
@@ -161,8 +160,6 @@ mixin FieldRemoval on WritingCommand {
         wiring.narrate();
         narrateLeftInPlace('Still names "$field"', holders);
       },
-      previewOnly: !apply,
-      previewNotice: kPreviewNotice,
       closing:
           '✓ Removed field "$field" from ${artifact.stateType}'
           '${hasSetter ? ' (with its setter action)' : ''}.\n'

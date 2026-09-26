@@ -48,8 +48,6 @@ class WritePlan {
     this.build,
     this.closing,
     this.relativeTo,
-    this.previewOnly,
-    this.previewNotice = 'Dry run — nothing written.',
   });
 
   /// This plan with [narrate] or [build] replaced — for a caller that says
@@ -62,8 +60,6 @@ class WritePlan {
         build: build ?? this.build,
         closing: closing,
         relativeTo: relativeTo,
-        previewOnly: previewOnly,
-        previewNotice: previewNotice,
       );
 
   /// The whole change, applied together or not at all.
@@ -94,13 +90,6 @@ class WritePlan {
 
   /// Root to print paths relative to.
   final String? relativeTo;
-
-  /// Forces preview mode regardless of `--dry-run`, for the destructive
-  /// commands that write only on `--apply`.
-  final bool? previewOnly;
-
-  /// What a preview says when there is no machine report to print instead.
-  final String previewNotice;
 }
 
 /// How a command was asked to carry its plan out: its flags, read by the

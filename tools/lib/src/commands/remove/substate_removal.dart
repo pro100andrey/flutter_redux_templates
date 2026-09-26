@@ -21,9 +21,8 @@ mixin SubstateRemoval on WritingCommand {
   WritePlan removeSubstate(
     Casing name,
     AppStateSource appState,
-    FrxWorkspace repo, {
-    required bool apply,
-  }) {
+    FrxWorkspace repo,
+  ) {
     final a = SubstateArtifact(name);
     final substateDir = a.dir(appState.reduxDir);
     // Guard: only delete the folder if it really holds this substate's state
@@ -98,8 +97,6 @@ mixin SubstateRemoval on WritingCommand {
         console.out.writeln();
         wiring.narrate();
       },
-      previewOnly: !apply,
-      previewNotice: kPreviewNotice,
       closing:
           '✓ Removed substate "${name.pascal}".\n'
           '  Note: code elsewhere that dispatched its actions or read its '

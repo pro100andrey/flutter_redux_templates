@@ -59,15 +59,11 @@ class RemoveCommand extends WritingCommand
   @override
   List<String> get aliases => ['rm'];
 
-  /// No `--dry-run`: a destructive command previews by *default* and writes on
-  /// `--apply`, which is a difference in stance rather than in spelling.
-  ///
-  /// No `--force` either — not because it has none, but because the one it has
-  /// is not the base's. Declared below, where its own meaning is.
+  /// Destructive: it previews unless told to `--apply`. See
+  /// [WriteFlags.destructive] for what that makes of `--force`.
   @override
-  WriteFlags get flags => const WriteFlags(
-    dryRun: false,
-    force: false,
+  WriteFlags get flags => const WriteFlags.destructive(
+    applies: 'the removal (delete files + unwire)',
     diff: true,
     buildRunner: true,
   );
@@ -98,22 +94,7 @@ class RemoveCommand extends WritingCommand
         help:
             'For --kind action / field: the substate that owns it, when the '
             'name is used under more than one.',
-      )
-      // `--apply`, not `--force`: for the scaffolders `--force` means
-      // "overwrite what is there", and spelling "actually do it" the same way
-      // made `add-page --force` and `remove --force` opposites. `--force` stays
-      // accepted so existing scripts keep working, but it is not the name — and
-      // that is why it is declared here rather than taken from the base, whose
-      // `--force` is the other meaning.
-      ..addFlag(
-        'apply',
-        abbr: 'a',
-        negatable: false,
-        help:
-            'Apply the removal (delete files + unwire). Without it the plan is '
-            'only previewed.',
-      )
-      ..addFlag('force', abbr: 'f', negatable: false, hide: true);
+      );
   }
 
   /// The file kinds by their `--kind` spelling.
@@ -132,7 +113,6 @@ class RemoveCommand extends WritingCommand
   WritePlan _plan(FrxWorkspace repo, ArgResults results) {
     final forced = results['kind'] as String?;
     final state = results['state'] as String?;
-    final apply = applying(results);
 
     // Before `requireName`, which is the whole reason this branch is first:
     // the address `graph` and `doctor` print is `SelectTheme.isWaiting`, and
@@ -144,7 +124,6 @@ class RemoveCommand extends WritingCommand
         repo,
         requireArgs(results).single,
         state: state,
-        apply: apply,
       );
     }
 
@@ -157,7 +136,7 @@ class RemoveCommand extends WritingCommand
     // before the wiring sources are located, because a field lives entirely in
     // `business`: a project with no router can still lose one.
     if (forced == 'field') {
-      return removeField(name, repo, state: state, apply: apply);
+      return removeField(name, repo, state: state);
     }
 
     // Forced to a file kind: there is no wiring to consult, so the wiring
@@ -171,7 +150,7 @@ class RemoveCommand extends WritingCommand
         }
         refuse(notFound(kind, name, state));
       }
-      return removeFiles(found, apply: apply, repo: repo);
+      return removeFiles(found, repo: repo);
     }
 
     // The substates declaring a field of this name, asked at most once: the
@@ -228,7 +207,7 @@ class RemoveCommand extends WritingCommand
       }
 
       if (matched.length == 1) {
-        return removeFiles(matched.single, apply: apply, repo: repo);
+        return removeFiles(matched.single, repo: repo);
       }
     }
 
@@ -265,14 +244,12 @@ class RemoveCommand extends WritingCommand
         resolver.appState ??
             refuse('Could not locate app_state.dart to remove a substate.'),
         repo,
-        apply: apply,
       ),
       .page => removePage(
         name,
         resolver.routes ??
             refuse('Could not locate app_router.dart to remove a page.'),
         repo,
-        apply: apply,
       ),
     };
   }
