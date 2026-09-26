@@ -131,15 +131,12 @@ class AppStateSource extends FileSource {
     final edits = <Edit>[];
     final changes = <String>[];
 
-    // 1) factory parameter, before `wait` (kept last) or appended.
-    // Named params live inside `{ }`, whose `}` (rightDelimiter) sits *before*
-    // the `)` — an empty list must close against the `}`, or the parameter
-    // lands outside the group.
+    // 1) factory parameter, before `wait` (kept last) or appended — opening
+    // the named group when an empty `AppState()` has none.
     edits.add(
-      insertIntoList(
-        elements: params.parameters,
-        closer: params.rightDelimiter ?? params.rightParenthesis,
-        element: 'required $type $field',
+      insertNamedParameter(
+        params,
+        'required $type $field',
         before: parameterNamed(params, 'wait'),
       ),
     );
@@ -173,15 +170,13 @@ class AppStateSource extends FileSource {
     final (source: content, :unit) = snapshotToEdit;
     final appState = _appStateClass(unit);
 
-    final param = parameterNamed(
-      _redirectingFactory(appState).parameters,
-      field,
-    );
+    final params = _redirectingFactory(appState).parameters;
+    final param = parameterNamed(params, field);
     if (param == null) {
       return Unwired.absent(content);
     }
 
-    final edits = <Edit>[removeListItem(content, param)];
+    final edits = <Edit>[removeParameter(content, params, param)];
     final changes = <String>['factory field: $field'];
 
     // The `<field>: <type>()` entry in `initial()`.

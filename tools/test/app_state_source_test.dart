@@ -93,6 +93,41 @@ abstract class AppState with _$AppState {
     expect(source.readSubstates().map((s) => s.field), ['logIn', 'profile']);
   });
 
+  test('wire onto an empty factory opens the named group', () {
+    // Inserted straight into `()`, `required ProfileState profile` is a
+    // positional parameter, which does not parse.
+    source.file.writeAsStringSync(r'''
+@freezed
+abstract class AppState with _$AppState {
+  const factory AppState() = _AppState;
+
+  factory AppState.initial() => const AppState();
+}
+''');
+    final r = source.wireSubstate(
+      field: 'profile',
+      type: 'ProfileState',
+      importPath: 'profile/models/profile_state.dart',
+    );
+    expect(r.source, contains('AppState({required ProfileState profile})'));
+    expectParses(r.source);
+  });
+
+  test('unwire of the last field takes the group with it', () {
+    // `({})` does not parse.
+    source.file.writeAsStringSync(r'''
+@freezed
+abstract class AppState with _$AppState {
+  const factory AppState({required LogInState logIn}) = _AppState;
+
+  factory AppState.initial() => const AppState(logIn: LogInState());
+}
+''');
+    final r = source.unwireSubstate(field: 'logIn');
+    expect(r.source, contains('const factory AppState() = _AppState;'));
+    expectParses(r.source);
+  });
+
   test('wire is idempotent for an already-composed field', () {
     final r = source.wireSubstate(
       field: 'logIn',

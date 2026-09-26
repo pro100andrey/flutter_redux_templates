@@ -3,6 +3,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:test/test.dart';
 import 'package:tools/src/ast/ast_edit.dart';
+import 'package:tools/src/util/refusal.dart';
 
 import 'support/parses.dart';
 
@@ -417,6 +418,99 @@ void main() {
         removeDirective(src, unit.directives.first),
       ]);
       expect(out, "/// The models.\nimport 'package:b/b.dart';\n");
+    });
+  });
+
+  group('parameters', () {
+    // Every shape a hand-written constructor or factory can have: the
+    // editors only ever wrote the all-named one, and every other shape came
+    // out as source that does not parse, or as the wrong parameter gone.
+    FormalParameterList listOf(String src) =>
+        _firstOf<FormalParameterList>(src);
+
+    String insert(String params, {String? before}) {
+      final src = 'class C { C$params; }\n';
+      final list = listOf(src);
+      final anchor = before == null
+          ? null
+          : list.parameters.firstWhere((p) => p.name?.lexeme == before);
+      final out = applyEdits(src, [
+        insertNamedParameter(list, 'int? x', before: anchor),
+      ]);
+      expectParses(out);
+      return out.substring('class C { C'.length, out.length - '; }\n'.length);
+    }
+
+    String remove(String params, String name) {
+      final src = 'class C { C$params; }\n';
+      final list = listOf(src);
+      final out = applyEdits(src, [
+        removeParameter(
+          src,
+          list,
+          list.parameters.firstWhere((p) => p.name?.lexeme == name),
+        ),
+      ]);
+      expectParses(out);
+      return out.substring('class C { C'.length, out.length - '; }\n'.length);
+    }
+
+    group('insertNamedParameter', () {
+      test('opens a group in an empty list', () {
+        expect(insert('()'), '({int? x})');
+      });
+
+      test('opens one after a positional parameter, with a comma', () {
+        // At `)` with no comma: `(int id{int? x})`.
+        expect(insert('(int id)'), '(int id, {int? x})');
+      });
+
+      test('after a positional one that has a trailing comma', () {
+        // A comma after the group does not parse.
+        expect(insert('(int id,)'), '(int id, {int? x})');
+      });
+
+      test('joins an existing group', () {
+        expect(insert('(int id, {int? a})'), '(int id, {int? a, int? x})');
+      });
+
+      test('ahead of a parameter that has to stay last', () {
+        expect(
+          insert('({int? a, int? key})', before: 'key'),
+          '({int? a, int? x, int? key})',
+        );
+      });
+
+      test('refuses a list with an optional positional group', () {
+        // Dart allows `[…]` or `{…}`, never both.
+        expect(() => insert('([int? id])'), throwsA(isA<FrxRefusal>()));
+      });
+    });
+
+    group('removeParameter', () {
+      test('a positional one leaves the named group alone', () {
+        // Grouped by `isNamed` alone, the positional counted as the last of
+        // its group and the named `{…}` went instead.
+        expect(
+          remove('(int id, {String? fallback})', 'id'),
+          '( {String? fallback})',
+        );
+      });
+
+      test('the last named one takes its group and the comma before it', () {
+        expect(remove('(int id, {String? fallback})', 'fallback'), '(int id)');
+        expect(remove('({required int a})', 'a'), '()');
+      });
+
+      test('the last optional positional one takes its brackets', () {
+        // An empty `[]` does not parse.
+        expect(remove('([int? id])', 'id'), '()');
+        expect(remove('(int a, [int? id])', 'id'), '(int a)');
+      });
+
+      test('one of several keeps the group', () {
+        expect(remove('({int? a, int? b})', 'a'), '({ int? b})');
+      });
     });
   });
 

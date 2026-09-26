@@ -111,7 +111,7 @@ class NavSource {
       throw const FrxRefusal('`_Vm` has no constructor to add the callback to');
     }
     edits
-      ..add(_namedParamInsertion(ctor, 'required this.$callback'))
+      ..add(insertNamedParameter(ctor.parameters, 'required this.$callback'))
       ..add(appendMember(vm.body, '\nfinal $signature $callback;'));
     changes.add('_Vm.$callback ($signature)');
 
@@ -206,16 +206,14 @@ class NavSource {
     }
 
     final signature = _signature(params);
-    // Before `super.key`, which convention keeps last.
-    final superKey = _namedParams(
-      ctor,
-    ).where((p) => p.name?.lexeme == 'key').firstOrNull;
     return Edited(
       source: applyEdits(content, [
-        if (superKey != null)
-          Edit.insert(superKey.offset, 'required this.$callback, ')
-        else
-          _namedParamInsertion(ctor, 'required this.$callback'),
+        // Before `super.key`, which convention keeps last.
+        insertNamedParameter(
+          ctor.parameters,
+          'required this.$callback',
+          before: parameterNamed(ctor.parameters, 'key'),
+        ),
         appendMember(cls.body, '\nfinal $signature $callback;'),
       ]),
       changes: ['$pageClass.$callback ($signature)'],
@@ -228,47 +226,6 @@ class NavSource {
 
   static ConstructorDeclaration? _constructor(ClassDeclaration c) =>
       c.body.members.whereType<ConstructorDeclaration>().firstOrNull;
-
-  /// The named parameters of [ctor] — the `{…}` group a callback joins.
-  static Iterable<FormalParameter> _namedParams(ConstructorDeclaration ctor) =>
-      ctor.parameters.parameters.where((p) => p.isNamed);
-
-  /// Splices a named parameter into [ctor], opening a `{…}` group when the
-  /// constructor has none.
-  ///
-  /// `_Vm()` takes nothing at all, and inserting into its parameter list
-  /// straight makes the parameter *positional* — `_Vm(required this.onTap)`,
-  /// which does not parse. Every generated `_Vm` starts out that way, so this
-  /// is the common case rather than the corner one.
-  static Edit _namedParamInsertion(
-    ConstructorDeclaration ctor,
-    String element,
-  ) {
-    final params = ctor.parameters;
-    final named = _namedParams(ctor).toList();
-    if (named.isNotEmpty) {
-      return insertIntoList(
-        elements: named,
-        closer: params.rightDelimiter ?? params.rightParenthesis,
-        element: element,
-      );
-    }
-    // Dart forbids a constructor from having both an `[optional]` group and a
-    // named one, so there is no correct place to put this — appending after
-    // the last parameter would splice it inside the brackets and produce
-    // source that does not parse. Refused rather than mangled, like a
-    // connector frx did not write.
-    if (params.parameters.any((p) => p.isOptionalPositional)) {
-      throw FrxRefusal(
-        'the constructor takes optional positional parameters, which Dart '
-        'does not allow alongside named ones — add `$element` by hand',
-      );
-    }
-    final positional = params.parameters;
-    return positional.isEmpty
-        ? Edit.insert(params.rightParenthesis.offset, '{$element}')
-        : Edit.insert(positional.last.end, ', {$element}');
-  }
 
   /// The `_Vm(...)` that `fromStore` returns.
   static Construction? _vmCreation(ClassDeclaration factory) {

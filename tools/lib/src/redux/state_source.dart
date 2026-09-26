@@ -61,19 +61,7 @@ class StateSource extends FileSource {
     }
 
     final decl = _declaration(type, name, defaultExpr);
-    final delimiter = params.rightDelimiter;
-    final edits = <Edit>[
-      // A factory with no named group at all has to grow one; from there the
-      // shared comma rule applies.
-      if (delimiter == null)
-        Edit.insert(params.rightParenthesis.offset, '{$decl}')
-      else
-        insertIntoList(
-          elements: params.parameters,
-          closer: delimiter,
-          element: decl,
-        ),
-    ];
+    final edits = <Edit>[insertNamedParameter(params, decl)];
 
     // Imports the field's type needs, each in sorted position in its section.
     final added = addImports(
@@ -112,9 +100,7 @@ class StateSource extends FileSource {
       return Unwired.absent(content);
     }
 
-    final edit = _emptiesItsGroup(params, param)
-        ? _removeGroup(content, params)
-        : removeListItem(content, param);
+    final edit = removeParameter(content, params, param);
 
     // Pruned after the removal, never before: whether the import is still
     // needed is a question about the text that remains.
@@ -123,41 +109,6 @@ class StateSource extends FileSource {
       source: pruned.source,
       changes: ['field: ${param.toSource()}', ...pruned.changes],
     );
-  }
-
-  /// Whether `param` is the last one inside its delimiters — the `{…}` of a
-  /// named group or the `[…]` of an optional positional one.
-  ///
-  /// Counted within the group, not across the list. `parameters.length == 1`
-  /// reads as the same question and is a different one: for
-  /// `const factory CheckoutState(int id, {Payment? fallback})` it counts two
-  /// and leaves `(int id, {})` behind — an empty group does not parse, and the
-  /// file this writes is one the guard will not let anybody repair by hand.
-  static bool _emptiesItsGroup(FormalParameterList params, FormalParameter p) {
-    if (params.leftDelimiter == null || params.rightDelimiter == null) {
-      return false;
-    }
-
-    final group = params.parameters.where(
-      (other) => other.isNamed == p.isNamed,
-    );
-    return group.length == 1;
-  }
-
-  /// Removes a group's delimiters and everything in them, taking the comma that
-  /// separated it from the positional parameters before it.
-  ///
-  /// `(int id, {Payment? fallback})` → `(int id)`. Leaving the comma parses —
-  /// a trailing comma is legal — but writes `(int id, )` into a file that is
-  /// only formatted when `--format` is on.
-  static Edit _removeGroup(String source, FormalParameterList params) {
-    var start = params.leftDelimiter!.offset;
-    final before = indentationStart(source, start);
-    if (before > 0 && source[before - 1] == ',') {
-      start = before - 1;
-    }
-
-    return .replace(start, params.rightDelimiter!.end, '');
   }
 
   /// The members of [className] whose source still names [field] — a computed

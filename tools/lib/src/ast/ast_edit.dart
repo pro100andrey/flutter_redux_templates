@@ -8,6 +8,7 @@ library;
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 
+import '../util/refusal.dart';
 import 'directives.dart';
 import 'source_index.dart';
 
@@ -133,6 +134,82 @@ List<Edit> removeListItems(String source, Iterable<AstNode> nodes) {
     first = last + 1;
   }
   return edits;
+}
+
+/// Splices the named parameter [element] into [params] — a constructor's or a
+/// factory's — opening a `{…}` group when there is none.
+///
+/// [insertIntoList] is right only once the group exists. Before that, the
+/// list's own elements are the positional parameters, and spliced among them a
+/// `required T x` is positional — which does not parse — or, at `)` after
+/// `int id`, fuses: `(int id{String? note})`. An empty `()` is every
+/// generated `_Vm`'s shape, and frx's own removal of a last named field leaves
+/// the positional one.
+///
+/// [before] puts it ahead of a named parameter that has to stay last —
+/// `super.key`, `wait`.
+///
+/// Throws [FrxRefusal] for a list with an `[optional]` group: Dart allows that
+/// or a named one, never both, so there is no place the parameter could go.
+Edit insertNamedParameter(
+  FormalParameterList params,
+  String element, {
+  FormalParameter? before,
+}) {
+  final named = params.parameters.where((p) => p.isNamed).toList();
+  if (named.isNotEmpty) {
+    return insertIntoList(
+      elements: named,
+      closer: params.rightDelimiter!,
+      element: element,
+      before: before != null && before.isNamed ? before : null,
+    );
+  }
+  if (params.parameters.any((p) => p.isOptionalPositional)) {
+    throw FrxRefusal(
+      '`${params.toSource()}` takes optional positional parameters, which '
+      'Dart does not allow alongside named ones — add `$element` by hand',
+    );
+  }
+
+  final last = params.parameters.lastOrNull;
+  if (last == null) {
+    return Edit.insert(params.rightParenthesis.offset, '{$element}');
+  }
+  // A comma may already follow it, and one after the group does not parse.
+  final comma = last.endToken.next!;
+  return comma.lexeme == ','
+      ? Edit.insert(comma.end, ' {$element}')
+      : Edit.insert(last.end, ', {$element}');
+}
+
+/// Removes [param] from [params], and with it the `{…}` or `[…]` it was the
+/// last one inside — an empty group does not parse.
+///
+/// The group is the one [param] is in, which is not the same as the ones that
+/// share its `isNamed`: a required positional parameter is in none, and
+/// counted as the last of "the unnamed ones" it took the named group of
+/// `(int id, {String? fallback})` with it instead of itself.
+Edit removeParameter(
+  String source,
+  FormalParameterList params,
+  FormalParameter param,
+) {
+  // `required` named parameters are in the `{…}` too, and not `isOptional`.
+  bool grouped(FormalParameter p) => p.isNamed || p.isOptionalPositional;
+  if (!grouped(param) || params.parameters.where(grouped).length > 1) {
+    return removeListItem(source, param);
+  }
+
+  // The group's delimiters and all inside, and the comma that separated it
+  // from the positional parameters before it: `(int id, )` parses, but is
+  // what `--no-format` would then keep.
+  var start = params.leftDelimiter!.offset;
+  final before = indentationStart(source, start);
+  if (before > 0 && source[before - 1] == ',') {
+    start = before - 1;
+  }
+  return Edit.replace(start, params.rightDelimiter!.end, '');
 }
 
 /// Whether [b] follows [a] in their list with only the comma between them.

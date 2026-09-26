@@ -94,6 +94,49 @@ abstract class CheckoutState with _$CheckoutState {
     expectParses('business/lib/redux/checkout/models/checkout_state.dart');
   });
 
+  group('a factory with positional parameters', () {
+    // Hand-written shapes. Grouping by `isNamed` alone counted `id` as the
+    // last of its group, and the named `{…}` went in its place — reported ✓.
+    const path = 'business/lib/redux/checkout/models/checkout_state.dart';
+    void checkout(String params) => fx.put(path, '''
+import 'package:freezed_annotation/freezed_annotation.dart';
+
+part 'checkout_state.freezed.dart';
+
+@freezed
+abstract class CheckoutState with _\$CheckoutState {
+  const factory CheckoutState$params = _CheckoutState;
+}
+''');
+    Future<void> removeOf(String field) => ok([
+      'remove',
+      field,
+      '--kind',
+      'field',
+      '--state',
+      'checkout',
+      '--apply',
+      '--no-format',
+    ]);
+
+    test('a positional one leaves the named group alone', () async {
+      checkout('(int id, {String? fallback})');
+      await removeOf('id');
+      expect(fx.read(path), contains('String? fallback'));
+      expect(fx.read(path), isNot(contains('int id')));
+      expectParses(path);
+    });
+
+    test('the last optional positional one takes its brackets', () async {
+      // Counted with the positional `a` it shares `isNamed` with, it went as
+      // a list item and left `[]`, which does not parse.
+      checkout('(int a, [int? id])');
+      await removeOf('id');
+      expect(fx.read(path), contains('const factory CheckoutState(int a)'));
+      expectParses(path);
+    });
+  });
+
   test('a field round-trips through add-field', () async {
     await ok(['add-field', 'log_in', 'nickname:String?', '--no-format']);
     expect(state(), contains('String? nickname'));

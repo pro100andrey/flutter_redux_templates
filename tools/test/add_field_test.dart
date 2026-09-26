@@ -63,6 +63,24 @@ void main() {
     },
   );
 
+  test('a factory with only a positional parameter opens a group', () async {
+    // Inserted at `)` with no comma: `LogInState(int id{String? note})`,
+    // reported ✓. frx's own removal of a last named field leaves this shape.
+    const path = 'business/lib/redux/log_in/models/log_in_state.dart';
+    fx.put(
+      path,
+      fx
+          .read(path)
+          .replaceFirst('LogInState({String? value})', 'LogInState(int id)'),
+    );
+    final res = await runInProcess(fx, ['add-field', 'log_in', 'note:String?']);
+    expect(res.exitCode, 0, reason: res.stderr);
+    expect(
+      fx.read(path),
+      contains('const factory LogInState(int id, {String? note})'),
+    );
+  });
+
   test('an import that shows other names is made to show this one', () async {
     // The URI was there, so nothing was added, and `ISet` did not resolve.
     const path = 'business/lib/redux/log_in/models/log_in_state.dart';
