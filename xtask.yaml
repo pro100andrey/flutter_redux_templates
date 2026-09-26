@@ -7,7 +7,7 @@
 #   cd tools && dart run :xtask version -- 1.2.3   bump every file that carries it
 #
 # From `tools/`, because that is the package whose bin/xtask.dart carries the
-# verbs — the tasks below with real logic in them (a version bump across three
+# verbs — the tasks below with real logic in them (a version bump across six
 # files, a VS Code profile check). The file itself is found from there upwards,
 # and every `in:` is relative to where it lives: the repository root.
 #
@@ -96,7 +96,7 @@ tasks:
     do: dist
 
   version:
-    desc: "bump every file that carries the version — declarations, CHANGELOG, skills stamp, template: `version -- 1.2.3`"
+    desc: "bump every file that carries the version — declarations, CHANGELOG, skills stamp: `version -- 1.2.3`"
     do: version
 
   # ---- the workspace: the template itself, in the root ---------------------
