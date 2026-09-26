@@ -137,3 +137,24 @@ test('a check that fails, or prints no JSON, is silent', async () => {
   await check.maybeCheckForUpgrade(context() as any, installed, 1);
   assert.strictEqual(shown, false);
 });
+
+test('two Upgrade clicks run one upgrade', async () => {
+  // The compatibility warning and the daily check both offer it; two runs
+  // replacing one binary race, and on Windows the second cannot move it aside.
+  let runs = 0;
+  let finish: (r: { code: number; stdout: string; stderr: string }) => void = () => {};
+  stub(frx, 'runWithProgress', () => {
+    runs++;
+    return new Promise((r) => (finish = r));
+  });
+  const first = check.upgradeFrx(installed);
+  const second = check.upgradeFrx(installed);
+  finish({ code: 0, stdout: 'frx upgraded to 0.3.5', stderr: '' });
+  assert.strictEqual(await first, await second);
+  assert.strictEqual(runs, 1);
+
+  const later = check.upgradeFrx(installed);
+  finish({ code: 0, stdout: '', stderr: '' });
+  await later;
+  assert.strictEqual(runs, 2, 'a finished upgrade does not answer the next ask');
+});

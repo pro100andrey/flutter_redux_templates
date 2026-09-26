@@ -202,15 +202,27 @@ export function extensionVersion(context: vscode.ExtensionContext): string | nul
   }
 }
 
+/** The upgrade running now, which a second ask joins. */
+let _upgrading: Promise<RunResult> | null = null;
+
 /**
  * Run `frx upgrade` on the resolved binary, with progress, and say how it went.
+ *
+ * One at a time: the compatibility warning and the daily check can both be
+ * on screen offering Upgrade, and two runs replacing one binary at once race
+ * — on Windows the second fails "cannot move aside". Asked while one runs,
+ * this answers with that one.
  *
  * `resolveFrx` re-resolves on every command, and what it remembers of the
  * binary is keyed on the file itself (see `knownVersion` in frx.ts) — so the
  * replaced binary is what the next command spawns, with nothing here to
  * invalidate.
  */
-export async function upgradeFrx(inv: Invocation): Promise<RunResult> {
+export function upgradeFrx(inv: Invocation): Promise<RunResult> {
+  return (_upgrading ??= runUpgrade(inv).finally(() => (_upgrading = null)));
+}
+
+async function runUpgrade(inv: Invocation): Promise<RunResult> {
   const res = await frx.runWithProgress('FRX: frx upgrade…', inv, ['upgrade'], os.homedir());
   const last = (res.stdout.trim().split('\n').pop() ?? '').trim();
   if (res.code === 0) {
