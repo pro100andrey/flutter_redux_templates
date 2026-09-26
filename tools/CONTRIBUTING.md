@@ -122,6 +122,20 @@ Two corollaries fall out, and both are already how this CLI behaves:
 - **Never clobber what the author wrote.** An implied line that is already there
   is reported as present and left alone, never overwritten.
 
+### Admitting a placement rule
+
+The audit's [placement findings](README.md#placement-findings) live in frx rather
+than in an analyzer plugin because `tools/` sits outside the pub workspace by
+design, so a plugin could not reuse the module that owns the naming conventions
+and they would fork — the failure this repository has already paid for once.
+
+**A rule ships only if its syntactic form cannot be wrong in the common case.**
+Each of today's keys on something present or absent in the source — a folder, a
+filename convention, an annotation, the `equals:` list a view-model states.
+Placement, not inheritance: parsing can judge where a declaration sits, but not
+soundly what a class *extends* — aliases, re-exports and intermediate bases
+defeat a syntactic reading, so type-relationship rules stay with the analyzer.
+
 ---
 
 ## Architecture

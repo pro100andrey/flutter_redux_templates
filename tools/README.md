@@ -822,14 +822,15 @@ frx doctor --json                 # {findings:[{severity,message,file,fix,rule,l
 `which` maps a generated class / route / field / folder back to its artifact
 (and the canonical name to hand `rename`) — it powers the editor's F2 rename.
 `doctor --json` tags each finding with the `fix` the extension's quick-fix can
-apply (`build_runner` | `orphan` | `flow-docs` | `skills` | `null`) and, for a placement
-finding, the `rule` id you silence it by.
+apply (`build_runner` | `orphan` | `flow-docs` | `skills` | `null`) and, for a
+placement finding, the `rule` id you silence it by.
 
 The audit covers **wiring drift, ungenerated code, and placement conventions** —
 things out of sync with each other, code that has not been generated, and code
-that is wired, compiles, and sits in the wrong place. Plus one rule about what
-the code *does*, because nothing else can see it: a `with` clause whose
-`WaitingAction` cleanup never runs.
+that is wired, compiles, and sits in the wrong place. Plus two rules about what
+the code *does*, because nothing else can see them: a `with` clause whose
+`WaitingAction` cleanup never runs, and a view-model whose equality leaves out a
+field it holds.
 
 | Finding | Fixable |
 | --- | --- |
@@ -852,47 +853,32 @@ the code *does*, because nothing else can see it: a `with` clause whose
 | `WaitingAction` placed before a mixin that ends the `after()` chain, an action overriding `before()`/`after()` without `super`, or a `WaitingAction` declaration that does not chain | — |
 | A `build_runner watch` that outlived the terminal or IDE that started it | — |
 
-The last one is report-only in a second sense: it is left out of `--json`.
-Every other finding is a function of the file tree, which is why the editor
-re-audits on file events; a finding about a running process appears and
-vanishes with no file changing, so the status chip would keep showing it long
-after it stopped being true.
+The last one is left out of `--json`. Every other finding is a function of the
+file tree, which is why the editor re-audits on file events; one about a running
+process appears and vanishes with no file changing, so the status chip would
+keep showing it long after it stopped being true.
 
 #### The folder a substate leaves behind
 
-The two carcass rows close a hole rather than add a surface. **The state file is
-the only evidence that a folder under `redux/` is a substate**, and both readers
-keyed on it: the orphan check skipped a folder that had none, and `remove`
-declines to delete one — its guard exists so a forced `--kind substate` cannot
-nuke a sibling like `common/`. Delete a state model by hand and the folder became
-unreportable and undeletable in the same moment.
-
-`find -type d -empty` is cheaper and answers a different question. What needs
-this architecture is *which* empty folder is an artifact, and that is knowable
-only from where it sits and what it is named — which is why the check rides the
-scan that already walks those directories rather than sweeping the tree.
+**The state file is the only evidence that a folder under `redux/` is a
+substate**, and both readers keyed on it: the orphan check skipped a folder that
+had none, and `remove` declines to delete one, so a forced `--kind substate`
+cannot take a sibling like `common/` with it. Delete a state model by hand and
+the folder became unreportable and undeletable at once. The two carcass rows
+close that hole, riding the scan that already walks those directories — a bare
+`find -type d -empty` cannot say *which* empty folder is an artifact.
 
 **A fix only when there is nothing to lose.** An empty one is removed; one that
-still holds a file is reported with the file named and left alone, on the same
-ground a [placement finding](#placement-findings) carries no fix: deleting what
-somebody left there is their decision. The fixable one is the audit's only
-finding with **no file to anchor on** — a directory cannot be squiggled — so it
-reaches you through the report and `--fix`, not through a lightbulb.
-
-Git tracks no empty directory, so this never reaches CI. Like the orphaned
-watch, it is a standing property of a working copy; unlike it, it is a fact about
-the file tree, so it stays in `--json` and the editor's re-audit on file events
-picks it up.
+still holds a file is reported with the file named and left alone — deleting
+what somebody left there is their decision. The fixable one is the audit's only
+finding with **no file to anchor on**, so it reaches you through the report and
+`--fix`, not through a lightbulb. Git tracks no empty directory, so it never
+reaches CI; it is still a fact about the file tree, so it stays in `--json`.
 
 #### Placement findings
 
-Nothing else catches these. The rest of the audit checks *drift* — two things out
-of sync — and the Dart analyzer knows Dart, not this architecture.
-
-They live in frx rather than in an analyzer plugin because `tools/` sits outside
-the pub workspace by design, so a plugin could not reuse the module that owns the
-naming conventions and they would fork — the failure this repository has already
-paid for once.
+Nothing else catches these: the rest of the audit checks *drift* — two things
+out of sync — and the Dart analyzer knows Dart, not this architecture.
 
 **Warnings, never errors, and silenceable per rule.** False positives are
 guaranteed by construction rather than by accident: this template is cloned and
@@ -911,16 +897,9 @@ project must not fail their build. Each rule is turned off on its own in
 | `connector-outside-connectors` | an `@RoutePage()` class outside `app/lib/connectors/` |
 | `field-outside-equality` | a view-model value field missing from its `super(equals: […])` — a rebuild that never reaches the widget |
 
-**No automatic fix.** A placement fix is a move, and a deliberately placed file is
-exactly the false positive being accepted — an automatic move would "fix"
-somebody's decision.
-
-**The rule for admitting a future rule: it ships only if its syntactic form
-cannot be wrong in the common case.** All three key on a folder, a filename
-convention, or an annotation that is present or absent. Placement, not
-inheritance: parsing can judge where a declaration sits, but not soundly what a
-class *extends* — aliases, re-exports and intermediate bases defeat a syntactic
-reading, so type-relationship rules stay with the analyzer.
+**No automatic fix.** A placement fix is a move, or a field added to an
+equality, and a deliberate divergence is exactly the false positive being
+accepted — an automatic fix would "fix" somebody's decision.
 
 ### Diagram a use case
 
@@ -934,9 +913,10 @@ frx flow log_in --json            # the raw model
 page's connector: every view-model callback, what it dispatches (and how —
 `dispatchSync` vs an awaited `dispatchAndWait`), what those actions do to the
 state, and where the flow navigates — with the arguments the route was handed:
-on `/item/:id`, `ItemRoute(id: id)` is the half that says *which* item. It follows the connector's imports into the
-action files to pick up their mixins, async-ness, the `copyWith` field they
-write, and whether they can throw a `UserException`.
+on `/item/:id`, `ItemRoute(id: id)` is the half that says *which* item. It
+follows the connector's imports into the action files to pick up their mixins,
+async-ness, the `copyWith` field they write, and whether they can throw a
+`UserException`.
 
 ```mermaid
 sequenceDiagram
@@ -959,9 +939,9 @@ sequenceDiagram
     end
 ```
 
-Because it's derived from the AST it describes the code as written — it can't
-drift the way a hand-drawn diagram does. The extension opens it in VSCode's
-markdown preview, which renders mermaid natively (see [`vscode/`](vscode/)).
+Derived from the AST, it describes the code as written — it can't drift the way
+a hand-drawn diagram does. The extension opens it in VSCode's markdown preview,
+which renders mermaid natively (see [`vscode/`](vscode/)).
 
 ### Map the navigation
 
@@ -999,16 +979,14 @@ flowchart LR
     class logIn,resetPassword,home frxEntry
 ```
 
-A tab shell and its children are drawn as one region (`subgraph … · tabs`).
-Their nesting is the one thing a flat list of nodes cannot state: without the
-box a tab child reads as another top-level screen you can push to.
-
 Reading it: a solid arrow is a `push`, a thick one replaces the stack. Dashed is
 a `pop` — drawn back to the screen that pushed it when exactly one does, and out
 to `◀ back` when that would be a guess. The stadium is `initial: true`, the
 subgraph is the guard's `_authArea` (what you can see logged out), and a dashed
 border means nothing pushes that screen: you arrive by path, deep link or a
-guard redirect. `⚡` marks a hop dispatched from a reducer.
+guard redirect. `⚡` marks a hop dispatched from a reducer. A tab shell and its
+children are drawn as one region (`subgraph … · tabs`): without the box a tab
+child reads as another top-level screen you can push to.
 
 ### Export the diagrams — docs that can't rot
 
@@ -1019,22 +997,17 @@ frx flow --md --check             # verify it's current; exit 1 if not (CI)
 
 `--md` writes an index with the navigation map and a table of every screen, plus
 one file per page holding its sequence diagram and use-case table — all in
-mermaid, which GitHub renders natively. A page with more lanes than one
-picture can hold — a screen composed of a dozen regions — is drawn as one
-diagram per interaction, each with only the lanes it touches, under a heading
-naming it; `--doc` prints the same document for one page.
+mermaid, which GitHub renders natively. A page with more lanes than one picture
+can hold is drawn as one diagram per interaction, each with only the lanes it
+touches; `--doc` prints the same document for one page.
 
-Once `docs/flows/` exists, **frx keeps it fresh itself**: `add-page`, `add-tabs`,
-`remove` and `rename` regenerate it as part of their post-write stage, the same
-way they run `dart format`. Leaving it stale would mean reporting drift frx
-itself caused, and asking you to run a second command to undo it.
-
-`frx doctor` is the safety net for the drift frx *cannot* observe — a connector
-edited by hand. It runs the same check (and `doctor --fix` regenerates, with a
-quick-fix lightbulb in the editor). The export is a pure function of the
-sources, so `--check` is a real gate in CI: change a connector without
-regenerating and it fails, naming the files. All of it is opt-in — creating the
-directory is what turns it on.
+Once `docs/flows/` exists, **frx keeps it fresh itself**: every command that
+writes regenerates it as part of its post-write stage, the way it runs `dart
+format`. Leaving it stale would mean reporting drift frx itself caused. `frx
+doctor` is the safety net for the drift frx *cannot* observe — a connector
+edited by hand — and `doctor --fix` regenerates. The export is a pure function
+of the sources, so `--check` is a real gate in CI. All of it is opt-in: creating
+the directory is what turns it on.
 
 frx owns only what it stamps: every generated file carries a marker comment, and
 only marked files are ever rewritten or deleted. A note you drop in
@@ -1052,10 +1025,8 @@ frx graph --focus session.token -d inbound   # …if I touch this one field
 
 `frx flow` answers *what does this page do*, `--routes` answers *how do the
 screens connect*. Neither answers **who can change `session.token`** — that
-crosses every reader at once. `graph` joins them into one object:
-
-Seven kinds of node, seven kinds of edge, and which pairs they join is the whole
-schema:
+crosses every reader at once. `graph` joins them into one object, and these
+node kinds, edge kinds and the pairs they join are its whole schema:
 
 ```mermaid
 flowchart LR
@@ -1097,74 +1068,76 @@ flowchart LR
 | `uses` | a connector, action or selector calling a selector |
 | `builds` | a file constructing a connector or a service dispatcher |
 
-**A `reads` edge is drawn for a direct read, too.** `state.console.projectId`
-in a reducer, `store.state.session` in an `onInit`, `state.memory.onlyAsserted`
-in a connector callback that never went through the facade: the reference no
-edge recorded. Without it "what breaks if I touch `console.seq`" missed the
-reducer reading it, and a selector on the dead list sat beside a reducer
-reading the same field with no way to say *dead selector, live field*. Found
-by shape — a receiver spelled `state` or `_state`, bare, as a property
-(`store.state`) or a call (`StoreProvider.state<AppState>(context)`), followed
-by something `AppState` composes — across `app/` and `business/`; `ui` has no
-store to reach.
-
 A node id is `<kind>:<name>`: `substate:session`,
 `action:logIn.SetEmailAction`, `page:logIn`, `selector:SelectLogIn.isWaiting`,
 `service:ConnectivityDispatcher`, `persistor:AppPersistor`, `consumer:AppConnector`.
+Actions and selectors are qualified with the owning substate, because a class
+name is not unique — this template ships three `SetEmailAction`s — and carry it
+as a `substate` field too, so a consumer can group without parsing ids. A
+selector's owner is the `Select<Pascal>` type it is declared on, not what its
+body reads. Every node carries its file, so every node is something you can
+open. (`frx flow --json` keeps bare names: it resolves them through one
+connector's imports, where they *are* unambiguous.)
 
-**Every action class is a node, not every action file.** A file under
-`actions/` holds its public action and, often, what it dispatches on the way —
-a private `_ProbeStarted` beside `ProbeEmbedSpeedAction`, or a `CloseTaskAction`
-beside `OpenTaskAction`. Each is read on its own (its own mixins, its own
-`isAsync`, its own writes and cascades) and resolved however it is dispatched:
-through the import of the file, from the file that declares it, by a named
-constructor (`RefreshAction.forOperator()` is `RefreshAction`) or a `const`
-one. A private step is library-private, so two files in one substate may each
-declare a `_Started`; its id is qualified by the file's main action —
-`action:setup.InstallSkillsAction._AgentWorking` — and the node carries the
-line it opens at. A class in an action file that extends nothing ending in
-`Action` and is not named `…Action` is a helper, not an action.
-
-**`builds` follows one function call.** A connector shown as a dialog is
-constructed in one place — the `openSettings(context)` its own file declares —
-and every screen that opens it calls that. A file that calls a function an
-imported file declares, and that function constructs a connector, builds the
-connector; so does `HelpConnector.show(context)`. A construction in one's own
-file is still not a builder of oneself.
-
-**A service dispatcher is built the same way, and judged the same way.** It is
-constructed once, where the app wires its services, and one nothing constructs
-is dead with every action only it dispatches — which the orphan list said one
-action at a time.
+**Two sections say what frx could not read, and they matter more than the
+edges.** Parse-only means frx sometimes cannot follow a reference, and a missing
+edge is indistinguishable from a relation that does not exist — so a reader
+seeing only edges concludes the wrong thing, confidently. `unresolved` names
+each gap by kind: a dispatch not pinned to an action class, a `pop` with no
+single pusher, a route with no connector file, an action under a folder
+`AppState` does not compose, an `isWaitingForType` naming no single action, a
+selector body frx could follow in no way, a selector declared outside the
+facade, a file the analyzer could only recover a tree from. `orphans` lists what
+nothing reaches: actions nothing dispatches, connectors and dispatchers nothing
+constructs, [selectors and fields nothing reads](#which-selectors-nothing-reads).
 
 `service`, `persistor` and `consumer` are there because none of them is a
-screen. A dispatcher holds the store and calls `_store.dispatch(...)`; the persistor
-changes state without dispatching at all, rebuilding substates from storage in
-`readState()`; a `consumer` is a `StoreConnector` no route registers — the one
-`MaterialApp.builder` wraps everything in. Walking connectors alone reports the
-first two as dispatched by nobody, and every selector the third alone reads as
-read by nobody — and answers *who can change `session.token`* with one action,
-confidently and incompletely.
+screen, and walking connectors alone misses all three. A dispatcher holds the
+store and calls `_store.dispatch(...)`; the persistor changes state without
+dispatching at all, rebuilding substates in `readState()`; a `consumer` is a
+`StoreConnector` no route registers — the one `MaterialApp.builder` wraps
+everything in. Without them, *who can change `session.token`* is answered with
+one action, confidently and incompletely.
 
-**`--focus` takes what you have in front of you** — a node id (`page:logIn`), a
-symbol (`LogInRoute`, `SessionState`, `SetTokenAction`), a bare name
-(`log_in`) or one field of a substate (`session.token`, `log_in.email`).
-Substates and pages resolve through the same identifier resolver `frx which`
-and the editor's F2 use; everything else matches on its node name, and an
-ambiguous name is answered with the candidates rather than a guess.
+**Every action class is a node, not every action file.** A file under
+`actions/` often holds what its action dispatches on the way — a private
+`_ProbeStarted` beside `ProbeEmbedSpeedAction` — and each class is read on its
+own: its mixins, `isAsync`, writes and cascades. A dispatch finds it through an
+import, the declaring file, or a named or `const` constructor
+(`RefreshAction.forOperator()` is `RefreshAction`). A private step's id is
+qualified by the file's main action, `action:setup.InstallSkillsAction._AgentWorking`,
+since two files may each declare a `_Started`. A class that neither extends
+something ending in `Action` nor is named `…Action` is a helper.
+
+**A `reads` edge is drawn for a direct read, too** — `state.console.projectId`
+in a reducer, `store.state.session` in an `onInit`, a connector callback that
+never went through the facade. Found by shape (a receiver spelled `state` or
+`_state`, bare, as a property or a call, followed by something `AppState`
+composes) across `app/` and `business/`; `ui` has no store to reach. Without it
+"what breaks if I touch `console.seq`" missed the reducer reading it.
+
+**`builds` follows one function call.** A connector shown as a dialog is
+constructed once, in the `openSettings(context)` its own file declares, and
+every screen that opens it calls that — so a file that calls such a function
+builds the connector, as does `HelpConnector.show(context)`. A service
+dispatcher is built the same way, once, where the app wires its services; one
+nothing constructs is dead with every action only it dispatches.
+
+**`--focus` takes what you have in front of you** (`--help` lists the forms).
+Substates and pages resolve the way `frx which` does; everything else matches on
+its node name, and an ambiguous name is answered with the candidates rather than
+a guess.
 
 #### `--focus session.token` — one field, not the slice
 
-A slice with fifty fields is a hub: every selector on it reads it, every setter
-writes it, and an inbound walk from the slice is the whole app — measured, 106
-of 234 nodes for one `console`. Focused on a field, the edges *at* the slice
-are kept when their `via` names the field, or names the whole slice (a flat
-`copyWith(console: …)` and the persistor's restore change every field), and
-the walk goes on from what is left: 26 nodes, among them the one reducer that
-reads `console.seq` directly and the selector nothing reads. A field the state
-class does not have is refused with the ones it has — answered with whatever
-touches the whole slice, a typo reads as "only the persistor". Each substate
-node carries its `fields` for this.
+A slice with fifty fields is a hub: an inbound walk from it is the whole app —
+measured, 106 of 234 nodes for one `console`. Focused on a field, the edges *at*
+the slice are kept when their `via` names that field or the whole slice (a flat
+`copyWith(console: …)` and the persistor's restore change every field), and the
+walk goes on from what is left: 26 nodes, among them the one reducer that reads
+`console.seq` directly and the selector nothing reads. A field the state class
+does not have is refused with the ones it has — answered anyway, a typo would
+read as "only the persistor". Each substate node carries its `fields` for this.
 
 #### `--direction inbound` — what breaks if I touch this
 
@@ -1178,27 +1151,21 @@ write it. Text search finds occurrences and cannot say that changing a session
 token reaches a selector, then a composite selector, then the auth guard; the
 type analyzer knows Dart's types, not Redux semantics.
 
-**Direction is load-bearing, not cosmetic.** The persistor and the top-level
-connector are **hub** nodes — the persistor touches every substate — so an
-undirected walk that turns around inside one comes back out somewhere unrelated:
-focusing one substate at `--depth 2` reaches two others purely through it.
-Excluding them is what direction is for. `--direction both` is the default and
-behaves exactly as a focused read always did.
+**Direction is load-bearing.** The persistor and the top-level connector are
+**hubs** — the persistor touches every substate — so an undirected walk that
+turns around inside one comes back out somewhere unrelated: focusing one
+substate at `--depth 2` reaches two others purely through it. `--direction
+both` is the default.
 
 **Depth is honest about itself.** An inbound walk is **unbounded** by default,
-because an impact answer is read as exhaustive and one hop of it answers a
-question nobody asked; `--depth all` is the same spelling for the other
-directions. Any bound that actually cut the walk short is stated — `⚠ stopped at
-depth 1 — there is more beyond it` in the text mode, `focus.truncated` in the
-JSON — because a truncated dependency list otherwise looks exactly like a short
-one.
+because an impact answer is read as exhaustive; `--depth all` says the same for
+the other directions. A bound that actually cut the walk short is stated — `⚠
+stopped at depth 1 — there is more beyond it`, or `focus.truncated` in the JSON
+— because a truncated dependency list otherwise looks exactly like a short one.
 
-**The `unresolved` section describes the focused subgraph only.** Each gap
-carries the `owner` whose reading hit it, so focusing one substate no longer
-reports a gap belonging to an unrelated page against it. Usually that is a node;
-for a gap that belongs to a whole *file* — one that does not parse, or a selector
-declared outside the facade — it is `file:<path>`, and a focused view drops it
-rather than blaming whichever node happened to be nearby.
+A focused view's `unresolved` list is the focused subgraph's only: each gap
+carries the `owner` whose reading hit it, `file:<path>` for a gap that belongs
+to a whole file, which a focus drops rather than blaming whatever node was near.
 
 ### Which selectors nothing reads
 
@@ -1219,8 +1186,7 @@ doctor green.
 
 Reachability, not incoming count. A selector read only by another selector that
 nothing reads is dead just the same — counting callers would report the whole
-chain as healthy, which is how a composite and everything under it survives a
-cleanup:
+chain as healthy:
 
 ```text
 ⚠ 7 artifact(s) nothing reaches
@@ -1230,65 +1196,29 @@ cleanup:
   field:setup.agentErrorOn                 written, nothing reads it
 ```
 
-**A field, too.** A dead selector says the *getter* is unused; whether the
-field behind it is depends on every reducer and connector that reads the state
-directly — which the `reads` edges record, by field. A field is live when
-something reads it that is not itself a dead selector, or when anything live
-reads the whole slice (`state.session` handed on is a read of every field, and
-guessing otherwise would report a live field as dead); the persistor's reads do
-not count, since it saves the slice rather than uses it. So `SelectConsole.seq`
-on the list beside no `field:console.seq` is a dead selector over a live field
-— a reducer reads `state.console.seq` — and `field:setup.agentErrorOn` beside
-its selector is a field four actions write and nothing ever looks at. The
-editor's tree lists a slice's fields under it with the same mark.
+**A field, too.** A dead selector says the *getter* is unused; the field behind
+it is live when something that is not itself a dead selector reads it, or when
+anything live reads the whole slice (`state.session` handed on is a read of
+every field). The persistor's reads do not count — it saves the slice rather
+than uses it. So `SelectConsole.seq` on the list with no `field:console.seq` is
+a dead selector over a live field, while `field:setup.agentErrorOn` is a field
+four actions write and nothing ever looks at. The editor's tree marks a slice's
+fields the same way.
 
-A selector call is a plain getter — no dispatch, no annotation to key on — so
-it is found by shape, in the AST, across **every** file of `app/`, `business/`
-and `ui/`, not just the ones that already have a node.
-
-What counts is where the receiver sits in its chain: `logIn.email` heads it (how
-a class mixing in `Selectors` reads one), and `context.state.select.logIn.email`
-sits behind the facade hop. `vm.logIn.email` and `_state.logIn.email` do not —
-a view-model field and the substate behind the selector. `this` is transparent.
-
-Reading the AST rather than the text is what makes the position knowable, and
-it drops the two things text scanning counted as reads: a selector named in a
-comment, and one quoted in a string.
+A selector call is a plain getter — no dispatch, no annotation to key on — so it
+is found by shape in the AST, across **every** file of `app/`, `business/` and
+`ui/`, which drops the mentions text search counts: one in a comment, one in a
+string. What counts is where the receiver sits in its chain: `logIn.email`
+heads it (a class mixing in `Selectors`), `context.state.select.logIn.email`
+sits behind the facade hop; `vm.logIn.email` and `_state.logIn.email` are a
+view-model field and the substate behind the selector. `this` is transparent.
 
 Where the rule has to guess it guesses **used**: a bare composite name can
-collide with a local of the same name, which costs a missed cleanup. The
-opposite error invites someone to delete working code. And like an orphan
-action, an unread selector is reported as a fact rather than a defect — in a
-template it can be API offered to whoever builds on it, which is why `doctor`
-stays quiet and the editor's tree just marks the row.
-
-Ids are qualified with the owning substate because a class name is not unique —
-this template ships three `SetEmailAction`s. (`frx flow --json` is unchanged: it
-resolves names through one connector's imports, where they *are* unambiguous.)
-
-Actions and selectors also carry that owner as a `substate` field, so a consumer
-can group by it without re-parsing ids. A selector's owner is the `Select<Pascal>`
-type it is declared on, **not** what its body reads: `SelectLogIn.isWaiting`
-reads `wait`, and a composite reads several — the facade is where the owner is
-stated. Substate nodes carry the state file, so every node in the graph is
-something you can open.
-
-This is what backs the editor's FRX tree view: one `graph --json` read gives it
-the substates, their actions and selectors, and the routes — where it used to
-make two `list-*` calls for strictly less.
-
-Two sections cover what frx **could not** read:
-
-- `unresolved` — a dispatch that is not a literal action class, a `pop` with no
-  single pusher, a selector body frx could follow in no way at all, a file the
-  analyzer could only recover a tree from, a selector declared outside the
-  facade.
-- `orphans` — actions nothing dispatches, selectors nothing reads.
-
-They matter more than the edges do. Parse-only means frx sometimes cannot follow
-a reference, and a missing edge is indistinguishable from a relation that does
-not exist — so a reader seeing only edges concludes the wrong thing, confidently.
-Naming the gap is what makes the rest of the graph trustworthy.
+collide with a local of the same name, which costs a missed cleanup, while the
+opposite error invites someone to delete working code. And an unread selector is
+reported as a fact rather than a defect — in a template it can be API offered to
+whoever builds on it — which is why `doctor` stays quiet and the editor's tree
+just marks the row.
 
 ---
 
