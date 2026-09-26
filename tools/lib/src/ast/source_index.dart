@@ -71,18 +71,14 @@ class SourceIndex {
 
   final _parseCounts = <String, int>{};
 
-  /// How many times a directory was actually walked.
+  /// How many times [dir] was actually walked, however it was asked for.
   ///
   /// The listing half of the same property: "the audit walks app, ui and
   /// business once apiece" is not observable from parse counts, because a
-  /// second walk of an unchanged tree adds no parses at all.
-  int get walks => _walkCounts.values.fold(0, (a, b) => a + b);
-
-  /// How many times [dir] in particular was walked, however it was asked for.
-  ///
-  /// Per directory, not just a total: a listing is keyed by its flags too, so
-  /// the same directory listed two ways is two walks — which a total cannot
-  /// distinguish from two directories listed once each.
+  /// second walk of an unchanged tree adds no parses at all. Per directory,
+  /// because a listing is keyed by its flags too: the same directory listed
+  /// two ways is two walks, which a total cannot tell from two directories
+  /// listed once each.
   int walksOf(Directory dir) => _walkCounts[p.canonicalize(dir.path)] ?? 0;
 
   final _walkCounts = <String, int>{};

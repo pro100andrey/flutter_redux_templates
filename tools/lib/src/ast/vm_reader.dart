@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
@@ -166,49 +165,20 @@ class ViewModel {
 /// `super(equals: [\u2026])` or in a `props` getter. Anything else reads as
 /// "not a view-model" and is skipped rather than half-parsed.
 
-/// Every view-model declared in [source].
+/// Every view-model declared in [file], read through [sourceIndex].
 ///
 /// A class qualifies when it has a constructor whose parameters are all
 /// field-initialising (`this.x`) — the pure-data shape. The `Vm` suffix is
-/// not required: `readViewModels` is also pointed at the shared models
-/// (`FieldVm`, `ChoiceVm`), and at whatever a hand-written widget uses.
-List<ViewModel> readViewModels(String source) =>
-    _viewModelsIn(parseString(content: source, throwIfDiagnostics: false).unit);
-
-/// The same, for a file — through [sourceIndex], which is the difference.
+/// not required: the audit points this at the shared models (`FieldVm`,
+/// `ChoiceVm`) too, and at whatever a hand-written widget uses.
 ///
-/// This was the one reader in the tier that called `parseString` itself, so
-/// its parses were invisible to the index: `parsesOf` could not count them,
-/// `doctor_test`'s "no file is parsed twice" could not see them, and
-/// `checkRecoveredFiles` could not report a view-model file whose tree was
-/// recovered — even though `checkViewModels` had just answered from it.
-///
-/// Its only caller is that audit, and it already holds the [File].
-List<ViewModel> viewModelsOfFile(File file) =>
-    _viewModelsIn(sourceIndex.unitFor(file));
-
-List<ViewModel> _viewModelsIn(CompilationUnit unit) => [
-  for (final decl in classesIn(unit)) ?_readViewModelClass(decl),
+/// Through the index rather than a parse of its own, so its parses are the
+/// ones `parsesOf` counts, and a view-model file whose tree was recovered is
+/// one `checkRecoveredFiles` can report.
+List<ViewModel> viewModelsOfFile(File file) => [
+  for (final decl in classesIn(sourceIndex.unitFor(file)))
+    ?_readViewModelClass(decl),
 ];
-
-/// The view-model named [className] in [source], or null if absent.
-///
-/// Only that class is read: the file it sits in is a widget's, and the other
-/// classes there are the widget and its parts, which nothing here asks about.
-ViewModel? readViewModelClass(String source, String className) {
-  final unit = parseString(content: source, throwIfDiagnostics: false).unit;
-  for (final decl in classesIn(unit)) {
-    if (decl.namePart.typeName.lexeme != className) {
-      continue;
-    }
-
-    final vm = _readViewModelClass(decl);
-    if (vm != null) {
-      return vm;
-    }
-  }
-  return null;
-}
 
 ViewModel? _readViewModelClass(ClassDeclaration decl) {
   final ctor = _dataConstructor(decl);
@@ -236,7 +206,7 @@ ViewModel? _readViewModelClass(ClassDeclaration decl) {
 /// At least one parameter is required. Without that, every marker class and
 /// private-constructor singleton in a file — `StyledSnackbar._()`,
 /// `const Foo()` — reads as a view-model with nothing in it, and a consumer of
-/// whatever [readViewModels] returns would pick them up.
+/// whatever [viewModelsOfFile] returns would pick them up.
 ///
 /// A widget is excluded by its `super.key`, which is not field-initialising;
 /// one written without a key would qualify, which is the other reason callers

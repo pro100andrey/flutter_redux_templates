@@ -171,7 +171,7 @@ Edit _removeRun(String source, AstNode first, AstNode last) {
       source[lineEnd] == '\n' ||
       source[lineEnd] == '\r';
   if (atLineStart && atLineEnd) {
-    return Edit.replace(lineStart, pastLineBreak(source, lineEnd), '');
+    return Edit.replace(lineStart, _pastLineBreak(source, lineEnd), '');
   }
   return Edit.replace(start, end, '');
 }
@@ -217,14 +217,14 @@ Edit appendMember(ClassBody body, String member) {
 /// Removes a whole top-level [directive] (e.g. an `import`), consuming the line
 /// break that follows so no blank line is left behind.
 Edit removeDirective(String source, Directive directive) =>
-    Edit.replace(directive.offset, pastLineBreak(source, directive.end), '');
+    Edit.replace(directive.offset, _pastLineBreak(source, directive.end), '');
 
 /// Removes a whole declaration [node] (a class member or a top-level
 /// declaration) along with the indentation before it on its line and the line
 /// break after it, so it lifts out without leaving a blank line.
 Edit removeDeclaration(String source, AstNode node) => Edit.replace(
   indentationStart(source, node.offset),
-  pastLineBreak(source, node.end),
+  _pastLineBreak(source, node.end),
   '',
 );
 
@@ -243,7 +243,7 @@ int indentationStart(String source, int at) {
 
 /// The offset just past the line break at [at], if one is there — `\r\n` as
 /// one — or [at] itself.
-int pastLineBreak(String source, int at) {
+int _pastLineBreak(String source, int at) {
   var end = at;
   if (end < source.length && source[end] == '\r') {
     end++;

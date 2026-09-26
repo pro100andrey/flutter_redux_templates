@@ -20,7 +20,6 @@ class SelectorsAddResult implements EditOutcome {
     required this.source,
     required this.changes,
     required this.alreadyPresent,
-    this.retyped = false,
   });
 
   /// The full edited `selectors.dart` source (unchanged if [alreadyPresent]).
@@ -34,12 +33,11 @@ class SelectorsAddResult implements EditOutcome {
   /// True when a getter of that name already existed on the type.
   final bool alreadyPresent;
 
-  /// True when that getter's return type was rewritten — [alreadyPresent] is
-  /// also true, and the file *did* change.
-  final bool retyped;
-
+  /// Nothing to write exactly when there is nothing to report — a getter
+  /// already there and left as it was. [alreadyPresent] alone is not that: a
+  /// retyped getter is present and changed at once.
   @override
-  bool get unchanged => alreadyPresent && !retyped;
+  bool get unchanged => changes.isEmpty;
 }
 
 /// Reads and edits `business/lib/redux/selectors.dart` via the analyzer AST.
@@ -213,7 +211,6 @@ class SelectorsSource extends FileSource {
           ...added.changes,
         ],
         alreadyPresent: true,
-        retyped: true,
       );
     }
 

@@ -40,13 +40,6 @@ ClassDeclaration? classNamed(CompilationUnit unit, String name) {
   return null;
 }
 
-/// The name of the first top-level class, or null for a unit with none.
-///
-/// Used where a file is known to hold one artifact and the question is only
-/// what it is called.
-String? firstClassNameIn(CompilationUnit unit) =>
-    classesIn(unit).firstOrNull?.namePart.typeName.lexeme;
-
 /// The top-level extension type called [name], or null.
 ExtensionTypeDeclaration? extensionTypeNamed(
   CompilationUnit unit,
