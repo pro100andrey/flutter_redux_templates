@@ -2,12 +2,12 @@ import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 
 import '../model/page_artifact.dart';
-import '../model/target_resolver.dart';
 import '../scaffold/package_kind.dart';
 import '../util/casing.dart';
 import '../util/console.dart';
 import '../workspace/frx_workspace.dart';
 import 'frx_command.dart';
+import 'target_resolver.dart';
 
 /// The completion engine behind the shell scripts: given the words typed so far
 /// (as `rest`, after `--`), it prints one candidate per line for the last word.

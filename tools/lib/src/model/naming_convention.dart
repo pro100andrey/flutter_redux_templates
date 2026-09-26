@@ -11,8 +11,8 @@
 library;
 
 import '../util/casing.dart';
+import 'artifact_kind.dart';
 import 'selector_shape.dart';
-import 'target_resolver.dart';
 
 /// One way a token might decompose: the base name, the artifact kind it would
 /// imply, and the affix that was stripped to get there.

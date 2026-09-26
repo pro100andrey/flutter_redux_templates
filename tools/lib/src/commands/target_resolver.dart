@@ -1,14 +1,12 @@
 import 'dart:io';
 
+import '../model/artifact_kind.dart';
+import '../model/page_artifact.dart';
+import '../model/substate_artifact.dart';
 import '../redux/app_state_source.dart';
 import '../routing/routes_source.dart';
 import '../util/casing.dart';
 import '../util/refusal.dart';
-import 'page_artifact.dart';
-import 'substate_artifact.dart';
-
-/// Whether a name refers to a substate or a page.
-enum ArtifactKind { substate, page }
 
 /// The result of resolving a name to a [ArtifactKind]: either a [kind], or an
 /// [error] message paired with the exit [code] the command should return.

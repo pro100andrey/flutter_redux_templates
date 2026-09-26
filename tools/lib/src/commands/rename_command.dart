@@ -9,7 +9,6 @@ import '../ast/relocation.dart';
 import '../ast/rename_edits.dart';
 import '../model/page_artifact.dart';
 import '../model/substate_artifact.dart';
-import '../model/target_resolver.dart';
 import '../redux/app_state_source.dart';
 import '../redux/store_source.dart';
 import '../routing/routes_source.dart';
@@ -21,6 +20,7 @@ import 'frx_command.dart';
 import 'options.dart';
 import 'rename/rename_execution.dart';
 import 'rename/rename_plan.dart';
+import 'target_resolver.dart';
 
 /// Renames a substate or page — files, classes, and every wiring reference.
 ///

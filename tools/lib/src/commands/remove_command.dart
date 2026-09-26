@@ -3,7 +3,6 @@ import 'package:args/args.dart';
 import '../ast/source_index.dart';
 import '../engine/write_path.dart';
 import '../model/removable_artifact.dart';
-import '../model/target_resolver.dart';
 import '../util/casing.dart';
 import '../workspace/frx_workspace.dart';
 import 'remove/field_removal.dart';
@@ -12,6 +11,7 @@ import 'remove/leftovers.dart';
 import 'remove/page_removal.dart';
 import 'remove/selector_removal.dart';
 import 'remove/substate_removal.dart';
+import 'target_resolver.dart';
 import 'writing_command.dart';
 
 /// Removes an artifact: deletes its files and unwires whatever registered it —

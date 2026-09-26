@@ -3,10 +3,10 @@ import 'dart:convert';
 import 'package:args/command_runner.dart';
 
 import '../model/naming_convention.dart';
-import '../model/target_resolver.dart';
 import '../util/console.dart';
 import 'frx_command.dart';
 import 'options.dart';
+import 'target_resolver.dart';
 
 /// Resolves an identifier (a generated class, route, field or folder name) back
 /// to the frx artifact it belongs to — the authoritative token → artifact map.

@@ -2,9 +2,10 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:tools/src/commands/target_resolver.dart';
+import 'package:tools/src/model/artifact_kind.dart';
 import 'package:tools/src/model/page_artifact.dart';
 import 'package:tools/src/model/substate_artifact.dart';
-import 'package:tools/src/model/target_resolver.dart';
 import 'package:tools/src/redux/app_state_source.dart';
 import 'package:tools/src/routing/routes_source.dart';
 import 'package:tools/src/util/casing.dart';
