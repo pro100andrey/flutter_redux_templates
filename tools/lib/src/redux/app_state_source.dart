@@ -8,6 +8,7 @@ import '../ast/construction.dart';
 import '../ast/declarations.dart';
 import '../ast/directives.dart';
 import '../ast/file_source.dart';
+import '../ast/workspace_uri.dart';
 import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 import '../workspace/locate_file.dart';
@@ -189,12 +190,12 @@ class AppStateSource extends FileSource {
       changes.add('initial(): $field');
     }
 
-    // The model import, matched exactly against the path add-substate used.
+    // The model import, by the file it names rather than by its text.
     if (importPath != null) {
-      final imp = importNamed(importsOf(unit), importPath);
+      final imp = _importNaming(unit, importPath);
       if (imp != null) {
         edits.add(removeDirective(content, imp));
-        changes.add("import '$importPath'");
+        changes.add("import '${imp.uri.stringValue}'");
       }
     }
 
@@ -202,6 +203,33 @@ class AppStateSource extends FileSource {
   }
 
   // --- AST helpers ----------------------------------------------------------
+
+  /// The import of [unit] naming the file [importPath] names, relative as
+  /// `add-substate` writes it or through `package:business/` alike.
+  ///
+  /// Matched on text, the package spelling of the same file stayed behind
+  /// while the substate's folder was deleted, and `business` stopped
+  /// compiling on an import of nothing.
+  ImportDirective? _importNaming(CompilationUnit unit, String importPath) {
+    final from = p.normalize(file.absolute.path);
+    final lib = reduxDir.absolute.parent;
+    final packages = {
+      FrxWorkspace.packageNameIn(lib.parent) ?? 'business': p.normalize(
+        lib.path,
+      ),
+    };
+    final wanted = workspaceTarget(importPath, from: from, packages: packages);
+    if (wanted == null) {
+      return importNamed(importsOf(unit), importPath);
+    }
+    for (final d in importsOf(unit)) {
+      if (d.uri.stringValue case final uri?
+          when workspaceTarget(uri, from: from, packages: packages) == wanted) {
+        return d;
+      }
+    }
+    return null;
+  }
 
   ClassDeclaration _appStateClass(CompilationUnit unit) =>
       classIn(unit, 'AppState');

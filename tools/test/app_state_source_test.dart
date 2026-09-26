@@ -162,6 +162,28 @@ abstract class AppState with _$AppState {
     expect(unwired.source, isNot(contains('ProfileState')));
   });
 
+  test('unwire drops the model import however it is spelled', () {
+    // Matched on text, a `package:business/…` spelling of the same file stayed
+    // behind while the folder it names was deleted.
+    final tree = TempTree('frx_appstate_')
+      ..put('business/pubspec.yaml', 'name: business\n');
+    final wired = AppStateSource(
+      tree.put(
+        'business/lib/redux/app_state.dart',
+        _appState.replaceFirst(
+          "import 'log_in/models/log_in_state.dart';",
+          "import 'package:business/redux/log_in/models/log_in_state.dart';",
+        ),
+      ),
+    );
+    final r = wired.unwireSubstate(
+      field: 'logIn',
+      importPath: 'log_in/models/log_in_state.dart',
+    );
+    expect(r.source, isNot(contains('log_in_state.dart')));
+    expect(r.source, contains('connectivity_state.dart'));
+  });
+
   test('unwire reports not-found for an absent field', () {
     final r = source.unwireSubstate(field: 'nope');
     expect(r.found, isFalse);
