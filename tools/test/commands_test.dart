@@ -478,6 +478,26 @@ mixin MarksRowBusy on Action {
       expect(r.exitCode, 64);
       expect(r.stderr, contains('identifier'));
     });
+
+    test('refuses a --via Dart or the page widget already owns', () async {
+      // Each is a legal identifier and none compiles as the page's field: a
+      // reserved word, a built-in one, and the `key` every widget has.
+      for (final (via, why) in [
+        ('class', 'reserved'),
+        ('required', 'built-in'),
+        ('key', 'Widget.key'),
+      ]) {
+        final r = await runInProcess(fx, [
+          'add-nav',
+          'log_in',
+          'home',
+          '--via',
+          via,
+        ]);
+        expect(r.exitCode, 64, reason: via);
+        expect(r.stderr, contains(why), reason: via);
+      }
+    });
   });
 
   group('the simple scaffolders', () {

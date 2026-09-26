@@ -9,10 +9,14 @@ import '../model/page_artifact.dart';
 import '../routing/nav_source.dart';
 import '../routing/routes_source.dart';
 import '../util/console.dart';
+import '../util/dart_names.dart';
 import '../workspace/frx_workspace.dart';
 import '../workspace/workspace_uri.dart';
 import 'wiring.dart';
 import 'writing_command.dart';
+
+/// A Dart identifier: what `--via` becomes on both sides of the hop.
+final _identifier = RegExp(r'^[a-zA-Z_$][a-zA-Z0-9_$]*$');
 
 /// Wires one navigation hop: page A gains a callback that dispatches
 /// `GoAction.push(BRoute(...))`, and page B's parameters come along.
@@ -22,9 +26,6 @@ import 'writing_command.dart';
 /// edits across two packages — the `_Vm` field, the dispatch that fills it, the
 /// argument handed to the page, and the page's own parameter and field — and
 /// four of the five leave code that does not compile.
-/// A Dart identifier: what `--via` becomes on both sides of the hop.
-final _identifier = RegExp(r'^[a-zA-Z_$][a-zA-Z0-9_$]*$');
-
 class AddNavCommand extends WritingCommand {
   @override
   String get name => 'add-nav';
@@ -104,13 +105,21 @@ class AddNavCommand extends WritingCommand {
     final params = NavSource.paramsOf(toConnector);
     // `--via` is spliced into two packages as a field name, a parameter and an
     // argument, so it goes through the same gate every other name frx writes
-    // does. Without it `--via 'on tap!'` scaffolded code that does not parse.
+    // does: an identifier first, then not a word Dart reserves or a member the
+    // page widget already has. `--via 'on tap!'` does not parse, and
+    // `--via key` parses into a page that does not compile.
     final via = results['via'] as String?;
-    if (via != null && !_identifier.hasMatch(via)) {
-      usageException(
-        '--via "$via" is not a Dart identifier — it becomes a field on the '
-        'view-model and a parameter on the page.',
-      );
+    if (via != null) {
+      if (!_identifier.hasMatch(via)) {
+        usageException(
+          '--via "$via" is not a Dart identifier — it becomes a field on the '
+          'view-model and a parameter on the page.',
+        );
+      }
+      if (DartNames.problem(via, taken: DartNames.widgetMembers)
+          case final problem?) {
+        usageException('Invalid --via: $problem.');
+      }
     }
     final callback = via ?? 'onTap${toName.pascal}';
 
@@ -185,7 +194,9 @@ class AddNavCommand extends WritingCommand {
     );
   }
 
-  String _rel(FrxWorkspace repo, File f) => f.path.startsWith(repo.root.path)
-      ? f.path.substring(repo.root.path.length + 1)
+  /// [f] relative to the repo root when it is inside it, else whole — by path
+  /// segment, so a root `/repo` does not claim `/repo2/…`.
+  String _rel(FrxWorkspace repo, File f) => p.isWithin(repo.root.path, f.path)
+      ? p.relative(f.path, from: repo.root.path)
       : f.path;
 }
