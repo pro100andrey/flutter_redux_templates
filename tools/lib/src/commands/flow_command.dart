@@ -8,6 +8,7 @@ import '../flow/mermaid.dart';
 import '../flow/route_map.dart';
 import '../model/page_artifact.dart';
 import '../routing/routes_source.dart';
+import '../util/casing.dart';
 import '../util/console.dart';
 import '../util/exit_codes.dart';
 import '../util/refusal.dart';
@@ -103,30 +104,38 @@ class FlowCommand extends Command<int> with NameArg {
       );
     }
 
+    // The page is checked before the project is looked for, as every command
+    // checks what it was given: a missing or malformed name is a usage error
+    // wherever it was typed, not a report that there is no project here.
+    final input = routes || md ? null : requireName(argResults!);
+
     final workspace = FrxWorkspace.locate(
       startDir: argResults?['root'] as String?,
     );
 
-    if (md) {
-      return _exportDocs(workspace, json: json);
+    if (input == null) {
+      return md
+          ? _exportDocs(workspace, json: json)
+          : _routeMap(workspace, json: json);
     }
 
-    if (routes) {
-      return _routeMap(workspace, json: json);
-    }
-
-    return _pageFlow(workspace, json: json, doc: argResults!.flag('doc'));
+    return _pageFlow(
+      workspace,
+      input,
+      json: json,
+      doc: argResults!.flag('doc'),
+    );
   }
 
   // --- one page
   // ---------------------------------------------------------------
 
   int _pageFlow(
-    FrxWorkspace workspace, {
+    FrxWorkspace workspace,
+    Casing input, {
     required bool json,
     bool doc = false,
   }) {
-    final input = requireName(argResults!);
     final artifact = PageArtifact(input);
     // Found as `--routes` finds it, so a page the map draws is one this reads:
     // a connector the router imports from a subfolder counts.

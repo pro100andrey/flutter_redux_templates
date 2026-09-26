@@ -33,6 +33,22 @@ void main() {
       ], 'Could not find the monorepo root'),
     );
 
+    test('a missing page is a usage error even outside a project', () async {
+      // The arguments are checked before the project is looked for, as every
+      // other command checks them: what was typed wrong is the first thing to
+      // say, wherever it was typed.
+      final nowhere = TempTree('frx_no_project_').root.path;
+      for (final args in [
+        ['flow', '--root', nowhere],
+        ['flow', '--doc', '--root', nowhere],
+        ['flow', '2fa', '--root', nowhere],
+      ]) {
+        final r = await runInProcess(fx, args);
+        expect(r.exitCode, 64, reason: args.join(' '));
+        expect(r.stderr, isNot(contains('monorepo root')), reason: '$args');
+      }
+    });
+
     test('a page that is not there', () async {
       await refuses(['flow', 'nowhere'], 'no page "nowhere"');
       await refuses(['flow', 'nowhere', '--doc'], 'no page "nowhere"');
