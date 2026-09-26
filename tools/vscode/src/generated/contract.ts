@@ -43,12 +43,14 @@ export type FixId = (typeof FIX_IDS)[number];
 /**
  * What a non-zero `frx` exit means.
  *
- * The editor keys on both: `scaffold.ts` offers an overwrite
- * on a FAILURE that says [OVERWRITE_HINT], `artifact.ts` raises
- * a disambiguation picker on USAGE. sysexits.h values, as a
+ * FOUND is a check's answer rather than a failure: `doctor.ts`
+ * reads it as findings. `scaffold.ts` offers an overwrite on a
+ * FAILURE that says [OVERWRITE_HINT], and `artifact.ts` raises
+ * a disambiguation picker on USAGE — sysexits.h values, as a
  * shell expects.
  */
 export const EXIT = {
+  found: 1,
   usage: 64,
   failure: 70,
 } as const;

@@ -14,6 +14,7 @@ import '../model/page_artifact.dart';
 import '../model/substate_artifact.dart';
 import '../scaffold/package_scaffold.dart';
 import '../util/casing.dart';
+import '../util/exit_codes.dart';
 import '../util/generated_files.dart';
 import '../workspace/frx_workspace.dart';
 
@@ -150,14 +151,16 @@ export type FixId = (typeof FIX_IDS)[number];
 /**
  * What a non-zero `frx` exit means.
  *
- * The editor keys on both: `scaffold.ts` offers an overwrite
- * on a FAILURE that says [OVERWRITE_HINT], `artifact.ts` raises
- * a disambiguation picker on USAGE. sysexits.h values, as a
+ * FOUND is a check's answer rather than a failure: `doctor.ts`
+ * reads it as findings. `scaffold.ts` offers an overwrite on a
+ * FAILURE that says [OVERWRITE_HINT], and `artifact.ts` raises
+ * a disambiguation picker on USAGE — sysexits.h values, as a
  * shell expects.
  */
 export const EXIT = {
-  usage: ${FrxRunner.exitUsage},
-  failure: ${FrxRunner.exitFailure},
+  found: $exitFound,
+  usage: $exitUsage,
+  failure: $exitFailure,
 } as const;
 
 /**

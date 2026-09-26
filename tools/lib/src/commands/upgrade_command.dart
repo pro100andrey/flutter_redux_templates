@@ -5,6 +5,7 @@ import 'package:args/command_runner.dart';
 
 import '../upgrade/upgrade.dart';
 import '../util/console.dart';
+import '../util/exit_codes.dart';
 import '../util/version.dart';
 
 /// Replaces the installed `frx` with the newest release.
@@ -92,7 +93,7 @@ class UpgradeCommand extends Command<int> {
     // when there is. Without `--check` an upgrade is the work, not the news,
     // and a successful one exits 0.
     if (check && result.status == .available) {
-      return 1;
+      return exitFound;
     }
     return result.status == .refused ? 1 : 0;
   }

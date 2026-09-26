@@ -9,6 +9,7 @@ import '../model/page_artifact.dart';
 import '../model/substate_artifact.dart';
 import '../util/casing.dart';
 import '../util/console.dart';
+import '../util/exit_codes.dart';
 import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 import 'graph_report.dart';
@@ -150,7 +151,7 @@ class GraphCommand extends Command<int> {
     // for the subgraph on screen — what a reader would check by eye. Each
     // verdict on it is still the whole app's: see `AppGraph.orphans`.
     if (results.flag('fail-on-orphans') && graph.orphans.isNotEmpty) {
-      return 1;
+      return exitFound;
     }
 
     return 0;

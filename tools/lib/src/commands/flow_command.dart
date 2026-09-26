@@ -9,6 +9,7 @@ import '../flow/route_map.dart';
 import '../model/page_artifact.dart';
 import '../routing/routes_source.dart';
 import '../util/console.dart';
+import '../util/exit_codes.dart';
 import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 import 'frx_command.dart';
@@ -236,7 +237,7 @@ class FlowCommand extends Command<int> with NameArg {
         );
       }
       console.out.writeln(jsonEncode({'enabled': false, 'drift': <String>[]}));
-      return 70;
+      return exitFailure;
     }
 
     final changes = check ? docs.check(map) : docs.write(map);
@@ -252,7 +253,7 @@ class FlowCommand extends Command<int> with NameArg {
           ],
         }),
       );
-      return check && changes.isNotEmpty ? 1 : 0;
+      return check && changes.isNotEmpty ? exitFound : 0;
     }
 
     if (changes.isEmpty) {
@@ -281,6 +282,6 @@ class FlowCommand extends Command<int> with NameArg {
     console.out.writeln(
       '${changes.length} file(s) out of date — run `frx flow --md`.',
     );
-    return 1;
+    return exitFound;
   }
 }

@@ -37,7 +37,7 @@ import 'commands/which_command.dart';
 import 'config/frx_config.dart';
 import 'engine/write_path.dart';
 import 'util/console.dart';
-import 'util/exit_codes.dart' as codes;
+import 'util/exit_codes.dart';
 import 'util/refusal.dart';
 import 'util/version.dart';
 
@@ -102,14 +102,6 @@ class FrxRunner extends CommandRunner<int> {
     }
     return super.runCommand(topLevelResults);
   }
-
-  /// [exitUsage] from `util/exit_codes.dart`, kept here for the callers that
-  /// read it off the runner.
-  static const int exitUsage = codes.exitUsage;
-
-  /// [exitFailure] from `util/exit_codes.dart`, kept here for the callers that
-  /// read it off the runner.
-  static const int exitFailure = codes.exitFailure;
 
   /// Runs the CLI, mapping argument-parsing problems to [exitUsage] and
   /// "cannot be done here" to [exitFailure], so shells and CI can distinguish

@@ -13,6 +13,7 @@ import 'package:tools/src/engine/build_step.dart';
 import 'package:tools/src/engine/changeset.dart';
 import 'package:tools/src/engine/write_path.dart';
 import 'package:tools/src/util/console.dart';
+import 'package:tools/src/util/exit_codes.dart';
 import 'package:tools/src/util/refusal.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
 
@@ -235,7 +236,7 @@ void main() {
         captured,
         () => FrxRunner().runFrx(['add-model', '--root', nowhere.path]),
       );
-      expect(code, FrxRunner.exitUsage, reason: captured.errors);
+      expect(code, exitUsage, reason: captured.errors);
       expect(captured.errors, contains('<name>'));
     });
   });

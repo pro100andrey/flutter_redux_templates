@@ -14,6 +14,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../util/console.dart';
+import '../util/exit_codes.dart';
 import 'build_step.dart';
 import 'changeset.dart';
 import 'write_report.dart';
@@ -222,7 +223,7 @@ Future<int> runChangeset(
     if (options.overwrite != null && blocking.any((c) => !c.missing)) {
       console.err.writeln(kOverwriteHint);
     }
-    return 70;
+    return exitFailure;
   }
 
   if (!asJson) {

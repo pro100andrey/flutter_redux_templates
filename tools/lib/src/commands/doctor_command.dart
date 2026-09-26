@@ -7,6 +7,7 @@ import '../audit/checks.dart';
 import '../audit/finding.dart';
 import '../skills/skill_gen.dart';
 import '../util/console.dart';
+import '../util/exit_codes.dart';
 import '../workspace/frx_workspace.dart';
 import 'doctor_repair.dart';
 import 'frx_command.dart';
@@ -138,5 +139,5 @@ class DoctorCommand extends Command<int> {
   }
 
   int _exitCode(List<Finding> findings) =>
-      findings.any((f) => f.severity == Severity.error) ? 1 : 0;
+      findings.any((f) => f.severity == Severity.error) ? exitFound : 0;
 }

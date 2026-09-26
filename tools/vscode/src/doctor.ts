@@ -181,10 +181,10 @@ export class FrxDoctor {
 /**
  * Whether a doctor run stopped short of a verdict.
  *
- * Its verdicts are small numbers — 0, and 1 for errors found. What could not
- * audit at all exits with one of frx's sysexits.h codes, which start at
- * `EXIT.usage`, or is -1: a spawn that failed or was stopped.
+ * It has two: 0 for a clean project and `EXIT.found` for errors found. Every
+ * other exit — a refusal, a crash, or -1 for a spawn that failed or was
+ * stopped — means it could not audit at all.
  */
 function couldNotAudit(code: number): boolean {
-  return code < 0 || code >= EXIT.usage;
+  return code !== 0 && code !== EXIT.found;
 }

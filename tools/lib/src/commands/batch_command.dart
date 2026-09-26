@@ -8,6 +8,7 @@ import '../engine/changeset.dart';
 import '../engine/write_path.dart';
 import '../engine/write_report.dart';
 import '../util/console.dart';
+import '../util/exit_codes.dart';
 import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 import 'batch_declaration.dart';
@@ -83,7 +84,7 @@ class BatchCommand extends Command<int> {
           : File(source).readAsStringSync();
     } on Object catch (e) {
       console.err.writeln('✗ could not read the declaration: $e');
-      return 70;
+      return exitFailure;
     }
 
     final List<Intent> intents;
@@ -93,7 +94,7 @@ class BatchCommand extends Command<int> {
       // Reported before anything runs, so a malformed declaration cannot apply
       // part of itself.
       console.err.writeln('✗ ${e.message}');
-      return 64;
+      return exitUsage;
     }
 
     final repo = FrxWorkspace.locate(startDir: results['root'] as String?);
@@ -123,13 +124,13 @@ class BatchCommand extends Command<int> {
                 await runner!.run([...intent.argv, '--root', repo.root.path]) ??
                 0;
           } on UsageException catch (e) {
-            failure = _Failure(intent, 64, e.message);
+            failure = _Failure(intent, exitUsage, e.message);
             return;
           } on FrxRefusal catch (e) {
-            failure = _Failure(intent, 70, e.message);
+            failure = _Failure(intent, exitFailure, e.message);
             return;
           } on Object catch (e) {
-            failure = _Failure(intent, 70, '$e');
+            failure = _Failure(intent, exitFailure, '$e');
             return;
           }
           if (code != 0) {

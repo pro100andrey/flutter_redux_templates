@@ -13,6 +13,7 @@ import '../redux/app_state_source.dart';
 import '../redux/store_source.dart';
 import '../routing/routes_source.dart';
 import '../util/casing.dart';
+import '../util/exit_codes.dart';
 import '../util/generated_files.dart';
 import '../workspace/frx_workspace.dart';
 import 'rename/rename_plan.dart';
@@ -98,7 +99,7 @@ class RenameCommand extends WritingCommand {
       // The resolver decides which failure is the user's usage and which is
       // the project's shape; these are the two ways a command has of saying
       // each.
-      if (resolution.code == 64) {
+      if (resolution.code == exitUsage) {
         usageException(resolution.error!);
       }
       refuse(resolution.error!);

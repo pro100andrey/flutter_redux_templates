@@ -4,6 +4,7 @@ import '../config/frx_config.dart';
 import '../scaffold/artifact_templates.dart';
 import '../scaffold/widget_scaffold.dart';
 import '../util/console.dart';
+import '../util/exit_codes.dart';
 import '../util/prompt.dart' as prompt;
 import '../workspace/frx_workspace.dart';
 import 'options.dart';
@@ -63,7 +64,7 @@ class NewCommand extends Command<int> {
       args = _build(FrxConfig.load(startDir: root), root);
     } on prompt.AbortException {
       console.out.writeln('\nAborted.');
-      return 64;
+      return exitUsage;
     }
 
     if (root != null) {

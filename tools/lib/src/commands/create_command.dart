@@ -14,6 +14,7 @@ import '../skills/skill_gen.dart';
 import '../template/template.g.dart';
 import '../util/console.dart';
 import '../util/dart_names.dart';
+import '../util/exit_codes.dart';
 import 'frx_command.dart';
 import 'options.dart';
 
@@ -374,7 +375,7 @@ class CreateCommand extends Command<int> {
       final reached = packageImportersOf(files, without);
       if (reached.isNotEmpty) {
         _refuse(reached, target: target, asJson: asJson);
-        return 70;
+        return exitFailure;
       }
 
       if (applying) {
@@ -384,7 +385,7 @@ class CreateCommand extends Command<int> {
           vars: vars,
         );
         if (!await _prune(without, target: target)) {
-          return 70;
+          return exitFailure;
         }
         _writeSkills(skills, target: target);
       }
@@ -408,7 +409,7 @@ class CreateCommand extends Command<int> {
       for (final error in e.errors) {
         console.err.writeln('✗ $error');
       }
-      return 70;
+      return exitFailure;
     }
   }
 
