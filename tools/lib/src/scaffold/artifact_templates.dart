@@ -1,3 +1,4 @@
+import '../model/widget_artifact.dart' show LocatedWidget;
 import '../util/casing.dart';
 import 'action_mixin.dart';
 import 'type_imports.dart';
@@ -53,34 +54,31 @@ class _Vm extends Vm {
 }
 ''';
 
-  /// A dumb `StatelessWidget` (in `ui/lib/widgets/`).
-  static String widget(Casing n) =>
-      '''
-import 'package:flutter/material.dart';
-
-class ${n.pascal} extends StatelessWidget {
-  const ${n.pascal}({super.key});
-
-  // TODO(frx): build the ${n.pascal} widget.
-  @override
-  Widget build(BuildContext context) => const Placeholder();
-}
-''';
-
-  /// A `StoreConnector` for the dumb widget of the same name (in
-  /// `ui/widgets/`).
-  static String connector(Casing n) =>
-      '''
+  /// A `StoreConnector` named for [n] over [widget], a dumb widget that
+  /// exists in `ui`.
+  ///
+  /// It builds the class that file holds, which need not be [n] in Pascal case
+  /// — `pin` connects `PinFormField` — and not `const`: every kind `add-widget`
+  /// writes takes a required view-model, callback or child, and binding those
+  /// to the `_Vm` is the author's. The `TODO` sits where the arguments go, so
+  /// the one edit the file needs is the one it points at.
+  static String connector(Casing n, LocatedWidget widget) {
+    final builds =
+        '${widget.className}(\n'
+        '      // TODO(frx): pass what ${widget.className} takes, from the _Vm.\n'
+        '    )';
+    return '''
 import 'package:async_redux/async_redux.dart';
 import 'package:business/redux/app_state.dart';
 import 'package:flutter/material.dart';
-import 'package:ui/widgets/${n.snake}.dart';
+import '${widget.import}';
 
 class ${n.pascal}Connector extends StatelessWidget {
   const ${n.pascal}Connector({super.key});
 
-${storeConnectorBuild('const ${n.pascal}()')}}
+${storeConnectorBuild(builds)}}
 ${viewModelSeam('${n.pascal}Connector')}''';
+  }
 
   /// A `ReduxAction<AppState>` — `kind` picks the body shape, [mixins] adds
   /// async_redux behaviour mixins to the `with` clause (plus the tuning

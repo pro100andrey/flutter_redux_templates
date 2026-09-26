@@ -485,6 +485,19 @@ void main() {
       ),
     };
 
+    // What a case builds on, laid down before the snapshot so it is not part
+    // of what removal has to take back: a connector constructs a widget, and
+    // refuses to import one that is not there.
+    const given = <String, List<String>>{
+      'connector': ['add-widget', 'Toolbar', '--dir', 'bars'],
+      'connector (already suffixed)': [
+        'add-widget',
+        'Toolbar',
+        '--dir',
+        'bars',
+      ],
+    };
+
     /// Every file under the fixture, by repo-relative path.
     Set<String> files() => {
       for (final e in fx.root.listSync(recursive: true).whereType<File>())
@@ -493,6 +506,9 @@ void main() {
 
     for (final entry in cases.entries) {
       test(entry.key, () async {
+        if (given[entry.key] case final setup?) {
+          await ok([...setup, '--no-format']);
+        }
         final before = files();
         await ok([...entry.value.add, '--no-format']);
         final written = files().difference(before);

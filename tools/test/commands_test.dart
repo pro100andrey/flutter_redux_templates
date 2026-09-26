@@ -535,7 +535,20 @@ mixin MarksRowBusy on Action {
       ),
     ];
 
+    // What a scaffolder builds on, laid down first: a connector constructs a
+    // widget, and refuses to import one that is not there.
+    const given = <String, List<String>>{
+      'add-connector': ['add-widget', 'avatar', '--dir', 'avatars'],
+    };
+
     for (final (name, args, expected) in cases) {
+      setUp(() async {
+        if (given[name] case final setup?) {
+          final r = await runInProcess(fx, [...setup, '--no-format']);
+          expect(r.exitCode, 0, reason: r.stderr);
+        }
+      });
+
       test('$name writes what it says it wrote', () async {
         final r = await runInProcess(fx, [...args, '--no-format']);
         expect(r.exitCode, 0, reason: r.stderr);
@@ -565,6 +578,85 @@ mixin MarksRowBusy on Action {
         expect(forced.exitCode, 0, reason: forced.stderr);
       });
     }
+  });
+
+  group('add-connector builds the widget add-widget wrote', () {
+    // The pairing the README recommends, and one that never compiled: the
+    // connector imported `package:ui/widgets/<name>.dart` — a folder
+    // `add-widget` does not write into — and built `const <Name>()`, while
+    // every kind `add-widget` writes takes a required argument.
+    Future<String> connect(List<String> widget, String connector) async {
+      final w = await runInProcess(fx, [...widget, '--no-format']);
+      expect(w.exitCode, 0, reason: w.stderr);
+      final c = await runInProcess(fx, [
+        'add-connector',
+        connector,
+        '--no-format',
+      ]);
+      expect(c.exitCode, 0, reason: c.stderr);
+      return fx.read('app/lib/connectors/${connector}_connector.dart');
+    }
+
+    test('it imports the file the widget is in', () async {
+      final source = await connect([
+        'add-widget',
+        'pin',
+        '--dir',
+        'inputs',
+        '--kind',
+        'field',
+      ], 'pin');
+      expect(
+        source,
+        contains("import 'package:ui/inputs/pin_form_field.dart';"),
+      );
+      expect(
+        File(fx.path('ui/lib/inputs/pin_form_field.dart')).existsSync(),
+        isTrue,
+        reason: 'the import has to resolve to a file that exists',
+      );
+    });
+
+    test('it builds the class that file declares, with its arguments to '
+        'come', () async {
+      final source = await connect([
+        'add-widget',
+        'x_axis_label',
+        '--dir',
+        'labels',
+      ], 'x_axis_label');
+      expect(
+        fx.read('ui/lib/labels/x_axis_label.dart'),
+        contains('class XAxisLabel extends'),
+      );
+      expect(source, contains('builder: (context, vm) => XAxisLabel('));
+      expect(source, isNot(contains('const XAxisLabel(')));
+      expect(source, contains('TODO(frx)'));
+      expect(source, contains('class XAxisLabelConnector extends'));
+    });
+
+    test('with no such widget it refuses, and says how to make one', () async {
+      final r = await runInProcess(fx, ['add-connector', 'avatar']);
+      expect(r.exitCode, 70);
+      expect(r.stderr, contains('frx add-widget avatar'));
+      expect(
+        File(fx.path('app/lib/connectors/avatar_connector.dart')).existsSync(),
+        isFalse,
+      );
+    });
+
+    test('a name two widgets answer to is refused, naming both', () async {
+      for (final args in [
+        ['add-widget', 'pin', '--dir', 'inputs', '--kind', 'field'],
+        ['add-widget', 'pin', '--dir', 'badges'],
+      ]) {
+        expect((await runInProcess(fx, [...args, '--no-format'])).exitCode, 0);
+      }
+      final r = await runInProcess(fx, ['add-connector', 'pin']);
+      expect(r.exitCode, 70);
+      expect(r.stderr, contains('ui/lib/inputs/pin_form_field.dart'));
+      expect(r.stderr, contains('ui/lib/badges/pin.dart'));
+    });
   });
 
   group('add-substate guards the folder, not the files', () {

@@ -197,28 +197,18 @@ class RemovableResolver {
 
   // --- widget ----------------------------------------------------------------
 
-  /// The backward read of [WidgetArtifact.fileName].
+  /// The backward read of [WidgetArtifact.fileName], through [locateWidget] —
+  /// the lookup `add-connector` asks too, so the widget a connector builds and
+  /// the one `remove` deletes are found by one rule.
   ///
   /// A widget's file is named after its *class*, not after the argument:
   /// `-k field` turns `Pin` into `PinFormField` and writes
   /// `pin_form_field.dart`. So the name the user types does not name the file,
   /// and looking for `<typed>.dart` found nothing for exactly the kinds that
   /// rename — measured: `add-widget Pin --dir inputs -k field` then
-  /// `remove Pin --kind widget` exited 70. Every kind's spelling is tried,
-  /// because `remove` is not told which one built it.
+  /// `remove Pin --kind widget` exited 70.
   RemovableArtifact? _widget(Casing name) {
-    final spellings = {
-      for (final kind in WidgetKind.values) WidgetArtifact(name, kind).fileName,
-    };
-
-    final hits = <({String dir, String file})>[];
-    for (final dir in repo.widgetDirs()) {
-      for (final file in spellings) {
-        if (File(p.join(repo.uiLib.path, dir, file)).existsSync()) {
-          hits.add((dir: dir, file: file));
-        }
-      }
-    }
+    final hits = locateWidget(repo, name);
 
     if (hits.isEmpty) {
       return null;
@@ -241,10 +231,8 @@ class RemovableResolver {
       // the view's own class and the stem of `PinFormField`, so no spelling
       // isolates the view. Saying so is the honest answer — the way out is to
       // rename one of them or delete the file.
-      final named = [
-        for (final h in hits)
-          '${_classOfFile(h.file)} (ui/lib/${h.dir}/${h.file})',
-      ]..sort();
+      final named = [for (final h in hits) '${h.className} (${h.shown})']
+        ..sort();
       blocked =
           '"${name.pascal}" names ${hits.length} widgets — '
           '${named.join(', ')}. '
@@ -255,17 +243,16 @@ class RemovableResolver {
     }
 
     final hit = hits.single;
-    final widget = p.join(repo.uiLib.path, hit.dir, hit.file);
     // The class, read back off the file that was found — so the report names
     // what is being deleted rather than what was typed.
-    final className = _classOfFile(hit.file);
+    final className = hit.className;
 
     return RemovableArtifact(
       kind: .widget,
       name: name,
       className: className,
       header: 'Remove widget "$className"  (ui/lib/${hit.dir})',
-      files: [widget],
+      files: [hit.fileIn(repo).path],
       dangles: 'anything that built it no longer compiles',
     );
   }
@@ -346,9 +333,4 @@ class RemovableResolver {
   }
 
   static String _pascalOf(String snake) => Casing.parse(snake).pascal;
-
-  /// The class a `<snake>.dart` basename holds, by the convention that names
-  /// a file after its class.
-  static String _classOfFile(String basename) =>
-      _pascalOf(basename.substring(0, basename.length - '.dart'.length));
 }

@@ -495,6 +495,12 @@ not one in the package.''',
     context: _connectorContext,
     traps: [
       '''
+It connects a widget that **already exists** — `add-widget` first. It imports
+that widget's file, wherever `--dir` put it, and builds its class, which the
+kind may have suffixed: `add-connector pin` over `-k field` builds
+`PinFormField`. The constructor call is left with a `TODO` for its arguments,
+because binding them to the `_Vm` is yours; until then it does not compile.''',
+      '''
 Converting a domain value here means **naming its type here**, and `app` does
 not depend on `models` out of the box — no connector in the template converts
 one. Add `models` to `app/pubspec.yaml` and run `flutter pub get`; `frx

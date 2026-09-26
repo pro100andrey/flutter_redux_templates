@@ -1,4 +1,9 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
+
 import '../util/casing.dart';
+import '../workspace/frx_workspace.dart';
 import 'artifact_name.dart' show ArtifactName;
 
 /// The shapes a widget in the `ui` package comes in.
@@ -110,4 +115,50 @@ class WidgetArtifact {
       name.withoutTrailing(kind.suffix) ??
       name.withoutTrailing(kind.alsoStrips ?? const []) ??
       name;
+}
+
+/// A widget file found under `ui/lib/`.
+class LocatedWidget {
+  const LocatedWidget({required this.dir, required this.file});
+
+  /// The widget folder under `ui/lib/`, e.g. `inputs`.
+  final String dir;
+
+  /// The basename, e.g. `pin_form_field.dart`.
+  final String file;
+
+  /// The class the file holds, by the convention [WidgetArtifact] writes: the
+  /// file is the class's words in snake case, so the words read back whole.
+  String get className => Casing.parse(p.basenameWithoutExtension(file)).pascal;
+
+  /// How another package imports it, e.g.
+  /// `package:ui/inputs/pin_form_field.dart`.
+  String get import => 'package:ui/$dir/$file';
+
+  /// The file as a message names it, from the repo root.
+  String get shown => 'ui/lib/$dir/$file';
+
+  /// The file, absolute, in [repo].
+  File fileIn(FrxWorkspace repo) => File(p.join(repo.uiLib.path, dir, file));
+}
+
+/// Every widget file [name] can mean in [repo]: each [WidgetKind]'s spelling
+/// of it, in each folder that holds widgets.
+///
+/// Every kind is tried because the caller is not told which one built it —
+/// `-k field` turns `Pin` into `pin_form_field.dart`, so the name as typed
+/// does not name the file. And every hit is returned, not the first, because
+/// what to do with two is the caller's question and never this one's: `remove`
+/// deleting whichever came first, or `add-connector` importing it, would be a
+/// silent wrong answer where the right one is to ask.
+List<LocatedWidget> locateWidget(FrxWorkspace repo, Casing name) {
+  final spellings = {
+    for (final kind in WidgetKind.values) WidgetArtifact(name, kind).fileName,
+  };
+  return [
+    for (final dir in repo.widgetDirs())
+      for (final file in spellings)
+        if (File(p.join(repo.uiLib.path, dir, file)).existsSync())
+          LocatedWidget(dir: dir, file: file),
+  ];
 }
