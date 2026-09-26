@@ -16,14 +16,30 @@ import * as vscode from 'vscode';
 
 import * as config from './config';
 import * as cursor from './cursor';
+import type { CursorArtifact } from './cursor';
 import * as naming from './naming';
 
 export class FrxRenameProvider implements vscode.RenameProvider {
+  /** The last resolution, and exactly what it was a resolution of. */
+  private _last: { key: string; found: Promise<CursorArtifact | null> } | null = null;
+
   constructor(private readonly context: vscode.ExtensionContext) {}
 
-  /** Resolve the identifier under `position` to an FRX artifact, or null. */
-  private _resolve(document: vscode.TextDocument, position: vscode.Position) {
-    return cursor.artifactAt(this.context, document, position);
+  /**
+   * Resolve the identifier under `position` to an FRX artifact, or null.
+   *
+   * Remembered for the one place last asked about: one F2 is a prepareRename
+   * and then a provideRenameEdits at the same position, and each would spawn
+   * `frx which` for an answer that cannot differ between them. Keyed on the
+   * document's version as well as the position, so an edit in between is
+   * asked about afresh.
+   */
+  private _resolve(document: vscode.TextDocument, position: vscode.Position): Promise<CursorArtifact | null> {
+    const key = `${document.uri.toString()}@${document.version}:${position.line}:${position.character}`;
+    if (this._last?.key !== key) {
+      this._last = { key, found: cursor.artifactAt(this.context, document, position) };
+    }
+    return this._last.found;
   }
 
   async prepareRename(
