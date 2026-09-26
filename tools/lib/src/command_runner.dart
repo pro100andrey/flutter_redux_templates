@@ -167,11 +167,7 @@ class FrxRunner extends CommandRunner<int> {
     }
 
     final config = FrxConfig.load(startDir: _rootArg(args));
-    return config.applyTo(
-      args,
-      command.name,
-      command.argParser.options.keys.toSet(),
-    );
+    return config.applyTo(args, command.name, command.argParser.options);
   }
 
   /// The `--root <dir>` / `--root=<dir>` value in [args], if any — so `.frxrc`

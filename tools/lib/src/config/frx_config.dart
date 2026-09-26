@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:args/args.dart';
 import 'package:path/path.dart' as p;
 
 import '../util/ancestors.dart';
@@ -85,13 +86,21 @@ class FrxConfig {
 
   /// Returns [args] with this config's defaults injected for the command
   /// [cmdName], skipping any the user already set or the command doesn't
-  /// accept. [options] is the command's option-name set.
+  /// accept. [options] is the command's parser's options.
+  ///
+  /// The options themselves rather than their names, because whether a
+  /// default can be written at all is the option's to say: `build-runner` has
+  /// no `--no-` form, and `args` refuses one it was not declared with.
   ///
   /// Injected before a `--`, and only what precedes it is asked whether a
   /// flag was set: after `--` every argument is a positional, so a default
   /// appended there would be read as a name — which is why a caller could
   /// not pass `--` to keep a name like `-x` from being read as an option.
-  List<String> applyTo(List<String> args, String cmdName, Set<String> options) {
+  List<String> applyTo(
+    List<String> args,
+    String cmdName,
+    Map<String, Option> options,
+  ) {
     if (isEmpty) {
       return args;
     }
@@ -100,26 +109,32 @@ class FrxConfig {
     final head = end < 0 ? args : args.sublist(0, end);
     final out = [...head];
 
-    void injectFlag(String name, String? abbr, bool? value) {
-      if (value == null || !options.contains(name)) {
+    void injectFlag(String name, bool? value) {
+      final option = options[name];
+      if (value == null || option == null || !option.isFlag) {
         return;
       }
 
-      if (_present(head, name, abbr)) {
+      if (_present(head, name, option.abbr)) {
         return;
       }
 
-      out.add(value ? '--$name' : '--no-$name');
+      if (value) {
+        out.add('--$name');
+      } else if (option.negatable ?? false) {
+        out.add('--no-$name');
+      }
+      // Off, for a flag that cannot be negated, is where it already starts.
     }
 
-    injectFlag('build-runner', 'b', buildRunner);
-    injectFlag('format', null, format);
+    injectFlag('build-runner', buildRunner);
+    injectFlag('format', format);
     // `kind` means different things per command (substate flavour vs action
     // body shape), so only default it for add-substate.
     if (substateKind != null &&
         cmdName == 'add-substate' &&
-        options.contains('kind') &&
-        !_present(head, 'kind', 'k')) {
+        options.containsKey('kind') &&
+        !_present(head, 'kind', options['kind']!.abbr)) {
       out
         ..add('--kind')
         ..add(substateKind!);

@@ -1,9 +1,12 @@
 import 'dart:io';
 
+import 'package:args/args.dart';
 import 'package:test/test.dart';
+import 'package:tools/src/command_runner.dart';
 import 'package:tools/src/config/frx_config.dart';
 
 import 'support/fixture.dart';
+import 'support/in_process.dart';
 
 void main() {
   group('FrxConfig.load', () {
@@ -32,7 +35,11 @@ void main() {
   });
 
   group('FrxConfig.applyTo', () {
-    const options = {'build-runner', 'format', 'kind', 'root'};
+    // The real parsers, not a list of names: whether a default can be written
+    // at all depends on the option — `build-runner` has no `--no-` form.
+    ArgParser parserOf(String command) =>
+        FrxRunner().commands[command]!.argParser;
+    final options = parserOf('add-substate').options;
 
     test('injects a flag the user did not set', () {
       const c = FrxConfig(buildRunner: true);
@@ -89,8 +96,25 @@ void main() {
       const c = FrxConfig(buildRunner: true);
       // A command without build-runner (e.g. add-widget) gets nothing injected.
       expect(
-        c.applyTo(['add-widget', 'x'], 'add-widget', {'format', 'root'}),
+        c.applyTo(
+          ['add-widget', 'x'],
+          'add-widget',
+          parserOf('add-widget').options,
+        ),
         isNot(contains('--build-runner')),
+      );
+    });
+
+    test('a false default for a flag with no negation writes nothing', () {
+      // `--no-build-runner` is not an option `args` accepts, and off is where
+      // the flag already starts. Injecting it made every codegen command a
+      // usage error in a repo whose .frxrc said `"buildRunner": false`.
+      const c = FrxConfig(buildRunner: false, format: false);
+      final out = c.applyTo(['add-substate', 'x'], 'add-substate', options);
+      expect(out, ['add-substate', 'x', '--no-format']);
+      expect(
+        () => parserOf('add-substate').parse(out.sublist(1)),
+        returnsNormally,
       );
     });
   });
@@ -116,6 +140,13 @@ void main() {
       ]);
       expect(override.exitCode, 0, reason: override.stderr.toString());
       expect(override.stdout, contains('kind: value'));
+    });
+
+    test('"buildRunner": false leaves a codegen command runnable', () async {
+      fx.file('.frxrc').writeAsStringSync('{"buildRunner": false}');
+
+      final r = await runInProcess(fx, ['add-substate', 'demo', '--dry-run']);
+      expect(r.exitCode, 0, reason: r.stderr);
     });
   });
 }
