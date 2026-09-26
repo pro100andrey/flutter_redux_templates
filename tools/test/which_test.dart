@@ -3,19 +3,17 @@ import 'dart:convert';
 import 'package:test/test.dart';
 
 import 'support/fixture.dart';
+import 'support/in_process.dart';
 
 /// `frx which` resolves an identifier back to its artifact — the authoritative
 /// token → artifact map the editor rename relies on.
 void main() {
-  late Fixture fx;
-
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
 
   Future<Map<String, dynamic>> which(String token, {int exitCode = 0}) async {
-    final res = await runFrx(fx, ['which', token, '--json']);
-    expect(res.exitCode, exitCode, reason: res.stderr.toString());
-    return jsonDecode(res.stdout as String) as Map<String, dynamic>;
+    final res = await runInProcess(fx, ['which', token, '--json']);
+    expect(res.exitCode, exitCode, reason: res.stderr);
+    return jsonDecode(res.stdout) as Map<String, dynamic>;
   }
 
   test(
@@ -81,14 +79,14 @@ void main() {
   });
 
   test('a miss in the human mode exits 1 with the sentence', () async {
-    final res = await runFrx(fx, ['which', 'TotallyUnknownThing']);
+    final res = await runInProcess(fx, ['which', 'TotallyUnknownThing']);
     expect(res.exitCode, 1);
     expect(res.stdout, contains('is not a wired frx substate or page'));
   });
 
   test('a hit exits 0 in the human mode', () async {
-    final res = await runFrx(fx, ['which', 'HomeRoute']);
-    expect(res.exitCode, 0, reason: res.stderr.toString());
+    final res = await runInProcess(fx, ['which', 'HomeRoute']);
+    expect(res.exitCode, 0, reason: res.stderr);
     expect(res.stdout, contains('page  home'));
   });
 }

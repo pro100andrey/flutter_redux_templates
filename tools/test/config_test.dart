@@ -1,7 +1,4 @@
-import 'dart:io';
-
 import 'package:args/args.dart';
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/command_runner.dart';
 import 'package:tools/src/config/frx_config.dart';
@@ -9,30 +6,31 @@ import 'package:tools/src/util/console.dart';
 
 import 'support/fixture.dart';
 import 'support/in_process.dart';
+import 'support/temp_tree.dart';
 
 void main() {
   group('FrxConfig.load', () {
-    late Directory dir;
-    setUp(() => dir = Directory.systemTemp.createTempSync('frx_cfg_'));
-    tearDown(() => dir.deleteSync(recursive: true));
+    late TempTree dir;
+    setUp(() => dir = TempTree('frx_cfg_'));
 
     test('reads the recognized keys', () {
-      File('${dir.path}/.frxrc').writeAsStringSync(
+      dir.put(
+        '.frxrc',
         '{"buildRunner": true, "format": false, "substateKind": "table"}',
       );
-      final c = FrxConfig.load(startDir: dir.path);
+      final c = FrxConfig.load(startDir: dir.root.path);
       expect(c.buildRunner, isTrue);
       expect(c.format, isFalse);
       expect(c.substateKind, 'table');
     });
 
     test('a missing file is an empty config', () {
-      expect(FrxConfig.load(startDir: dir.path).isEmpty, isTrue);
+      expect(FrxConfig.load(startDir: dir.root.path).isEmpty, isTrue);
     });
 
     test('a malformed file is ignored (empty), never throws', () {
-      File('${dir.path}/.frxrc').writeAsStringSync('{ not json');
-      expect(FrxConfig.load(startDir: dir.path).isEmpty, isTrue);
+      dir.put('.frxrc', '{ not json');
+      expect(FrxConfig.load(startDir: dir.root.path).isEmpty, isTrue);
     });
   });
 
@@ -122,25 +120,23 @@ void main() {
   });
 
   group('.frxrc end to end', () {
-    late Fixture fx;
-    setUp(() => fx = Fixture.create());
-    tearDown(() => fx.dispose());
+    final fx = useFixture();
 
     test('substateKind is applied, and an explicit --kind wins', () async {
       fx.file('.frxrc').writeAsStringSync('{"substateKind": "search"}');
 
-      final def = await runFrx(fx, ['add-substate', 'demo', '--dry-run']);
-      expect(def.exitCode, 0, reason: def.stderr.toString());
+      final def = await runInProcess(fx, ['add-substate', 'demo', '--dry-run']);
+      expect(def.exitCode, 0, reason: def.stderr);
       expect(def.stdout, contains('kind: search'));
 
-      final override = await runFrx(fx, [
+      final override = await runInProcess(fx, [
         'add-substate',
         'demo',
         '--kind',
         'value',
         '--dry-run',
       ]);
-      expect(override.exitCode, 0, reason: override.stderr.toString());
+      expect(override.exitCode, 0, reason: override.stderr);
       expect(override.stdout, contains('kind: value'));
     });
 
@@ -175,12 +171,10 @@ void main() {
     test('an intent in a batch gets them', () async {
       fx.file('.frxrc').writeAsStringSync('{"substateKind": "table"}');
       // Outside the fixture, which the batch writes into.
-      final declaration =
-          File(p.join(fx.root.parent.path, '${p.basename(fx.root.path)}.json'))
-            ..writeAsStringSync(
-              '{"intents": [{"command": "add-substate", "args": ["cart"]}]}',
-            );
-      addTearDown(declaration.deleteSync);
+      final declaration = TempTree('frx_batch_').put(
+        'batch.json',
+        '{"intents": [{"command": "add-substate", "args": ["cart"]}]}',
+      );
 
       final r = await runInProcess(fx, [
         'batch',

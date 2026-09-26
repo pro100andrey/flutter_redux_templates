@@ -17,10 +17,7 @@ import 'support/in_process.dart';
 /// format for the VS Code extension, and both sides used to assert the shape
 /// independently from the same mental model.
 void main() {
-  late Fixture fx;
-
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
 
   Future<Map<String, Object?>> json(List<String> args) async {
     final r = await runInProcess(fx, args);
@@ -747,7 +744,8 @@ mixin MarksRowBusy on Action {
     // that behaves differently from the thing it stands for — the QuickPick
     // stub that fired synchronously, the fixture router that could not have
     // produced the route names it asserted. So: run the same command both
-    // ways and require the same answer.
+    // ways and require the same answer. The one subprocess in this file, and
+    // the point of it: the other side of the comparison is the real binary.
     for (final args in [
       ['list-substates'],
       ['list-substates', '--json'],

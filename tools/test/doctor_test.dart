@@ -17,13 +17,11 @@ import 'support/in_process.dart';
 /// `frx doctor --json` tags each finding with the remedy `--fix` would apply,
 /// so the editor can offer a quick-fix.
 void main() {
-  late Fixture fx;
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
 
   Future<List<Map<String, dynamic>>> findings() async {
-    final res = await runFrx(fx, ['doctor', '--json']);
-    final parsed = jsonDecode(res.stdout as String) as Map<String, dynamic>;
+    final res = await runInProcess(fx, ['doctor', '--json']);
+    final parsed = jsonDecode(res.stdout) as Map<String, dynamic>;
     return (parsed['findings'] as List).cast<Map<String, dynamic>>();
   }
 
@@ -40,9 +38,10 @@ void main() {
 
   test('an orphan substate folder is fixable via orphan removal', () async {
     // A state file whose type isn't composed into AppState.
-    fx.file('business/lib/redux/ghost/models/ghost_state.dart')
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync('class GhostState {}\n');
+    fx.put(
+      'business/lib/redux/ghost/models/ghost_state.dart',
+      'class GhostState {}\n',
+    );
     final fs = await findings();
     expect(
       fs.any(
@@ -106,7 +105,7 @@ void main() {
 
     test('the human report appends path:line for an anchored one', () async {
       fx.file('app/lib/connectors/home_page_connector.dart').deleteSync();
-      final res = await runFrx(fx, ['doctor']);
+      final res = await runInProcess(fx, ['doctor']);
       final router = p.join('app', 'lib', 'navigation', 'app_router.dart');
       expect(
         res.stdout,
@@ -170,7 +169,7 @@ void main() {
     // editor re-audits on file events. A finding about a running process
     // appears and vanishes with no file changing, so the status chip would
     // keep showing it long after it stopped being true — as it did.
-    final res = await runFrx(fx, ['doctor', '--json']);
+    final res = await runInProcess(fx, ['doctor', '--json']);
     expect(res.stdout, isNot(contains('build_runner watch')));
   });
 
@@ -185,11 +184,30 @@ void main() {
         Directory(p.join(dir.path, sub)).createSync(recursive: true);
       }
       for (final f in holding) {
-        fx.file('business/lib/redux/$name/$f')
-          ..parent.createSync(recursive: true)
-          ..writeAsStringSync('// left behind\n');
+        fx.put('business/lib/redux/$name/$f', '// left behind\n');
       }
       return dir;
+    }
+
+    /// build_runner cannot run in a fixture, so its output is stood in. With
+    /// no part missing, `--fix` has only the carcass to act on — and spawns no
+    /// build_runner, whose inherited stdio would land in the test runner's
+    /// output rather than in the result.
+    void standInGeneratedParts() {
+      for (final source in [
+        'business/lib/redux/app_state.dart',
+        'business/lib/redux/connectivity/models/connectivity_state.dart',
+        'business/lib/redux/log_in/models/log_in_state.dart',
+      ]) {
+        fx.put(
+          source.replaceFirst('.dart', '.freezed.dart'),
+          "part of '${p.basename(source)}';\n",
+        );
+      }
+      fx.put(
+        'app/lib/navigation/app_router.gr.dart',
+        "part of 'app_router.dart';\n",
+      );
     }
 
     test('an empty one is reported and is fixable', () async {
@@ -208,8 +226,9 @@ void main() {
 
     test('--fix takes the whole branch away', () async {
       final dir = carcass('my_profile');
-      final res = await runFrx(fx, ['doctor', '--fix']);
-      expect(dir.existsSync(), isFalse, reason: res.stdout as String);
+      standInGeneratedParts();
+      final res = await runInProcess(fx, ['doctor', '--fix']);
+      expect(dir.existsSync(), isFalse, reason: res.stdout);
       expect(
         (await findings()).any((f) => '${f['message']}'.contains('my_profile')),
         isFalse,
@@ -234,7 +253,8 @@ void main() {
         expect('${f['message']}', contains('1 file(s) remain'));
         expect('${f['file']}', endsWith('set_name_action.dart'));
 
-        await runFrx(fx, ['doctor', '--fix']);
+        standInGeneratedParts();
+        await runInProcess(fx, ['doctor', '--fix']);
         expect(
           dir.existsSync(),
           isTrue,
@@ -289,9 +309,7 @@ void main() {
     /// A `common/action.dart` whose `WaitingAction` behaves as the template's
     /// does: cleans up, and passes the chain on.
     void writeChainingBase() {
-      fx.file('business/lib/redux/common/action.dart')
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync('''
+      fx.put('business/lib/redux/common/action.dart', '''
 mixin WaitingAction on ReduxAction<AppState> {
   @override
   Future<void> before() async {
@@ -309,14 +327,13 @@ mixin WaitingAction on ReduxAction<AppState> {
     }
 
     void writeAction(String withClause) {
-      fx.file('business/lib/redux/theme/actions/load_theme_action.dart')
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync(
-          'class LoadThemeAction extends Action with $withClause {\n'
-          '  @override\n'
-          '  Future<AppState?> reduce() async => null;\n'
-          '}\n',
-        );
+      fx.put(
+        'business/lib/redux/theme/actions/load_theme_action.dart',
+        'class LoadThemeAction extends Action with $withClause {\n'
+            '  @override\n'
+            '  Future<AppState?> reduce() async => null;\n'
+            '}\n',
+      );
     }
 
     test(
@@ -368,15 +385,14 @@ mixin WaitingAction on ReduxAction<AppState> {
       // A class member beats the whole `with` clause, so this `after()` is the
       // only one Dart runs — measured, the barrier stays up for good.
       writeChainingBase();
-      fx.file('business/lib/redux/theme/actions/load_theme_action.dart')
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync(
-          'class LoadThemeAction extends Action '
-          'with NonReentrant, WaitingAction {\n'
-          '  @override\n'
-          '  void after() {}\n'
-          '}\n',
-        );
+      fx.put(
+        'business/lib/redux/theme/actions/load_theme_action.dart',
+        'class LoadThemeAction extends Action '
+            'with NonReentrant, WaitingAction {\n'
+            '  @override\n'
+            '  void after() {}\n'
+            '}\n',
+      );
       final fs = await findings();
       expect(
         fs.any(
@@ -394,15 +410,14 @@ mixin WaitingAction on ReduxAction<AppState> {
 
     test('an action whose own hook chains is not reported', () async {
       writeChainingBase();
-      fx.file('business/lib/redux/theme/actions/load_theme_action.dart')
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync(
-          'class LoadThemeAction extends Action '
-          'with NonReentrant, WaitingAction {\n'
-          '  @override\n'
-          '  void after() => super.after();\n'
-          '}\n',
-        );
+      fx.put(
+        'business/lib/redux/theme/actions/load_theme_action.dart',
+        'class LoadThemeAction extends Action '
+            'with NonReentrant, WaitingAction {\n'
+            '  @override\n'
+            '  void after() => super.after();\n'
+            '}\n',
+      );
       final fs = await findings();
       expect(
         fs.where((f) => '${f['message']}'.contains('LoadThemeAction')),
@@ -417,14 +432,13 @@ mixin WaitingAction on ReduxAction<AppState> {
       // key in `after()`, so an action that writes a bare `after()` leaks the
       // key that stops it ever being dispatched again. No barrier involved.
       writeChainingBase();
-      fx.file('business/lib/redux/theme/actions/load_theme_action.dart')
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync(
-          'class LoadThemeAction extends Action with NonReentrant {\n'
-          '  @override\n'
-          '  void after() {}\n'
-          '}\n',
-        );
+      fx.put(
+        'business/lib/redux/theme/actions/load_theme_action.dart',
+        'class LoadThemeAction extends Action with NonReentrant {\n'
+            '  @override\n'
+            '  void after() {}\n'
+            '}\n',
+      );
       final fs = await findings();
       expect(
         fs.any(
@@ -443,14 +457,13 @@ mixin WaitingAction on ReduxAction<AppState> {
       // the class to end and nothing to report. A rule that fired on any
       // override would report every action that legitimately writes one.
       writeChainingBase();
-      fx.file('business/lib/redux/theme/actions/load_theme_action.dart')
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync(
-          'class LoadThemeAction extends Action with Retry {\n'
-          '  @override\n'
-          '  void after() {}\n'
-          '}\n',
-        );
+      fx.put(
+        'business/lib/redux/theme/actions/load_theme_action.dart',
+        'class LoadThemeAction extends Action with Retry {\n'
+            '  @override\n'
+            '  void after() {}\n'
+            '}\n',
+      );
       final fs = await findings();
       expect(
         fs.where((f) => '${f['message']}'.contains('LoadThemeAction')),
@@ -463,9 +476,7 @@ mixin WaitingAction on ReduxAction<AppState> {
       // The other half, and the one frx cannot fix by generating differently:
       // `add-action` puts WaitingAction last, which is only correct while the
       // project's own WaitingAction passes the chain on.
-      fx.file('business/lib/redux/common/action.dart')
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync('''
+      fx.put('business/lib/redux/common/action.dart', '''
 mixin WaitingAction on ReduxAction<AppState> {
   @override
   void after() => dispatchSync(WaitAction.remove(this));

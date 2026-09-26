@@ -2,6 +2,7 @@ import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:test/test.dart';
 
 import 'support/fixture.dart';
+import 'support/in_process.dart';
 
 /// `frx remove --kind field` — the inverse of `add-field`, and the way out of
 /// a field the scaffolder wrote.
@@ -16,17 +17,14 @@ import 'support/fixture.dart';
 /// are held to: the factory parameter, the getter on the facade, and the
 /// setter action that copies it.
 void main() {
-  late Fixture fx;
-
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
 
   String state([String substate = 'log_in']) =>
       fx.read('business/lib/redux/$substate/models/${substate}_state.dart');
   String selectors() => fx.read('business/lib/redux/selectors.dart');
 
   Future<void> ok(List<String> args) async {
-    final res = await runFrx(fx, args);
+    final res = await runInProcess(fx, args);
     expect(res.exitCode, 0, reason: '${args.join(' ')}\n${res.stderr}');
   }
 
@@ -67,9 +65,7 @@ void main() {
     // is the field, and counting the whole parameter list instead of the group
     // wrote `(int id, {})` — which does not parse, into the one file the guard
     // will not let anybody repair by hand.
-    fx.file('business/lib/redux/checkout/models/checkout_state.dart')
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync(r'''
+    fx.put('business/lib/redux/checkout/models/checkout_state.dart', r'''
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'checkout_state.freezed.dart';
@@ -121,7 +117,7 @@ abstract class CheckoutState with _$CheckoutState {
 
   test('without --apply nothing is written', () async {
     final before = state();
-    final res = await runFrx(fx, [
+    final res = await runInProcess(fx, [
       'remove',
       'value',
       '--kind',
@@ -129,7 +125,7 @@ abstract class CheckoutState with _$CheckoutState {
       '--state',
       'log_in',
     ]);
-    expect(res.exitCode, 0, reason: res.stderr.toString());
+    expect(res.exitCode, 0, reason: res.stderr);
     expect(res.stdout, contains('--apply'));
     expect(state(), before);
   });
@@ -166,15 +162,15 @@ abstract class CheckoutState with _$CheckoutState {
     // Every slice `add-substate` makes with its default kind carries a `value`,
     // so this is the common case rather than the corner one — and under
     // `--apply` picking one is not recoverable.
-    final res = await runFrx(fx, [
+    final res = await runInProcess(fx, [
       'remove',
       'value',
       '--kind',
       'field',
       '--apply',
     ]);
-    expect(res.exitCode, 64, reason: res.stderr.toString());
-    expect(res.stderr.toString(), contains('--state'));
+    expect(res.exitCode, 64, reason: res.stderr);
+    expect(res.stderr, contains('--state'));
     expect(state(), contains('value'));
     expect(state('connectivity'), contains('value'));
   });
@@ -264,7 +260,7 @@ abstract class CheckoutState with _$CheckoutState {
   });
 
   test('a field no substate declares is refused', () async {
-    final res = await runFrx(fx, [
+    final res = await runInProcess(fx, [
       'remove',
       'nope',
       '--kind',
@@ -272,11 +268,11 @@ abstract class CheckoutState with _$CheckoutState {
       '--apply',
     ]);
     expect(res.exitCode, 70);
-    expect(res.stderr.toString(), contains('nope'));
+    expect(res.stderr, contains('nope'));
   });
 
   test('a name the substate does not carry is refused', () async {
-    final res = await runFrx(fx, [
+    final res = await runInProcess(fx, [
       'remove',
       'nickname',
       '--kind',
@@ -286,7 +282,7 @@ abstract class CheckoutState with _$CheckoutState {
       '--apply',
     ]);
     expect(res.exitCode, 70);
-    expect(res.stderr.toString(), contains('LogInState'));
+    expect(res.stderr, contains('LogInState'));
     expect(state(), contains('value'));
   });
 
@@ -315,7 +311,7 @@ abstract class CheckoutState with _$CheckoutState {
               ),
         );
 
-    final res = await runFrx(fx, [
+    final res = await runInProcess(fx, [
       'remove',
       'token',
       '--kind',
@@ -323,8 +319,8 @@ abstract class CheckoutState with _$CheckoutState {
       '--apply',
       '--no-format',
     ]);
-    expect(res.exitCode, 70, reason: res.stdout.toString());
-    expect(res.stderr.toString(), contains('SelectLogIn.isAvailable'));
+    expect(res.exitCode, 70, reason: res.stdout);
+    expect(res.stderr, contains('SelectLogIn.isAvailable'));
     expect(state(), contains('token'), reason: 'nothing was written');
     expect(fx.read(path), contains('isAvailable'));
   });
@@ -333,9 +329,7 @@ abstract class CheckoutState with _$CheckoutState {
     // Same rule one file over, and the sharper half: a state file cannot be
     // repaired by hand at all — the guard refuses Write, Edit and the shell —
     // so writing one that does not compile leaves its owner with no way out.
-    fx.file('business/lib/redux/session/models/session_state.dart')
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync(r'''
+    fx.put('business/lib/redux/session/models/session_state.dart', r'''
 import 'package:freezed_annotation/freezed_annotation.dart';
 
 part 'session_state.freezed.dart';
@@ -350,7 +344,7 @@ abstract class SessionState with _$SessionState {
 }
 ''');
 
-    final res = await runFrx(fx, [
+    final res = await runInProcess(fx, [
       'remove',
       'token',
       '--kind',
@@ -360,8 +354,8 @@ abstract class SessionState with _$SessionState {
       '--apply',
       '--no-format',
     ]);
-    expect(res.exitCode, 70, reason: res.stdout.toString());
-    expect(res.stderr.toString(), contains('SessionState.isAuthenticated'));
+    expect(res.exitCode, 70, reason: res.stdout);
+    expect(res.stderr, contains('SessionState.isAuthenticated'));
     expect(
       fx.read('business/lib/redux/session/models/session_state.dart'),
       contains('String? token'),
@@ -410,7 +404,15 @@ abstract class SessionState with _$SessionState {
     // `add-model -c` writes the union *and its cases* into one file, so the
     // import is needed by names the file is not called after. A probe that only
     // knew `Result` pruned it out from under `ResultSuccess`.
-    await ok(['add-model', 'Result', '-c', 'loading', '-c', 'success']);
+    await ok([
+      'add-model',
+      'Result',
+      '-c',
+      'loading',
+      '-c',
+      'success',
+      '--no-format',
+    ]);
     await ok(['add-field', 'log_in', 'outcome:Result?', '--no-format']);
     await ok(['add-field', 'log_in', 'last:ResultSuccess?', '--no-format']);
 
@@ -465,7 +467,7 @@ abstract class SessionState with _$SessionState {
   });
 
   test('a --state that is not a name is a usage error, not a crash', () async {
-    final res = await runFrx(fx, [
+    final res = await runInProcess(fx, [
       'remove',
       'value',
       '--kind',
@@ -474,8 +476,8 @@ abstract class SessionState with _$SessionState {
       '_shared',
       '--apply',
     ]);
-    expect(res.exitCode, 64, reason: res.stderr.toString());
-    expect(res.stderr.toString(), contains('--state'));
+    expect(res.exitCode, 64, reason: res.stderr);
+    expect(res.stderr, contains('--state'));
   });
 
   test(
@@ -484,13 +486,14 @@ abstract class SessionState with _$SessionState {
       // The field search runs on the failure path of *every* remove, so a
       // folder name `Casing` will not read — `_shared/`, `2fa/`, `__gen/` —
       // turned a plain typo into an unhandled FormatException and exit 255.
-      fx.file('business/lib/redux/_shared/models/_shared_state.dart')
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync('// not a state class\n');
+      fx.put(
+        'business/lib/redux/_shared/models/_shared_state.dart',
+        '// not a state class\n',
+      );
 
-      final res = await runFrx(fx, ['remove', 'Nope', '--apply']);
-      expect(res.exitCode, 70, reason: res.stderr.toString());
-      expect(res.stderr.toString(), isNot(contains('Unhandled exception')));
+      final res = await runInProcess(fx, ['remove', 'Nope', '--apply']);
+      expect(res.exitCode, 70, reason: res.stderr);
+      expect(res.stderr, isNot(contains('Unhandled exception')));
     },
   );
 
@@ -501,10 +504,10 @@ abstract class SessionState with _$SessionState {
     await ok(['add-field', 'log_in', 'tags:String?', '--no-format']);
     await ok(['add-model', 'Tags', '--no-format']);
 
-    final res = await runFrx(fx, ['remove', 'tags', '--apply']);
-    expect(res.exitCode, 64, reason: res.stderr.toString());
-    expect(res.stderr.toString(), contains('field'));
-    expect(res.stderr.toString(), contains('model'));
+    final res = await runInProcess(fx, ['remove', 'tags', '--apply']);
+    expect(res.exitCode, 64, reason: res.stderr);
+    expect(res.stderr, contains('field'));
+    expect(res.stderr, contains('model'));
     expect(fx.file('models/lib/tags.dart').existsSync(), isTrue);
     expect(state(), contains('tags'));
   });
@@ -521,7 +524,7 @@ abstract class SessionState with _$SessionState {
       );
       expect(adder.readAsStringSync(), contains('table'));
 
-      final res = await runFrx(fx, [
+      final res = await runInProcess(fx, [
         'remove',
         'table',
         '--kind',
@@ -531,10 +534,10 @@ abstract class SessionState with _$SessionState {
         '--apply',
         '--no-format',
       ]);
-      expect(res.exitCode, 0, reason: res.stderr.toString());
+      expect(res.exitCode, 0, reason: res.stderr);
       expect(adder.existsSync(), isTrue);
-      expect(res.stdout.toString(), contains('add_tasks_action.dart'));
-      expect(res.stdout.toString(), contains('will not compile'));
+      expect(res.stdout, contains('add_tasks_action.dart'));
+      expect(res.stdout, contains('will not compile'));
     },
   );
 
@@ -550,7 +553,7 @@ abstract class LogInState with _$LogInState {
 }
 ''');
 
-    final res = await runFrx(fx, [
+    final res = await runInProcess(fx, [
       'remove',
       'value',
       '--kind',
@@ -559,8 +562,8 @@ abstract class LogInState with _$LogInState {
       'log_in',
       '--apply',
     ]);
-    expect(res.exitCode, 70, reason: res.stdout.toString());
-    expect(res.stderr.toString(), contains('does not parse'));
+    expect(res.exitCode, 70, reason: res.stdout);
+    expect(res.stderr, contains('does not parse'));
   });
 
   test(
@@ -573,10 +576,10 @@ abstract class LogInState with _$LogInState {
       // next move is the hand edit the guard refuses.
       await ok(['add-field', 'log_in', 'nickname:String?', '--no-format']);
 
-      final res = await runFrx(fx, ['remove', 'nickname', '--apply']);
+      final res = await runInProcess(fx, ['remove', 'nickname', '--apply']);
       expect(res.exitCode, 70);
-      expect(res.stderr.toString(), contains('--kind field'));
-      expect(res.stderr.toString(), contains('log_in'));
+      expect(res.stderr, contains('--kind field'));
+      expect(res.stderr, contains('log_in'));
     },
   );
 }

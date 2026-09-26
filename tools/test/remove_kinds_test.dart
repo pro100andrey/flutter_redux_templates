@@ -14,21 +14,21 @@ import 'support/in_process.dart';
 /// sixty-odd times across six builds: `rm` deletes the path it is handed, and
 /// the halves it leaves — a model's `.freezed.dart`, a service's dispatcher —
 /// are what stops the package compiling.
+///
+/// What is under test is which files come and go, never their layout, so the
+/// fixture turns `dart format` off for every write here.
 void main() {
-  late Fixture fx;
-
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture(format: false);
 
   Future<void> ok(List<String> args) async {
-    final res = await runFrx(fx, args);
+    final res = await runInProcess(fx, args);
     expect(res.exitCode, 0, reason: '${args.join(' ')}\n${res.stderr}');
   }
 
   test('a widget round-trips through the name that created it', () async {
     // `-k view` adds no suffix, so this is the plain case; the suffixed kinds
     // are what `placement_test.dart` walks.
-    await ok(['add-widget', 'TaskTile', '--dir', 'tiles', '--no-format']);
+    await ok(['add-widget', 'TaskTile', '--dir', 'tiles']);
     expect(fx.file('ui/lib/tiles/task_tile.dart').existsSync(), isTrue);
 
     await ok(['remove', 'TaskTile', '--kind', 'widget', '--apply']);
@@ -44,7 +44,6 @@ void main() {
       'x_axis_label',
       '--dir',
       'tiles',
-      '--no-format',
     ]);
     expect(add.exitCode, 0, reason: add.stderr);
     expect(
@@ -63,7 +62,7 @@ void main() {
   });
 
   test('a model goes with its generated siblings', () async {
-    await ok(['add-model', 'Task', '--no-format']);
+    await ok(['add-model', 'Task']);
     // build_runner does not run in a fixture, so stand its output in: the
     // property is that a `part of` sibling is not left behind, and what wrote
     // it does not matter.
@@ -88,8 +87,8 @@ void main() {
   test('a model deletion takes only its own siblings', () async {
     // `task.dart` and `task_list.dart` share a prefix; matching on the prefix
     // rather than on the stem would take the neighbour's generated files too.
-    await ok(['add-model', 'Task', '--no-format']);
-    await ok(['add-model', 'TaskList', '--no-format']);
+    await ok(['add-model', 'Task']);
+    await ok(['add-model', 'TaskList']);
     fx.file('models/lib/task_list.freezed.dart')
       ..createSync(recursive: true)
       ..writeAsStringSync("part of 'task_list.dart';\n");
@@ -104,7 +103,7 @@ void main() {
   });
 
   test('a service goes with its dispatcher', () async {
-    await ok(['add-service', 'Sync', '--no-format']);
+    await ok(['add-service', 'Sync']);
     final dir = Directory(fx.path('business/lib/redux/services/sync'));
     expect(dir.listSync().whereType<File>(), hasLength(2));
 
@@ -120,7 +119,6 @@ void main() {
         'ArchiveTask',
         '--state',
         'log_in',
-        '--no-format',
       ]);
       final file = fx.file(
         'business/lib/redux/log_in/actions/archive_task_action.dart',
@@ -153,9 +151,9 @@ void main() {
       final facade = fx.file('business/lib/redux/selectors.dart');
       expect(facade.readAsStringSync(), contains('SaveProfileAction'));
 
-      final preview = await runFrx(fx, ['remove', 'SaveProfile']);
-      expect(preview.exitCode, 0, reason: preview.stderr.toString());
-      expect(preview.stdout.toString(), contains('SelectLogIn.isWaiting'));
+      final preview = await runInProcess(fx, ['remove', 'SaveProfile']);
+      expect(preview.exitCode, 0, reason: preview.stderr);
+      expect(preview.stdout, contains('SelectLogIn.isWaiting'));
       expect(
         facade.readAsStringSync(),
         contains('SaveProfileAction'),
@@ -200,9 +198,9 @@ void main() {
       ),
     );
 
-    final res = await runFrx(fx, ['remove', 'SaveProfile', '--apply']);
-    expect(res.exitCode, 0, reason: res.stderr.toString());
-    expect(res.stdout.toString(), contains('left in place'));
+    final res = await runInProcess(fx, ['remove', 'SaveProfile', '--apply']);
+    expect(res.exitCode, 0, reason: res.stderr);
+    expect(res.stdout, contains('left in place'));
     expect(
       facade.readAsStringSync(),
       contains('isWaitingForType<SaveProfileAction>'),
@@ -219,12 +217,12 @@ void main() {
 
   test('one action name under two substates is refused, not guessed', () async {
     for (final s in const ['log_in', 'connectivity']) {
-      await ok(['add-action', 'Reset', '--state', s, '--no-format']);
+      await ok(['add-action', 'Reset', '--state', s]);
     }
 
-    final res = await runFrx(fx, ['remove', 'Reset', '--apply']);
-    expect(res.exitCode, 64, reason: res.stderr.toString());
-    expect(res.stderr.toString(), contains('--state'));
+    final res = await runInProcess(fx, ['remove', 'Reset', '--apply']);
+    expect(res.exitCode, 64, reason: res.stderr);
+    expect(res.stderr, contains('--state'));
     expect(
       fx
           .file('business/lib/redux/log_in/actions/reset_action.dart')
@@ -260,9 +258,9 @@ void main() {
       ['remove', 'HomePage', '--apply'],
       ['remove', 'HomePage', '--kind', 'connector', '--apply'],
     ]) {
-      final res = await runFrx(fx, args);
+      final res = await runInProcess(fx, args);
       expect(res.exitCode, 64, reason: '${args.join(' ')} should be refused');
-      expect(res.stderr.toString(), contains('--kind page'));
+      expect(res.stderr, contains('--kind page'));
       expect(
         connector.existsSync(),
         isTrue,
@@ -272,9 +270,14 @@ void main() {
   });
 
   test('nothing is written without --apply', () async {
-    await ok(['add-widget', 'PreviewMe', '--dir', 'tiles', '--no-format']);
-    final res = await runFrx(fx, ['remove', 'PreviewMe', '--kind', 'widget']);
-    expect(res.exitCode, 0, reason: res.stderr.toString());
+    await ok(['add-widget', 'PreviewMe', '--dir', 'tiles']);
+    final res = await runInProcess(fx, [
+      'remove',
+      'PreviewMe',
+      '--kind',
+      'widget',
+    ]);
+    expect(res.exitCode, 0, reason: res.stderr);
     expect(
       fx.file('ui/lib/tiles/preview_me.dart').existsSync(),
       isTrue,
@@ -290,9 +293,7 @@ void main() {
     // different widget from the one that same name had just created. Under
     // `--apply` that is unrecoverable, and it broke the round-trip property
     // this file exists to hold.
-    fx.file('ui/lib/inputs/pin.dart')
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync('class Pin {}\n');
+    fx.put('ui/lib/inputs/pin.dart', 'class Pin {}\n');
     await ok([
       'add-widget',
       'Pin',
@@ -300,17 +301,16 @@ void main() {
       'inputs',
       '-k',
       'field',
-      '--no-format',
     ]);
 
-    final res = await runFrx(fx, [
+    final res = await runInProcess(fx, [
       'remove',
       'Pin',
       '--kind',
       'widget',
       '--apply',
     ]);
-    expect(res.exitCode, 64, reason: res.stdout.toString());
+    expect(res.exitCode, 64, reason: res.stdout);
     expect(
       fx.file('ui/lib/inputs/pin.dart').existsSync(),
       isTrue,
@@ -321,8 +321,8 @@ void main() {
     // And the refusal has to name both, with the class that reaches each —
     // one of them may not be reachable by name at all, which is worth saying
     // rather than leaving the reader to discover.
-    expect(res.stderr.toString(), contains('PinFormField'));
-    expect(res.stderr.toString(), contains('pin.dart'));
+    expect(res.stderr, contains('PinFormField'));
+    expect(res.stderr, contains('pin.dart'));
 
     // The one that *can* be named is removable by that name.
     await ok(['remove', 'PinFormField', '--kind', 'widget', '--apply']);
@@ -331,9 +331,9 @@ void main() {
   });
 
   test('a name of no kind reports where it looked', () async {
-    final res = await runFrx(fx, ['remove', 'Nope', '--kind', 'model']);
+    final res = await runInProcess(fx, ['remove', 'Nope', '--kind', 'model']);
     expect(res.exitCode, 70);
-    expect(res.stderr.toString(), contains('models/lib/nope.dart'));
+    expect(res.stderr, contains('models/lib/nope.dart'));
   });
 
   test('a page-suffixed tab scaffolds one consistent spelling', () async {
@@ -350,7 +350,6 @@ void main() {
       'BasketPage',
       '-t',
       'Profile',
-      '--no-format',
     ]);
 
     final page = fx.file('ui/lib/pages/basket_page.dart');
@@ -507,10 +506,10 @@ void main() {
     for (final entry in cases.entries) {
       test(entry.key, () async {
         if (given[entry.key] case final setup?) {
-          await ok([...setup, '--no-format']);
+          await ok(setup);
         }
         final before = files();
-        await ok([...entry.value.add, '--no-format']);
+        await ok(entry.value.add);
         final written = files().difference(before);
         expect(
           written,
@@ -518,7 +517,7 @@ void main() {
           reason: '${entry.value.add.join(' ')} wrote nothing',
         );
 
-        final res = await runFrx(fx, [
+        final res = await runInProcess(fx, [
           'remove',
           ...entry.value.remove,
           '--apply',

@@ -1,17 +1,18 @@
 import 'package:test/test.dart';
 
 import 'support/fixture.dart';
+import 'support/in_process.dart';
 
 /// The one package whose import line is longer than a source line:
 /// its name is both the package and the file.
 const _fic = 'fast_immutable_collections';
 
 /// `frx add-selector` adds a getter to a substate's `Select<Pascal>` block.
+///
+/// Every assertion reads the text the splice wrote, so the fixture turns
+/// `dart format` off.
 void main() {
-  late Fixture fx;
-
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture(format: false);
 
   String selectors() => fx.read('business/lib/redux/selectors.dart');
 
@@ -23,14 +24,14 @@ void main() {
       // already-present branch and the command writes nothing — this assertion
       // used to pass against text the fixture shipped rather than anything the
       // command did.
-      final res = await runFrx(fx, [
+      final res = await runInProcess(fx, [
         'add-selector',
         'log_in',
         'value',
         '--type',
         'String?',
       ]);
-      expect(res.exitCode, 0, reason: res.stderr.toString());
+      expect(res.exitCode, 0, reason: res.stderr);
       expect(selectors(), contains('String? get value => _state.logIn.value;'));
       // Carrying the `///` its neighbours all carry — the four hand-written in
       // the template and every one `add-substate` scaffolds. A bare getter was
@@ -47,7 +48,7 @@ void main() {
 
   test('--type pulls in the package that supplies it', () async {
     // selectors.dart need not already import what an arbitrary --type names.
-    final res = await runFrx(fx, [
+    final res = await runInProcess(fx, [
       'add-selector',
       'log_in',
       'tags',
@@ -56,7 +57,7 @@ void main() {
       '--expr',
       '_state.logIn.tags',
     ]);
-    expect(res.exitCode, 0, reason: res.stderr.toString());
+    expect(res.exitCode, 0, reason: res.stderr);
     expect(
       selectors(),
       contains(
@@ -66,7 +67,7 @@ void main() {
   });
 
   test('honours a custom --expr', () async {
-    final res = await runFrx(fx, [
+    final res = await runInProcess(fx, [
       'add-selector',
       'log_in',
       'isSignedIn',
@@ -75,7 +76,7 @@ void main() {
       '--expr',
       '_state.logIn.value != null',
     ]);
-    expect(res.exitCode, 0, reason: res.stderr.toString());
+    expect(res.exitCode, 0, reason: res.stderr);
     expect(
       selectors(),
       contains('bool get isSignedIn => _state.logIn.value != null;'),
@@ -83,7 +84,13 @@ void main() {
   });
 
   test('lands inside the right SelectLogIn block', () async {
-    await runFrx(fx, ['add-selector', 'log_in', 'email', '--type', 'String?']);
+    await runInProcess(fx, [
+      'add-selector',
+      'log_in',
+      'email',
+      '--type',
+      'String?',
+    ]);
     final src = selectors();
     // The getter sits between SelectLogIn's opening and the next declaration.
     final block = src.substring(
@@ -96,22 +103,28 @@ void main() {
   });
 
   test('adding the same selector twice is idempotent', () async {
-    await runFrx(fx, ['add-selector', 'log_in', 'email', '--type', 'String?']);
-    final before = selectors();
-    final res = await runFrx(fx, [
+    await runInProcess(fx, [
       'add-selector',
       'log_in',
       'email',
       '--type',
       'String?',
     ]);
-    expect(res.exitCode, 0, reason: res.stderr.toString());
+    final before = selectors();
+    final res = await runInProcess(fx, [
+      'add-selector',
+      'log_in',
+      'email',
+      '--type',
+      'String?',
+    ]);
+    expect(res.exitCode, 0, reason: res.stderr);
     expect(res.stdout, contains('already present'));
     expect(selectors(), before);
   });
 
   test('an unwired substate is a clean error', () async {
-    final res = await runFrx(fx, ['add-selector', 'nope', 'x']);
+    final res = await runInProcess(fx, ['add-selector', 'nope', 'x']);
     expect(res.exitCode, 70);
     expect(res.stderr, contains('SelectNope'));
   });

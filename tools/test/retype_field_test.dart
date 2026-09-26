@@ -16,19 +16,12 @@ import 'support/parses.dart';
 /// `Edit`, was refused both times, probed `add-field`, and found it silently
 /// did nothing.
 void main() {
-  late Fixture fx;
-
-  setUp(() {
-    fx = Fixture.create();
-    // A model to retype *to*, so the import resolution has a file to find.
-    fx.file('models/lib/task.dart')
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync('class Task {}\n');
-  });
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
+  // A model to retype *to*, so the import resolution has a file to find.
+  setUp(() => fx.put('models/lib/task.dart', 'class Task {}\n'));
 
   Future<void> ok(List<String> args) async {
-    final res = await runFrx(fx, args);
+    final res = await runInProcess(fx, args);
     expect(res.exitCode, 0, reason: '${args.join(' ')}\n${res.stderr}');
   }
 
@@ -36,7 +29,7 @@ void main() {
     'without --force the field is left alone, and the way out is named',
     () async {
       await ok(['add-field', 'log_in', 'note:String?', '--no-format']);
-      final res = await runFrx(fx, [
+      final res = await runInProcess(fx, [
         'add-field',
         'log_in',
         'note:int?',
@@ -44,7 +37,7 @@ void main() {
       ]);
       expect(res.exitCode, 0);
       expect(
-        res.stdout.toString(),
+        res.stdout,
         contains('--force'),
         reason: 'a no-op has to say what would not be one',
       );
@@ -146,7 +139,7 @@ void main() {
       fx
           .file('business/lib/redux/tasks/actions/add_tasks_action.dart')
           .writeAsStringSync(mine);
-      final res = await runFrx(fx, [
+      final res = await runInProcess(fx, [
         'add-field',
         'tasks',
         'table:IMap<int, Task>',
@@ -155,8 +148,8 @@ void main() {
         '--force',
         '--no-format',
       ]);
-      expect(res.exitCode, 0, reason: '${res.stderr}');
-      expect(res.stdout.toString(), contains('left in place'));
+      expect(res.exitCode, 0, reason: res.stderr);
+      expect(res.stdout, contains('left in place'));
       expect(
         fx.read('business/lib/redux/tasks/actions/add_tasks_action.dart'),
         mine,
@@ -349,12 +342,7 @@ void main() {
     // `add-selector` writes `/// Returns <getter>`, with no `[…]` reference.
     // Matched as a bare substring, retyping `points` from `int` to `double`
     // turned it into `/// Returns podoubles`.
-    Future<void> inProcess(List<String> args) async {
-      final res = await runInProcess(fx, args);
-      expect(res.exitCode, 0, reason: '${args.join(' ')}\n${res.stderr}');
-    }
-
-    await inProcess([
+    await ok([
       'add-field',
       'log_in',
       'points:int',
@@ -362,7 +350,7 @@ void main() {
       '0',
       '--no-format',
     ]);
-    await inProcess([
+    await ok([
       'add-field',
       'log_in',
       'points:double',
@@ -444,15 +432,15 @@ void main() {
       '--no-format',
     ]);
 
-    final res = await runFrx(fx, [
+    final res = await runInProcess(fx, [
       'add-field',
       'log_in',
       'count:int?',
       '--force',
       '--no-format',
     ]);
-    expect(res.exitCode, 64, reason: res.stdout.toString());
-    expect(res.stderr.toString(), contains('@Default'.replaceAll('@', '')));
+    expect(res.exitCode, 64, reason: res.stdout);
+    expect(res.stderr, contains('@Default'.replaceAll('@', '')));
     expect(
       fx.read('business/lib/redux/log_in/models/log_in_state.dart'),
       contains('@Default(0) int count'),

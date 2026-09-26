@@ -3,15 +3,15 @@ import 'dart:io';
 import 'package:test/test.dart';
 
 import 'support/fixture.dart';
+import 'support/in_process.dart';
 
 void main() {
-  late Fixture fx;
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
 
   // __complete resolves substate/route names from the current directory, so run
   // it with cwd = the fixture root (and no injected --root polluting the
-  // words).
+  // words). A subprocess, because the cwd is the whole test process's: the
+  // suites running beside this one in other isolates would move with it.
   Future<List<String>> complete(List<String> words) async {
     final res = await runFrxIn(fx, ['__complete', '--', ...words]);
     expect(res.exitCode, 0, reason: res.stderr.toString());
@@ -22,10 +22,10 @@ void main() {
   }
 
   group('completions <shell>', () {
-    // `completions` has no --root option, so use the cwd-based runner that
-    // doesn't append one.
+    // `completions` has no --root option, and its script is the same wherever
+    // it is asked for, so it runs in-process with nothing appended.
     test('bash script wires _frx_complete to __complete', () async {
-      final res = await runFrxIn(fx, ['completions', 'bash']);
+      final res = await runInProcessBare(['completions', 'bash']);
       expect(res.exitCode, 0);
       expect(res.stdout, contains('complete -o default -F _frx_complete frx'));
       expect(res.stdout, contains('frx __complete --'));
@@ -33,11 +33,11 @@ void main() {
 
     test('zsh and fish scripts are shell-appropriate', () async {
       expect(
-        (await runFrxIn(fx, ['completions', 'zsh'])).stdout,
+        (await runInProcessBare(['completions', 'zsh'])).stdout,
         contains('compdef _frx frx'),
       );
       expect(
-        (await runFrxIn(fx, ['completions', 'fish'])).stdout,
+        (await runInProcessBare(['completions', 'fish'])).stdout,
         contains('complete -c frx'),
       );
     });
@@ -47,8 +47,7 @@ void main() {
     // `command not found: compdef` at every new shell. The script registers
     // only where the completion system is loaded, and is silent elsewhere.
     test('the zsh script registers only when compinit has run', () async {
-      final script =
-          (await runFrxIn(fx, ['completions', 'zsh'])).stdout as String;
+      final script = (await runInProcessBare(['completions', 'zsh'])).stdout;
       expect(
         script,
         contains(r'if (( $+functions[compdef] )); then compdef _frx frx; fi'),
@@ -79,7 +78,7 @@ void main() {
     });
 
     test('an unknown shell is a usage error', () async {
-      final res = await runFrxIn(fx, ['completions', 'powershell']);
+      final res = await runInProcessBare(['completions', 'powershell']);
       expect(res.exitCode, 64);
     });
   });
