@@ -83,38 +83,45 @@ void main() {
     );
   });
 
+  // `nickname` below, not `email`, for the reason the first test gives: the
+  // fixture already carries `get email`, so both of these used to pass
+  // against the fixture's own text with the command writing nothing.
+
   test('lands inside the right SelectLogIn block', () async {
-    await runInProcess(fx, [
+    final res = await runInProcess(fx, [
       'add-selector',
       'log_in',
-      'email',
+      'nickname',
       '--type',
       'String?',
     ]);
+    expect(res.exitCode, 0, reason: res.stderr);
     final src = selectors();
-    // The getter sits between SelectLogIn's opening and the next declaration.
-    final block = src.substring(
-      src.indexOf('extension type SelectLogIn'),
-      src.indexOf('}', src.indexOf('extension type SelectLogIn')),
-    );
-    expect(block, contains('get email'));
+    // The getter sits between a block's opening and its closing brace.
+    String block(String type) {
+      final start = src.indexOf('extension type $type');
+      return src.substring(start, src.indexOf('}', start));
+    }
+
+    expect(block('SelectLogIn'), contains('get nickname'));
     // The other selector type is untouched.
-    expect(src, contains('extension type SelectConnectivity'));
+    expect(block('SelectConnectivity'), isNot(contains('nickname')));
   });
 
   test('adding the same selector twice is idempotent', () async {
     await runInProcess(fx, [
       'add-selector',
       'log_in',
-      'email',
+      'nickname',
       '--type',
       'String?',
     ]);
     final before = selectors();
+    expect(before, contains('get nickname'), reason: 'the first one wrote');
     final res = await runInProcess(fx, [
       'add-selector',
       'log_in',
-      'email',
+      'nickname',
       '--type',
       'String?',
     ]);
