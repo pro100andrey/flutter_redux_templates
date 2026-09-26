@@ -611,6 +611,41 @@ class HomePageConnector extends StatelessWidget {
     });
   });
 
+  group('a dot shorthand named like a member of the factory', () {
+    test('is not followed into the member', () {
+      // `.search` is a static member of the parameter's type — an enum
+      // value, a constant — and not the factory's `search()`. Read as a bare
+      // name, it was followed there, and `query` was drawn dispatching what
+      // `search()` dispatches.
+      final r = _read({
+        '$_redux/session/actions/set_token_action.dart': _writing(
+          'SetTokenAction',
+          'session',
+          'token',
+        ),
+        'app/lib/connectors/home_page_connector.dart':
+            '''
+import '$_business/session/actions/set_token_action.dart';
+
+class _Factory extends VmFactory<AppState, HomePageConnector, _Vm> {
+  void search() => dispatchSync(SetTokenAction());
+
+  @override
+  _Vm fromStore() => _Vm(
+    query: FieldVm(inputAction: .search),
+    mode: .search(),
+  );
+}
+''',
+      });
+      expect(r.home.useCases, isEmpty);
+      expect(
+        _edges(r.graph, from: 'page:home').where((e) => e.via != null),
+        isEmpty,
+      );
+    });
+  });
+
   group('a named constructor written with `new`', () {
     test('constructs its class, not one called after the constructor', () {
       // Unresolved, `new SetTokenAction.clear()` has the shape of a prefixed
