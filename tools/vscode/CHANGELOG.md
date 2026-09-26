@@ -128,6 +128,247 @@ changes are marked as such.
   runs the template's gate as well as the CLI's before it publishes.
   *(CLI, Repository)*
 
+- **`.frxrc` applies inside `batch` and `new`, and `"buildRunner": false` no
+  longer stops every codegen command.** The false default injected
+  `--no-build-runner`, a negation `--build-runner` does not have, so every
+  command that runs codegen exited 64 in a repo that said it; a false default
+  for a flag with no negation now writes nothing. The defaults were applied
+  only to the command line you typed, and `batch` and `new` hand the commands
+  they build back to the runner, so a batch ignored `substateKind` and the
+  wizard's commands ignored every key. They apply to every command now, and
+  the wizard stops asking whether to run build_runner when `.frxrc` has
+  turned it on — a "no" could not be honoured. *(CLI)*
+
+- **`batch` takes the short names, and fails when its build does.** A
+  declaration is the commands you would have typed, and `as` or `ap` was
+  refused as "not a creation command" — `rm` too, for the wrong reason. An
+  intent may name its command by any short name the shell takes, and is
+  judged and reported by the command's name. A batch whose codegen failed
+  exited 0; it now stops at the first package whose build fails and exits
+  with that code, as a single command does, and the written change stays
+  applied. *(CLI)*
+
+- **`frx new` builds lines its commands accept.** A model's "With
+  fromJson/toJson?" became `--json` — machine output, on `add-model` — rather
+  than `--serializable`, and a widget went without the `--dir` that
+  `add-widget` requires. The menu's descriptions, every `--kind` menu
+  (default first) and whether to ask about build_runner are read off the
+  target command's own parser, and the widget entry asks its kind and then a
+  folder, offering the ones in use and the kind's usual home. *(CLI)*
+
+- **`add-action --state` and `create --org` refuse what the project cannot
+  hold.** `add-action -s common` (or `models`, `services`) passed because the
+  folder existed, and wrote a reducer into shared code; `--state` is now held
+  to the test `add-field` uses — a folder with a state file is a slice — and
+  the refusal lists the slices there are. `--org` was not checked at all:
+  `--org com.new` wrote `package com.new.…` into `MainActivity.kt`, and
+  `--org my-co` an application id Android refuses. Each segment must now be
+  letters and digits, starting with a letter (Android refuses `-`, Apple
+  `_`), and no Java or Kotlin keyword — so `--org in.co.acme` is refused as
+  well, because `package in.co.acme…` does not compile in Kotlin. The project
+  name is checked against Kotlin's hard keywords (`fun`, `val`, `when` …)
+  too. *(CLI)*
+
+- **A name is spelled the same in every file that carries it.** `add-widget
+  x_axis_label` wrote `xaxis_label.dart` (and `step_2_form` wrote
+  `step2_form.dart`), because the file name was parsed back out of the
+  Pascal-case class, and `remove` then called it `XaxisLabel`; class and file
+  are now two renderings of one list of words, as `add-model` already had
+  them. `add-tabs -t BasketPage` registered `BasketRoute` while its shell
+  listed `BasketPageRoute()`, a class nothing generates. `add-service
+  sync_service_service` took `Service` off the paths twice and off the
+  classes once, writing `sync/sync.dart` beside a dispatcher importing
+  `sync_service.dart`. *(CLI)*
+
+- **`add-connector` imports and builds the widget `add-widget` wrote, or
+  refuses.** It imported `package:ui/widgets/<name>.dart`, a folder
+  `add-widget` no longer writes into, and built `const <Name>()`, while every
+  widget kind takes a required argument — so the pairing the README
+  recommends never compiled. It now finds the widget's real file and class,
+  leaves a TODO where the arguments go, and refuses when no widget, or more
+  than one, answers to the name. *(CLI)*
+
+- **Every command finds a page's connector where the router does.**
+  `remove`, `rename`, `list-routes`, `flow` and `add-nav` looked only at the
+  flat path `add-page` writes, while `doctor` and the route map follow the
+  router's import. A connector moved into `connectors/auth/` compiled and
+  passed `doctor`, and then `remove` left a dangling import of it, `flow`
+  refused a page `flow --routes` draws, and `list-routes` handed the editor a
+  path to nothing. All five follow the import now, and `add-nav` writes its
+  imports relative to where the connector is. *(CLI)*
+
+- **`add-nav` refuses a hop it cannot wire whole.** `--via` was checked as an
+  identifier only, so `--via class`, `--via required` and `--via key` each
+  scaffolded a page that does not compile; it now passes the gate every other
+  written name does. A connector that builds its page in a form the lookup
+  does not match — `ui.CatalogPage(...)`, a tear-off — had the argument
+  skipped while the page still gained `required this.<callback>`, so the
+  connector stopped compiling and the command reported success; the hop is
+  now refused, naming the connector. *(CLI)*
+
+- **`flow` and `graph` take a dispatch to mean one action.** The page walk
+  looked a dispatch up by its import alone and, when the class there was not
+  action-shaped, fell back to the file's main action, so the diagram showed
+  another action's writes and mixins under the dispatched name. The graph
+  resolved each page step against whichever region the walk met first, so two
+  regions dispatching same-named actions both drew their edge to one
+  substate's. Both now resolve by one rule, each step against the file that
+  holds it. `dispatch(a.SaveAction())` through an import prefix read as a
+  class called `a`, leaving the action dispatched by nobody and on the orphan
+  list; a dispatched call result (`_build()`, `widget.make()`) was dropped
+  without a word and is now listed under `unresolved`. And `flow` resolved
+  `package:<pkg>/` by folder name, so a business package renamed in its
+  pubspec pointed every import at nothing and drew each action as one that
+  writes nothing; it reads the workspace's package map. *(CLI)*
+
+- **An edit keeps the file it splices into valid.** Retyping `points` from
+  `int` to `double` turned `/// Returns points` into `/// Returns podoubles`:
+  a doc line is now retyped only at its `[Type]` reference, and a map of
+  `int` to `int` no longer has one reference replaced twice (`[Stringk]`).
+  Retyping a table to `IMap<Id<Task>, Task>` left its `Add` action on
+  `Object` placeholders. A file with no imports took its first above a
+  `library;` directive, which then does not parse, and the router's first
+  connector import put Flutter's package import below the relative ones. A
+  file that does not parse is refused before it is edited, naming its first
+  syntax error, where some edits spliced into a tree recovered from the
+  broken source. Two edits over one range stop the command instead of
+  corrupting the file silently — the check's first catch: a change-log entry
+  and a stale label beside it on one line, removed together, took the list's
+  `]`. Under `--no-format` a member added to an empty `{}` gets a line of its
+  own. *(CLI)*
+
+- **`doctor --fix` leaves a running watch to build, and unwires an orphan the
+  way `remove` does.** The repair ran `dart run build_runner build` itself,
+  past the check every writing command makes, and a second build_runner asks
+  a running one to exit — so the command reached for when something looks
+  stale stopped the watch about to regenerate it. It hands the build to a
+  live watch now, as a writing command does. Its orphan repair rebuilt half of
+  `remove`'s unwiring and left the orphan's line in `store.dart`'s change log,
+  naming a field `AppState` no longer has; it calls the unwiring `remove`
+  uses. *(CLI)*
+
+- **`remove` names what is left behind once, and only what is.** A field, a
+  selector and an action's waiting getter each ran a text search of their own
+  and printed a second block: `.isWaiting` matched `.isWaitingForType`, a
+  field's scan saw only its own slice's actions, and a connector that
+  dispatched an action and read its getter was listed twice. One search now
+  finds the members a removal takes off a substate as whole tokens reached
+  through its slot (`logIn.tags`, `copyWith.logIn(tags: …)`), so a widget's
+  own value of the same name is not the slice's. `remove --kind selector`
+  previewed with "Dry run — nothing written." to someone who had asked for no
+  dry run; it says "re-run with --apply", like every other removal. *(CLI)*
+
+- **`rename` reaches every package.** Its sweep walked `business`, `app` and
+  `ui`, so a file anywhere else — a storage file importing a renamed state —
+  kept naming the old one. It sweeps every non-generated file under each
+  package's `lib` and `test`, the same list `doctor`'s import check and
+  `remove`'s leftovers read. *(CLI)*
+
+- **A move onto a file, or of one that is gone, is refused before anything
+  is written.** A move replaced its destination without a word, and a move
+  whose source was missing threw halfway through an apply; only `rename`'s
+  own pre-flight guarded either. Every command now refuses both — a missing
+  source whatever the flags, an existing destination unless the command's
+  `--force` means overwrite. The collision guard read `--force` by name, so
+  `add-field`'s retype and `remove`'s hidden apply counted as "overwrite",
+  and a refusal suggested `--force` to commands where it is not the remedy;
+  the hint is printed only where it is. *(CLI)*
+
+- **Completion offers what each argument is.** It was keyed on the command's
+  name, so `add-action <name>` was offered substates for a name it is about
+  to write, as were the second arguments of `add-selector` and `add-field`,
+  while `add-nav`, `flow` and `add-package` were offered nothing. A substate
+  now completes to substates, a from, to or page to routes, `add-package`'s
+  kind to the package kinds, a looked-up name to any artifact, and a new name
+  to nothing; options and their values are skipped when counting, and `-s` is
+  read as `--state`. *(CLI)*
+
+- **On Windows, every `dart` the CLI starts is found, and one that will not
+  start is said, not thrown.** Five places started a bare `dart`; a
+  Flutter-only install puts `dart.bat` on PATH, which cannot be started
+  directly, so the error escaped after the tree was written — a stack trace
+  and exit 255 over a write that succeeded. frx resolves `dart.exe` the way
+  the extension does, falls back to the shim through `cmd.exe`, and splits
+  `dart format`'s file list to fit the command line Windows allows. A format
+  that cannot start is a warning, a build or watch a refusal, a failed `dart
+  fix` a warning with its output. Off Windows the launch is unchanged.
+  *(CLI)*
+
+- **`frx watch` stops once, and on Windows takes build_runner with it.** A
+  stop interrupts build_runner's process group, which frx is in, and frx
+  counted that echo as a Ctrl-C: one SIGTERM and one real Ctrl-C, or two
+  SIGTERMs, sent build_runner the second SIGINT it treats as a hard exit. A
+  stop now runs once, and a second Ctrl-C while it drains is ignored — the
+  drain has a timeout. On Windows the stop ended the launcher and left the
+  build script under it running; it takes the whole tree (`taskkill /T`).
+  *(CLI)*
+
+- **`frx upgrade` swaps in only a binary it made runnable and checked against
+  its own checksum.** `chmod`'s exit code went unread, so a staged copy it
+  failed on could be renamed over a working frx, leaving a binary on PATH
+  that cannot run. The checksum line was found by how it ends, which takes
+  `old-<asset>`'s digest for the asset's; the file-name column is compared
+  whole now, `*` binary-mode marker allowed, as both installers do. *(CLI)*
+
+- **`install.ps1 -NoModifyPath` suggests a PATH change that adds rather than
+  replaces.** It printed `setx PATH "<dir>;%PATH%"`: pasted into PowerShell,
+  `%PATH%` stays literal and the user PATH loses every other entry; pasted
+  into cmd, the machine PATH is copied into the user's and `setx` truncates
+  it at 1024 characters. The hint is now what the installer does itself, by
+  hand: read the user value unexpanded, write it back as `REG_EXPAND_SZ`,
+  broadcast the change. *(CLI)*
+
+- **The agent skills say what the commands now do.** `frx-add-action` told an
+  agent in its context that several mixins end the `after()` chain, and in
+  its trap that none has since async_redux 28.3.1; the trap is right and is
+  now the only statement, and the action template's comment on mixin order
+  agrees. `frx-add-connector` says the widget must exist first and that the
+  call it builds waits on a TODO; `frx-add-package`'s table is rendered from
+  the package kinds rather than retyped; `frx-rename` lists the flags it now
+  shares with every writing command. *(CLI)*
+
+- **More small CLI fixes.** `rename x HomePage` refused over the registered
+  `HomeRoute` but named `HomePageRoute`; it names the route it checked.
+  `add-substate` no longer refuses a name whose `<Name>Waiting` class exists
+  — no substate kind writes that enum. `frx add-model` with no name, outside
+  a project, exits 64 for the missing name rather than 70 for the missing
+  monorepo. `list-substates --help` describes `--root` as every other command
+  does. *(CLI)*
+
+- **The extension decides build_runner once, before the command runs, and
+  the CLI builds.** Five policies disagreed: the scaffolders ran build_runner
+  themselves, in a package guessed from a path read out of the human report;
+  `add-field` passed `-b` in ask mode without asking; rename read ask as
+  never; and remove asked after the plan. The answer now comes before the run
+  — from the watch, `frx.runBuildRunner`, and whether the command takes `-b`
+  — and rides on it as `-b`, rename and remove included. Every writing
+  command runs with `--json`, the file opened afterwards comes off the
+  change's absolute paths, and a build that fails after the write is reported
+  as that, not as a command that did nothing. *(Extension)*
+
+- **A read that never answers is stopped.** A refresh asked for while one
+  runs waits for it, and a read had no deadline — so one hung `frx graph`
+  held every later refresh for the rest of the session, and closing the
+  session killed nothing. `graph`, `doctor`, `which`, `flow` and the upgrade
+  check now stop after 120 s, or when their session closes; writes have no
+  deadline, since `-b` builds inside the command. *(Extension)*
+
+- **Each command acts on its own project.** With two projects open, "Doctor —
+  fix" resolved through the active editor's project, so it could repair one
+  and re-audit the other; it uses the audit's own root. The Map resolved the
+  project and frx its own way, with an error that had no Install or Settings
+  button; it asks as every other command does. File events in `/x/app2` were
+  taken for `/x/app` by string prefix. *(Extension)*
+
+- **Smaller extension fixes.** On Windows the upgrade check asked the `dart
+  run` fallback `upgrade --check` — it knew the fallback only as a bare
+  `dart`, and Windows resolves an absolute `dart.exe` or `dart.bat` — and
+  could offer an Upgrade with nothing installed to replace; it keys on where
+  the binary came from. A theme extension's `.g.theme.dart` and flutter_gen's
+  `.gen.dart` each set off a refresh; the extension reads the CLI's full list
+  of generated suffixes. Adding a navigation hop in an app with no pages said
+  there was nothing to diagram; it says what it cannot do. *(Extension)*
+
 ### Changed
 
 - **Note for 0.3.7: `graph --fail-on-orphans` gates on more than it did.**
@@ -137,6 +378,82 @@ changes are marked as such.
   0.3.7 notes filed both under *Added* without saying so. Each entry names
   what to remove; `frx graph` without the flag prints the same list and
   exits 0. *(CLI)*
+
+- **`rename` is a writing command like the rest.** It declared by hand the
+  flags the others share, with help that had drifted, and did its own plan,
+  diff, preview, apply and codegen. It goes through the same write path now:
+  its refusals come before anything is written and read `✗ …` like every
+  other command's, the human plan lists the edited files as well as the
+  moves, and `--help` reads as `remove`'s does. The `--json` result is
+  unchanged. *(CLI)*
+
+- **A command reports itself by its name, and refuses in one voice.** A
+  writing command's `--json` result carried the spelling typed, so `frx aa …
+  --json` said `"command": "aa"`; it is the command's name now, whatever
+  alias ran it. `flow` and `graph` printed their refusals as `frx: …`, while
+  one from a reader they did not wrap came out `✗ …`; every refusal is `✗ …`,
+  exit code 70 as before. *(CLI)*
+
+- **`graph` stops re-reading what it has read.** The route map built a flow
+  reader of its own inside the graph's read, and each barrel and action file
+  an import named was re-read on every lookup: on the template a graph read
+  goes from 735 file reads to 402, 31 action-file reads to 16, and three
+  readings of `AppState` to one. The orphan list is computed once, with the
+  graph — a `--json --fail-on-orphans` run computed it four times — `flow
+  <page> --doc` reads that page's flow rather than the whole route map, and a
+  writing command's plan parses each file once. *(CLI)*
+
+- **The extension reads `frx graph` once per change, for everything that
+  draws it.** The FRX tree read it on every change, the Map again on every
+  open and ↻, and the pickers spawned `list-substates` and `list-routes`,
+  whose rows the graph carries whole. The session holds one read, refreshed
+  at each change, and the tree, the open Map and the pickers draw from it; a
+  command aimed at another project reads that one afresh. One F2 asks `frx
+  which` once, where preparing the rename and making it each asked.
+  *(Extension)*
+
+- **The settings say what they do now.** `frx.path` names every place
+  auto-resolution looks — PATH, `dart install`'s directory, the installer's
+  `~/.frx/bin`, then `dart run` — and `frx.runBuildRunner` covers every
+  writing command, decided before the run and passed as `-b`. The
+  extension's README follows. *(Extension)*
+
+- **`tools/lib/src` imports only downward, and a test holds it.** One import
+  cycle ran through thirteen of its directories; they now form an order, and
+  `layering_test` fails on an import that points sideways or up, or a
+  directory with no layer. It admits no exception: the last one, the engine
+  refreshing `docs/flows`, is now handed in by the commands. *(Repository)*
+
+- **The CLI's command tests run in-process.** Seventy-odd tests spawned a
+  process per CLI call, most of the writing ones a `dart format` on top; they
+  call the runner now, and the suites that assert on what a splice wrote take
+  an unformatted fixture — `remove_kinds` 22.6 s to 3.0 s, `retype_field`
+  16.6 s to 4.4 s, `doctor` 13.1 s to 2.3 s. Subprocesses remain where they
+  are the point. Fixtures and scratch trees clean up after themselves, two
+  `add_selector` tests that passed on the fixture's own getter add one, and
+  the extension's tests put back what they stub. *(Repository)*
+
+- **`code_builder` and `dart_style` are no longer dependencies.** The
+  substate scaffold was the one built from `code_builder` objects and run
+  through the formatter; it is string templates like every other, sharing
+  their field setter and freezed header, and what it writes is identical
+  after `dart format`. *(Repository)*
+
+- **The extension's contract with the CLI carries more.** Node and edge
+  kinds, change operations, generated-file suffixes and the commands that
+  take `-b` are generated from the CLI, so a new kind stops the Map page
+  compiling rather than falling to a default branch; the layout paths the
+  extension watches and names come from the same constants, and a guard scans
+  all of `src/` for hand-spelled ones. *(Repository)*
+
+- **Working on frx has its own page.** Building from a checkout, the task
+  runner, the architecture and the test tiers moved from the README to
+  `tools/CONTRIBUTING.md`; the README is what frx does for someone using it,
+  and describes the fixes above as they behave. Its graph schema had drifted
+  — "seven kinds of edge" over a table of eight, no field kind — and
+  `readme_graph_schema_test` now fails when it names a kind the graph does
+  not have, or leaves one out. Exit codes are named once, and the README
+  lists every check that exits 1. *(Repository)*
 
 ## 0.3.7
 
