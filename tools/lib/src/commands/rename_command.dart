@@ -134,9 +134,7 @@ class RenameCommand extends Command<int> with NameArg {
     if (kind == .page && routes != null) {
       final newRoute = PageArtifact(newName).routeType;
       if (routes.readRoutes().any((r) => r.routeType == newRoute)) {
-        console.err.writeln(
-          'AppRouter already registers ${newName.pascal}Route.',
-        );
+        console.err.writeln('AppRouter already registers $newRoute.');
         return 70;
       }
     }

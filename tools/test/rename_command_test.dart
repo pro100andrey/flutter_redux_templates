@@ -91,6 +91,21 @@ void main() {
     },
   );
 
+  test('a page renamed onto a registered route names that route', () async {
+    // `HomePage` is the page `Home`, whose route is `HomeRoute`; the refusal
+    // spelled the route from the typed name and named a `HomePageRoute` the
+    // router has never had.
+    final res = await runInProcess(fx, [
+      'rename',
+      'log_in',
+      'HomePage',
+      '--kind',
+      'page',
+    ]);
+    expect(res.exitCode, 70);
+    expect(res.stderr, contains('already registers HomeRoute.'));
+  });
+
   test('renaming a page with no ui page moves only what is there', () async {
     // A tab shell: `add-tabs` writes a connector hosting an `AutoTabsRouter`
     // and no screen in `ui`. The plan moved the missing page anyway, previewed
