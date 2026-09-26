@@ -6,6 +6,7 @@ import 'package:tools/src/redux/store_source.dart';
 
 import 'support/fixture.dart';
 import 'support/in_process.dart';
+import 'support/parses.dart';
 
 /// The persistor's change log — one line per `AppState` field, feeding the
 /// `Δ connectivity, logIn` the action logger prints.
@@ -114,6 +115,30 @@ final xs = <String>[
         f.readAsStringSync().replaceFirst("'logIn'", "'wasLogIn'"),
       );
       expect(source().unwire(field: 'wasLogIn').unchanged, isFalse);
+    });
+
+    test('two adjacent entries leave together, closing bracket kept', () {
+      // A field and a stale label naming it, side by side at the end of a list
+      // `dart format` collapsed onto one line: each removal alone claims the
+      // comma between them, and applied together they took the `]`.
+      fx.file('business/lib/redux/store.dart')
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(
+          'void observe() {\n'
+          "  pending.changed = <String>[if (prev.cart != next.cart) 'cart', "
+          "if (prev.signIn != next.signIn) 'logIn', "
+          "if (prev.logIn != next.logIn) 'logIn'];\n"
+          '}\n',
+        );
+      final out = source().unwire(field: 'logIn');
+      expect(out.changes, hasLength(2));
+      expect(
+        out.source,
+        contains(
+          "pending.changed = <String>[if (prev.cart != next.cart) 'cart'];",
+        ),
+      );
+      expectParses(out.source);
     });
 
     test('relabel moves only the label it was told about', () {

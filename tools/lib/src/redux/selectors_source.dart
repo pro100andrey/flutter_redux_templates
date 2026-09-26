@@ -303,13 +303,16 @@ class SelectorsSource extends FileSource {
     // write layer per waiting getter, and taking the getter out left the
     // import.
     final removed = <String>{};
+    // Each declaration once: a getter asked for twice, or a method indexing
+    // two of the getters going, would otherwise be two removals of one range.
+    final taken = <MethodDeclaration>{};
     for (final (:selectorType, :getterName) in getters) {
       final ext = extensionTypeNamed(unit, selectorType);
       if (ext == null) {
         continue;
       }
       final getter = _getters(ext.body, getterName).firstOrNull;
-      if (getter == null) {
+      if (getter == null || !taken.add(getter)) {
         continue;
       }
       edits.add(removeDeclaration(content, getter));
@@ -323,6 +326,9 @@ class SelectorsSource extends FileSource {
       // qualifies by *indexing* the getter, so a `byId` that reads something
       // else is somebody's own and stays.
       for (final member in derivedAccessorsOf(ext, getterName)) {
+        if (!taken.add(member)) {
+          continue;
+        }
         edits.add(removeDeclaration(content, member));
         changes.add('$selectorType.${member.name.lexeme}()');
         removed.addAll(namesIn(member));

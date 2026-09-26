@@ -30,11 +30,41 @@ class Edit {
 }
 
 /// Applies [edits] to [source], highest `start` first so earlier offsets stay
-/// valid as later ones are spliced. Edits must not overlap.
+/// valid as later ones are spliced.
+///
+/// Edits must not overlap, and that is checked rather than trusted: a second
+/// splice over a range the first already rewrote lands in text that is no
+/// longer there, and the output is corrupt in a way nothing downstream
+/// notices — a doc line retyped twice read `[Stringk]`, two list removals
+/// sharing a comma took the list's `]`. Throws [StateError] naming both ranges.
+///
+/// Edits that merely touch are fine. Insertions at one offset land in the
+/// order given, and one at the start of a replaced range lands before the
+/// replacement rather than inside the text it replaces.
 String applyEdits(String source, List<Edit> edits) {
-  final sorted = [...edits]..sort((a, b) => b.start.compareTo(a.start));
+  final ordered = [...edits.indexed]
+    ..sort((a, b) {
+      final (i, x) = a;
+      final (j, y) = b;
+      final byStart = x.start.compareTo(y.start);
+      if (byStart != 0) {
+        return byStart;
+      }
+      final byEnd = x.end.compareTo(y.end);
+      return byEnd != 0 ? byEnd : i.compareTo(j);
+    });
+  for (var k = 1; k < ordered.length; k++) {
+    final (_, a) = ordered[k - 1];
+    final (_, b) = ordered[k];
+    if (a.end > b.start) {
+      throw StateError(
+        'edits overlap: [${a.start}, ${a.end}) and [${b.start}, ${b.end})',
+      );
+    }
+  }
+
   var result = source;
-  for (final e in sorted) {
+  for (final (_, e) in ordered.reversed) {
     result = result.replaceRange(e.start, e.end, e.text);
   }
   return result;
@@ -79,11 +109,48 @@ Edit insertIntoList({
 /// line by itself (as formatted multi-line lists put each element), the leading
 /// indentation and trailing line break go too, so no blank line is left behind.
 /// The inverse of the list insertions done by the `wire*` methods.
-Edit removeListItem(String source, AstNode node) {
-  var start = node.offset;
-  var end = node.end;
-  final after = node.endToken.next;
-  final before = node.beginToken.previous;
+///
+/// One element of a list only: for several, [removeListItems].
+Edit removeListItem(String source, AstNode node) =>
+    _removeRun(source, node, node);
+
+/// [removeListItem] for several elements of one list at once.
+///
+/// Not a loop over it. The last element of `[a, b, c]` has no trailing comma,
+/// so alone it takes the one before it — which is the comma `b` takes when it
+/// goes too — and the two splices then claim one character between them.
+/// Each run of neighbours goes as a single removal instead, taking one comma
+/// for the whole run by the same rule. An element named twice goes once.
+List<Edit> removeListItems(String source, Iterable<AstNode> nodes) {
+  final sorted = {...nodes}.toList()
+    ..sort((a, b) => a.offset.compareTo(b.offset));
+  final edits = <Edit>[];
+  for (var first = 0; first < sorted.length;) {
+    var last = first;
+    while (last + 1 < sorted.length &&
+        _neighbours(sorted[last], sorted[last + 1])) {
+      last++;
+    }
+    edits.add(_removeRun(source, sorted[first], sorted[last]));
+    first = last + 1;
+  }
+  return edits;
+}
+
+/// Whether [b] follows [a] in their list with only the comma between them.
+bool _neighbours(AstNode a, AstNode b) {
+  final comma = a.endToken.next;
+  return comma != null &&
+      comma.lexeme == ',' &&
+      identical(comma.next, b.beginToken);
+}
+
+/// Removes the elements from [first] to [last], and one comma beside them.
+Edit _removeRun(String source, AstNode first, AstNode last) {
+  var start = first.offset;
+  var end = last.end;
+  final after = last.endToken.next;
+  final before = first.beginToken.previous;
   if (after != null && after.lexeme == ',') {
     end = after.end;
   } else if (before != null && before.lexeme == ',') {

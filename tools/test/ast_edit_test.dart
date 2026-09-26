@@ -45,6 +45,61 @@ void main() {
     test('a single insert lands at the offset', () {
       expect(applyEdits('ac', [const Edit.insert(1, 'b')]), 'abc');
     });
+
+    test('overlapping edits are refused, naming both ranges', () {
+      // Two replaces over one range apply the second to text the first has
+      // already moved: a doc line retyped twice read `[Stringk]`.
+      expect(
+        () => applyEdits('[int]', [
+          const Edit.replace(1, 4, 'Task'),
+          const Edit.replace(1, 4, 'String'),
+        ]),
+        throwsA(
+          isA<StateError>().having(
+            (e) => e.message,
+            'message',
+            allOf(contains('[1, 4)'), contains('overlap')),
+          ),
+        ),
+      );
+      expect(
+        () => applyEdits('abcdef', [
+          const Edit.replace(1, 4, ''),
+          const Edit.insert(2, 'x'),
+        ]),
+        throwsStateError,
+      );
+    });
+
+    test('edits that only touch are not an overlap', () {
+      expect(
+        applyEdits('abcdef', [
+          const Edit.replace(1, 3, 'X'),
+          const Edit.replace(3, 5, 'Y'),
+          const Edit.insert(5, '|'),
+        ]),
+        'aXY|f',
+      );
+    });
+
+    test('insertions at one offset land in the order given', () {
+      expect(
+        applyEdits('ac', [
+          const Edit.insert(1, 'b1'),
+          const Edit.insert(1, 'b2'),
+        ]),
+        'ab1b2c',
+      );
+      // And one at the start of a replaced range lands before the replacement
+      // rather than inside the text it replaces.
+      expect(
+        applyEdits('abcd', [
+          const Edit.replace(1, 3, 'X'),
+          const Edit.insert(1, '<'),
+        ]),
+        'a<Xd',
+      );
+    });
   });
 
   group('insertIntoList', () {
@@ -257,6 +312,57 @@ class C {
       expect(out, isNot(contains('int a')));
       expect(out, contains('int b'));
       expect(out, isNot(contains('\n\n  });')));
+    });
+  });
+
+  group('removeListItems', () {
+    String without(String src, List<int> indices) {
+      final list = _firstOf<ListLiteral>(src);
+      return applyEdits(
+        src,
+        removeListItems(src, [for (final i in indices) list.elements[i]]),
+      );
+    }
+
+    /// [without] with the spacing a same-line removal leaves dropped: the
+    /// command formats what these return, and the elements are the point.
+    String squeezed(String src, List<int> indices) =>
+        without(src, indices).replaceAll(' ', '');
+
+    test('two adjacent last elements share no comma', () {
+      // One at a time, the last element — no trailing comma — takes the comma
+      // before it, which is the one its neighbour took; the second splice
+      // then ate the `]`.
+      final out = without('var x = [a, b, c];', [1, 2]);
+      expect(out, 'var x = [a];');
+      expectParses(out);
+    });
+
+    test('a run in the middle keeps both neighbours', () {
+      expect(squeezed('var x = [a, b, c, d];', [1, 2]), 'varx=[a,d];');
+    });
+
+    test('runs apart from each other are removed apart', () {
+      expect(squeezed('var x = [a, b, c, d, e];', [0, 3, 4]), 'varx=[b,c];');
+      expectParses(without('var x = [a, b, c, d, e];', [0, 3, 4]));
+    });
+
+    test('whole lines go, however many', () {
+      const src = 'var x = [\n  a,\n  b,\n  c,\n];\n';
+      final out = without(src, [1, 2]);
+      expect(out, 'var x = [\n  a,\n];\n');
+    });
+
+    test('the same element named twice is removed once', () {
+      final list = _firstOf<ListLiteral>('var x = [a, b];');
+      final b = list.elements[1];
+      expect(
+        applyEdits(
+          'var x = [a, b];',
+          removeListItems('var x = [a, b];', [b, b]),
+        ),
+        'var x = [a];',
+      );
     });
   });
 }

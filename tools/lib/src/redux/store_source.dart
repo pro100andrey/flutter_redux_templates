@@ -164,8 +164,11 @@ class StoreSource extends FileSource {
       return null;
     }
 
+    // Together, not one by one: a field and its stale label sit side by side
+    // often enough, and two neighbours removed apart both claim the comma
+    // between them.
     return (
-      edits: [for (final e in gone) removeListItem(source, e.node)],
+      edits: removeListItems(source, [for (final e in gone) e.node]),
       changes: [for (final e in gone) "changed: '${e.label}'"],
     );
   });
