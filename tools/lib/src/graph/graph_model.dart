@@ -288,12 +288,15 @@ typedef Orphan = ({GraphNode node, String why});
 
 /// The joined graph.
 class AppGraph {
-  const AppGraph({
+  /// The whole app, with its [orphans] computed here and nowhere else: each
+  /// verdict is a sweep over every edge, and the JSON, the report and the
+  /// `--fail-on-orphans` gate all read them.
+  AppGraph({
     required this.nodes,
     required this.edges,
     this.unresolved = const [],
-    this.focus,
-  }) : _wholeOrphans = null;
+  }) : focus = null,
+       orphans = _orphansOf(nodes, edges);
 
   /// A subgraph carrying the whole graph's verdicts — see [orphans].
   const AppGraph._focused({
@@ -301,7 +304,7 @@ class AppGraph {
     required this.edges,
     required this.unresolved,
     required this.focus,
-    required this._wholeOrphans,
+    required this.orphans,
   });
 
   final List<GraphNode> nodes;
@@ -321,11 +324,54 @@ class AppGraph {
   }
 
   /// Artifacts nothing reaches, each with the reason — actions nothing
-  /// dispatches, selectors nothing reads.
+  /// dispatches, connectors and dispatchers nothing constructs, selectors and
+  /// fields nothing reads.
   ///
-  /// Not an error by itself: either can be reached from somewhere frx does not
-  /// read, and in a template a selector can be API offered to whoever builds on
-  /// it. But in a repo where frx wrote the callers, it usually means dead code.
+  /// Not an error by itself: any of them can be reached from somewhere frx
+  /// does not read, and in a template a selector can be API offered to whoever
+  /// builds on it. But in a repo where frx wrote the callers, it usually means
+  /// dead code.
+  ///
+  /// **Always the whole app's verdict, focused or not.** Whether anything
+  /// dispatches an action is a question about every edge into it, and a
+  /// focused subgraph holds only the ones inside its bound: judged there, an
+  /// action a screen dispatches on every keystroke reads "no dispatcher found"
+  /// the moment the screen sits one hop outside the focus — on the one list
+  /// whose advice is to delete what it names. The same holds for a selector
+  /// whose reader sits outside the bound, and for the fields behind it. So a
+  /// focus keeps the entries of the graph it came from that are about what it
+  /// shows.
+  final List<Orphan> orphans;
+
+  /// The selectors among [orphans].
+  List<Orphan> get deadSelectors => _orphansOfKind(NodeKind.selector);
+
+  /// The fields among [orphans].
+  List<Orphan> get deadFields => _orphansOfKind(NodeKind.field);
+
+  List<Orphan> _orphansOfKind(NodeKind kind) => [
+    for (final o in orphans)
+      if (o.node.kind == kind) o,
+  ];
+
+  static List<Orphan> _orphansOf(List<GraphNode> nodes, List<GraphEdge> edges) {
+    final dispatched = {
+      for (final e in edges)
+        if (e.kind == EdgeKind.dispatches) e.to,
+    };
+    final deadSelectors = _deadSelectors(nodes, edges);
+    return [
+      for (final n in nodes)
+        if (n.kind == NodeKind.action &&
+            n.resolved &&
+            !dispatched.contains(n.id))
+          (node: n, why: 'no dispatcher found'),
+      ..._unbuiltConnectors(nodes, edges),
+      ...deadSelectors,
+      ..._deadFields(nodes, edges, {for (final d in deadSelectors) d.node.id}),
+    ];
+  }
+
   /// Connectors and service dispatchers no file constructs.
   ///
   /// In-degree on [EdgeKind.builds], not reachability, and the difference is
@@ -338,8 +384,12 @@ class AppGraph {
   ///
   /// A dispatcher by the same rule: it is constructed where the app wires its
   /// services, and one nothing constructs is dead with every action only it
-  /// dispatches — which the orphan list said one action at a time.
-  List<Orphan> get unbuiltConnectors {
+  /// dispatches — which is better said once, of the dispatcher, than once per
+  /// action.
+  static List<Orphan> _unbuiltConnectors(
+    List<GraphNode> nodes,
+    List<GraphEdge> edges,
+  ) {
     final built = {
       for (final e in edges)
         if (e.kind == EdgeKind.builds) e.to,
@@ -357,50 +407,16 @@ class AppGraph {
     ];
   }
 
-  ///
-  /// **Always the whole app's verdict, focused or not.** Whether anything
-  /// dispatches an action is a question about every edge into it, and a
-  /// focused subgraph holds only the ones inside its bound: focused on the
-  /// login slice, the actions writing it arrived without the page that
-  /// dispatches them, and `--fail-on-orphans` failed naming `SetEmailAction`
-  /// "no dispatcher found" — an action a screen dispatches on every keystroke,
-  /// on the one list whose advice is to delete what it names. The same held
-  /// for a selector whose reader sat one hop outside the bound, and for the
-  /// fields behind it. So a focus computes the list on the graph it came from
-  /// and keeps the entries about what it shows.
-  List<Orphan> get orphans => _wholeOrphans ?? _computeOrphans();
-
-  /// The whole graph's [orphans], when this is a focus of it.
-  final List<Orphan>? _wholeOrphans;
-
-  List<Orphan> _computeOrphans() {
-    // Read once: `_dispatched` is a getter that rescans every edge, and inside
-    // the comprehension it was rebuilt for each node in turn.
-    final dispatched = _dispatched;
-    return [
-      for (final n in nodes)
-        if (n.kind == NodeKind.action &&
-            n.resolved &&
-            !dispatched.contains(n.id))
-          (node: n, why: 'no dispatcher found'),
-      ...unbuiltConnectors,
-      ...deadSelectors,
-      ...deadFields,
-    ];
-  }
-
-  Set<String> get _dispatched => {
-    for (final e in edges)
-      if (e.kind == EdgeKind.dispatches) e.to,
-  };
-
   /// Selectors no live consumer reaches.
   ///
   /// Reachability, not in-degree: a selector read only by another selector that
   /// nothing reads is dead just the same, and counting callers would report the
   /// chain as healthy. Live roots are the `uses` edges that come from something
   /// other than a selector — a connector, an action, a service.
-  List<Orphan> get deadSelectors {
+  static List<Orphan> _deadSelectors(
+    List<GraphNode> nodes,
+    List<GraphEdge> edges,
+  ) {
     final selectors = {
       for (final n in nodes)
         if (n.kind == NodeKind.selector) n.id,
@@ -461,8 +477,11 @@ class AppGraph {
   ///
   /// Only for a substate whose node lists its `fields`, which is one with a
   /// state class of ours; a framework slice has nothing to list.
-  List<Orphan> get deadFields {
-    final deadSelectorIds = {for (final d in deadSelectors) d.node.id};
+  static List<Orphan> _deadFields(
+    List<GraphNode> nodes,
+    List<GraphEdge> edges,
+    Set<String> deadSelectorIds,
+  ) {
     final kindOf = {for (final n in nodes) n.id: n.kind};
     bool live(String reader) => !deadSelectorIds.contains(reader);
 
@@ -624,7 +643,7 @@ class AppGraph {
         depth: depth,
         truncated: truncated,
       ),
-      wholeOrphans: [
+      orphans: [
         for (final o in orphans)
           if (_showsOrphan(o.node, reached, id, field)) o,
       ],

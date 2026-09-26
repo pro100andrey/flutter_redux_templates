@@ -66,8 +66,8 @@ void main() {
     // The whole app: a page dispatches an action that writes a slice, and a
     // connector reads a selector on it. Focused on the slice with one hop,
     // the page and the connector sit outside the bound.
-    const whole = AppGraph(
-      nodes: [
+    final whole = AppGraph(
+      nodes: const [
         GraphNode(
           id: 'substate:logIn',
           kind: NodeKind.substate,
@@ -101,7 +101,7 @@ void main() {
           name: 'EmailConnector',
         ),
       ],
-      edges: [
+      edges: const [
         GraphEdge(
           from: 'page:logIn',
           to: 'action:logIn.SetEmailAction',
