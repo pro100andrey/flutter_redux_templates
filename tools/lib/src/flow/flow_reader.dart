@@ -416,7 +416,21 @@ class FlowReader {
 
   /// Package name → `lib/`, read once: every import of every file the walk
   /// reaches is resolved against it.
-  late final Map<String, String> _packages = workspace.packageLibs();
+  ///
+  /// The packages the workspace knows by role, and every other package
+  /// directly under the root beside them, by its pubspec's name. A `core/`
+  /// holding shared actions, or a barrel re-exporting them, is imported by
+  /// name like any of the seven — and left unresolved, every action reached
+  /// through it was matched by name at best and dispatched by nobody at
+  /// worst.
+  late final Map<String, String> _packages = {
+    for (final dir in sourceIndex.directoriesIn(workspace.root))
+      if (FrxWorkspace.packageNameIn(dir) case final name?)
+        if (Directory(p.join(dir.path, 'lib')) case final lib
+            when lib.existsSync())
+          name: p.normalize(lib.absolute.path),
+    ...workspace.packageLibs(),
+  };
 }
 
 /// What one [FlowReader] has read in one index scope, by canonical path.

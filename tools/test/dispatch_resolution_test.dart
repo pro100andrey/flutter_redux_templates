@@ -153,4 +153,75 @@ class _Panel { void a() => dispatch(SignOutAction()); }
       );
     });
   });
+
+  group('a package: import', () {
+    /// Two same-named actions, so a dispatch the imports do not pin cannot
+    /// be matched by name either: it resolves through the import or not at
+    /// all.
+    final twins = {
+      '$_redux/log_in/actions/set_email_action.dart': _writing(
+        'SetEmailAction',
+        'logIn',
+        'email',
+      ),
+      '$_redux/registration/actions/set_email_action.dart': _writing(
+        'SetEmailAction',
+        'registration',
+        'email',
+      ),
+    };
+
+    void expectResolved(_Read r) {
+      expect(
+        r.home.actions['SetEmailAction']!.writesLabel,
+        'logIn.email',
+      );
+      final edge = _edges(
+        r.graph,
+        from: 'page:home',
+        to: 'action:logIn.SetEmailAction',
+      ).single;
+      expect(edge.inferred, isFalse);
+      expect(
+        r.graph.orphans.map((o) => o.node.id),
+        isNot(contains('action:logIn.SetEmailAction')),
+      );
+    }
+
+    test('names the package its pubspec names, quoted or not', () {
+      // YAML takes `name: "business"` as `business`; read with its quotes,
+      // no `package:business/` import resolved and every action reached
+      // only that way read as dispatched by nobody.
+      expectResolved(
+        _read({
+          ...twins,
+          'business/pubspec.yaml': 'name: "business"\n',
+          'app/pubspec.yaml': "name: 'app' # the app\n",
+          'app/lib/connectors/home_page_connector.dart': _home(
+            ['package:business/redux/log_in/actions/set_email_action.dart'],
+            {'onEmail': '(v) => dispatch(SetEmailAction())'},
+          ),
+        }),
+      );
+    });
+
+    test('reaches a local package frx has no fixed name for', () {
+      // A root-level `core/` package re-exporting the actions: its barrel
+      // is followed like any other, once its `lib/` is known.
+      expectResolved(
+        _read({
+          ...twins,
+          'core/pubspec.yaml': 'name: acme_core\n',
+          'core/lib/auth.dart': [
+            "export 'package:business/redux/log_in/actions/",
+            "set_email_action.dart';\n",
+          ].join(),
+          'app/lib/connectors/home_page_connector.dart': _home(
+            ['package:acme_core/auth.dart'],
+            {'onEmail': '(v) => dispatch(SetEmailAction())'},
+          ),
+        }),
+      );
+    });
+  });
 }

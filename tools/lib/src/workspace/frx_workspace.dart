@@ -354,7 +354,13 @@ class FrxWorkspace {
   /// the writer, the audit and the repair agree on where the tree lives.
   Directory get claudeSkills => _dir(['.claude', 'skills']);
 
-  static final _pubspecName = RegExp(r'^name:\s*(\S+)', multiLine: true);
+  /// A package name is an identifier, so what is on the line past one is
+  /// YAML's — the quotes of `name: "business"`, a trailing comment — and not
+  /// part of the name.
+  static final _pubspecName = RegExp(
+    r'''^name:\s*['"]?([A-Za-z_][A-Za-z0-9_]*)''',
+    multiLine: true,
+  );
 
   /// The `name:` of the pubspec in [dir], or null when there is none to read.
   /// Read rather than assumed: `models` is what the template calls it, and a
