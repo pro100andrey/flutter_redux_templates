@@ -85,7 +85,7 @@ test('an ambiguous removal asks which kind, and starts again with it', async () 
   await artifact.removeArtifact(app(), { frxName: 'Profile' });
 
   assert.deepStrictEqual(runs[1], ['remove', 'Profile', '--root', '/p', '--kind', 'page', '--json']);
-  assert.deepStrictEqual(runs[2], ['remove', 'Profile', '--root', '/p', '--kind', 'page', '--apply', '--json']);
+  assert.deepStrictEqual(runs[2], ['remove', 'Profile', '--root', '/p', '--kind', 'page', '--apply', '--json', '--no-build-runner']);
 });
 
 test('a build that fails after the apply is reported with it, and the tree still refreshes', async () => {

@@ -12,9 +12,10 @@
 //
 // **The CLI builds; the editor only asks it to.** Every writing command runs
 // with `--json`, so what it wrote comes back as the changeset — absolute paths,
-// the file to open read off it — and with `-b` where the CLI takes it, so
-// build_runner runs in the package the CLI wrote to, the way the CLI knows to
-// run it. Whether to ask is [buildFlag]'s one decision, made before the run.
+// the file to open read off it — and with `-b` or `--no-build-runner` where
+// the CLI takes one, so build_runner runs in the package the CLI wrote to, the
+// way the CLI knows to run it, or not at all. Which is [buildFlag]'s one
+// decision, made before the run.
 //
 // The extension's mutable state (the watch, the after-change refresh) arrives
 // per call on the `app` context rather than being imported, keeping the engine
@@ -35,7 +36,7 @@ export interface ScaffoldOptions {
   /** Whose watch decides the build, and whose refresh follows the write. */
   app: App;
   inv: Invocation;
-  /** The command and its arguments; `--json` and `-b` are this module's to add. */
+  /** The command and its arguments; `--json` and the build flag are this module's to add. */
   args: string[];
   cwd: string;
   title: string;
@@ -63,12 +64,14 @@ export interface Written {
  * Run frx to create & wire an artifact, with the shared build / overwrite /
  * failure handling. On success refreshes and returns what was written, for the
  * caller's post-step (open a file, say what happened). Returns null when the
- * user declined the overwrite or nothing was written (a message was already
- * shown).
+ * user cancelled the build question or declined the overwrite, or nothing was
+ * written (a message was already shown).
  */
 export async function runScaffold(opts: ScaffoldOptions): Promise<Written | null> {
   const { app, inv, args, cwd } = opts;
-  const machine = [...args, '--json', ...(await buildFlag(app, args[0]))];
+  const build = await buildFlag(app, args[0], cwd);
+  if (!build) return null;
+  const machine = [...args, '--json', ...build];
   // Quiet: stdout is the changeset, which is read rather than shown; what it
   // says is written to the channel below in the shape a person reads.
   // build_runner's own log comes on stderr in machine mode, and that is shown.
@@ -98,45 +101,82 @@ export async function runScaffold(opts: ScaffoldOptions): Promise<Written | null
   app.refresh();
   const out = frx.output();
   for (const c of plan.changes) out.appendLine(`  ${c.op}  ${path.relative(cwd, c.path)}`);
-  return { plan, build: buildOutcome(plan, res, app) };
+  return { plan, build: buildOutcome(args[0], plan, res, watchBuilds(app, cwd)) };
+}
+
+/** Whether [command] has a build step — takes `-b` (off the CLI's own parsers). */
+function builds(command: string): boolean {
+  return (BUILD_COMMANDS as readonly string[]).includes(command);
 }
 
 /**
- * `-b` for [command], or nothing — the one decision about build_runner, made
- * before the command runs.
- *
- * Never for a command that cannot take it (`BUILD_COMMANDS`, off the CLI's own
- * parsers), never while the watch is running — it regenerates on its own — and
- * otherwise as `frx.runBuildRunner` says. In `ask` mode that means asking now,
- * before anything is written, so the answer rides on the one run: the same
- * question at the same moment for every command that builds, a scaffold, a
- * field, a rename or a removal.
+ * Whether the editor's own watch is running for [root] — the project the
+ * command writes to, which is not always the session's: a file of a second
+ * project open in the editor is written to with the first one's watch
+ * building nothing of it.
  */
-export async function buildFlag(app: App, command: string): Promise<string[]> {
-  if (!(BUILD_COMMANDS as readonly string[]).includes(command)) return [];
-  if (app.watch?.running) return [];
+function watchBuilds(app: App, root: string): boolean {
+  return !!app.watch?.running && app.watch.root === root;
+}
+
+/** The flag that says "do not build", which a `.frxrc` default cannot overrule. */
+const NO_BUILD = '--no-build-runner';
+
+/**
+ * The build flag for [command] writing into [root] — the one decision about
+ * build_runner, made before the command runs. Null when the user cancelled
+ * the question, and with it the command.
+ *
+ * Nothing for a command that cannot take it (`BUILD_COMMANDS`). Otherwise
+ * always one flag, `-b` or `--no-build-runner`, and never left to the CLI: a
+ * `.frxrc` can default the build on, and a decision not to build — the
+ * setting, a Skip, a running watch — would have been overruled by it with the
+ * flag merely absent. Not while the project's watch is running, which
+ * regenerates on its own; otherwise as `frx.runBuildRunner` says. In `ask`
+ * mode that means asking now, before anything is written, so the answer rides
+ * on the one run: the same question at the same moment for every command that
+ * builds, a scaffold, a field, a rename or a removal.
+ *
+ * The question is modal. The command waits on it, and a notification can be
+ * hidden — Do Not Disturb, or just a busy corner — which left the command
+ * doing nothing, with no progress shown, until someone found the bell.
+ */
+export async function buildFlag(app: App, command: string, root: string): Promise<string[] | null> {
+  if (!builds(command)) return [];
+  if (watchBuilds(app, root)) return [NO_BUILD];
   switch (config.runBuildRunner()) {
     case 'never':
-      return [];
+      return [NO_BUILD];
     case 'always':
       return ['-b'];
     case 'ask': {
       const pick = await vscode.window.showInformationMessage(
         `FRX: run build_runner after ${command}?`,
+        {
+          modal: true,
+          detail:
+            'It regenerates the code the change needs. Set frx.runBuildRunner to always or never to stop asking.',
+        },
         'Run build_runner',
         'Skip',
       );
-      return pick === 'Run build_runner' ? ['-b'] : [];
+      if (pick === undefined) return null;
+      return pick === 'Run build_runner' ? ['-b'] : [NO_BUILD];
     }
   }
 }
 
 /** What became of the build, from the changeset's own account of it. */
-function buildOutcome(plan: WritePlan, res: RunResult, app: App): Written['build'] {
-  // The CLI finds a watch by scanning processes; the editor also knows its own.
-  if (plan.build?.handedToWatch || (!plan.build?.ran && app.watch?.running)) return 'watch';
-  if (!plan.build?.ran) return 'none';
-  return res.code === 0 ? 'generated' : 'failed';
+function buildOutcome(command: string, plan: WritePlan, res: RunResult, watching: boolean): Written['build'] {
+  if (plan.build?.handedToWatch) return 'watch';
+  // The one failure a write reports after applying: the build failed, or its
+  // `dart` could not be started — which the report may give as not having run.
+  if (res.code !== 0) return 'failed';
+  if (plan.build?.ran) return 'generated';
+  // The CLI finds a watch by scanning processes; the editor also knows its
+  // own. Only a command with a build step has code for it to regenerate.
+  if (watching && builds(command)) return 'watch';
+  return 'none';
 }
 
 /**

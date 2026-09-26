@@ -43,18 +43,18 @@ function capture(answer: string | undefined) {
   return shown;
 }
 
-/** `frx.runBuildRunner` set to [mode]. */
-function buildMode(mode: 'always' | 'ask' | 'never'): void {
+/** `frx.runBuildRunner` set to [mode] — as typed into settings.json, so not always one of the three. */
+function buildMode(mode: string): void {
   stub(vscode.workspace, 'getConfiguration', () => ({
     get: (key: string, d: unknown) => (key === 'runBuildRunner' ? mode : d),
   }));
 }
 
-/** An app whose watch is [watching], counting refreshes. */
-function app(watching = false) {
+/** An app whose watch is [watching] — over `/p`, the project `opts` writes to — counting refreshes. */
+function app(watching = false, watchRoot = '/p') {
   const a = {
     context: {} as any,
-    watch: { running: watching } as any,
+    watch: { running: watching, root: watchRoot } as any,
     doctor: null,
     refreshes: 0,
     refresh: () => {},
@@ -128,26 +128,54 @@ test('a write runs with --json, and the file to open comes off its changeset', a
   assert.strictEqual(written!.build, 'none');
 });
 
-test('-b goes to a command that takes it, as the setting says', async () => {
+test('a command that builds is always told whether to, as the setting says', async () => {
+  // Not building used to be the flag's absence, which a `.frxrc` defaulting
+  // the build on overruled: `never` built anyway.
   const cases: ['always' | 'never', string[]][] = [
     ['always', ['-b']],
-    ['never', []],
+    ['never', ['--no-build-runner']],
   ];
   for (const [mode, flag] of cases) {
     buildMode(mode);
-    assert.deepStrictEqual(await scaffold.buildFlag(app(), 'add-model'), flag, mode);
+    assert.deepStrictEqual(await scaffold.buildFlag(app(), 'add-model', '/p'), flag, mode);
   }
 });
 
-test('-b never goes to a command that cannot take it, nor while the watch builds', async () => {
+test('no build flag for a command that cannot take one; no build while the watch builds', async () => {
   buildMode('always');
   let asked = 0;
   stub(vscode.window, 'showInformationMessage', async () => void asked++);
-  assert.deepStrictEqual(await scaffold.buildFlag(app(), 'add-action'), [], 'add-action has no -b');
-  assert.deepStrictEqual(await scaffold.buildFlag(app(true), 'add-model'), [], 'the watch regenerates');
+  assert.deepStrictEqual(await scaffold.buildFlag(app(), 'add-action', '/p'), [], 'add-action has no -b');
+  assert.deepStrictEqual(
+    await scaffold.buildFlag(app(true), 'add-model', '/p'),
+    ['--no-build-runner'],
+    'the watch regenerates',
+  );
   buildMode('ask');
-  assert.deepStrictEqual(await scaffold.buildFlag(app(), 'add-selector'), []);
+  assert.deepStrictEqual(await scaffold.buildFlag(app(), 'add-selector', '/p'), []);
   assert.strictEqual(asked, 0, 'nothing to ask about either');
+});
+
+test('the watch that counts is the one over the project written to', async () => {
+  // A's watch running said nothing about B's generated code, which was never
+  // built — and the write into B was reported as left to the watch.
+  buildMode('always');
+  assert.deepStrictEqual(await scaffold.buildFlag(app(true, '/a'), 'add-model', '/p'), ['-b']);
+
+  buildMode('never');
+  scriptRuns([]);
+  const written = await scaffold.runScaffold(opts(app(true, '/a')));
+  assert.strictEqual(written?.build, 'none', 'not "watch will regenerate"');
+});
+
+test('a setting that is not one of the three is the default, not a crash', async () => {
+  // `"Always"` matched no case and the spread of undefined threw "is not
+  // iterable" from every command that builds.
+  buildMode('Always');
+  let asked = 0;
+  stub(vscode.window, 'showInformationMessage', async () => (asked++, 'Skip'));
+  assert.deepStrictEqual(await scaffold.buildFlag(app(), 'add-model', '/p'), ['--no-build-runner']);
+  assert.strictEqual(asked, 1, 'asked, as the default says');
 });
 
 test('in ask mode the question comes before the run, and its answer rides on it', async () => {
@@ -155,13 +183,35 @@ test('in ask mode the question comes before the run, and its answer rides on it'
   // took `ask` to mean never.
   buildMode('ask');
   const { runs, events } = scriptRuns([]);
-  stub(vscode.window, 'showInformationMessage', async (_m: string, ...items: string[]) => {
+  let options: any;
+  stub(vscode.window, 'showInformationMessage', async (_m: string, opts: any, ...items: string[]) => {
     events.push('ask');
+    options = opts;
     return items[0];
   });
   await scaffold.runScaffold(opts(app(), ['add-field', 'profile', 'email:String?', '--root', '/p']));
   assert.deepStrictEqual(events.slice(0, 2), ['ask', 'run']);
   assert.ok(runs[0].includes('-b'));
+  // A notification can be hidden, and the command waited on it doing nothing.
+  assert.strictEqual(options?.modal, true, 'the question cannot go unseen');
+});
+
+test('cancelling the build question cancels the command', async () => {
+  buildMode('ask');
+  const { runs } = scriptRuns([]);
+  stub(vscode.window, 'showInformationMessage', async () => undefined);
+  const written = await scaffold.runScaffold(opts());
+  assert.strictEqual(written, null);
+  assert.deepStrictEqual(runs, []);
+});
+
+test('Skip is said to the CLI, not left to its defaults', async () => {
+  buildMode('ask');
+  const { runs } = scriptRuns([]);
+  stub(vscode.window, 'showInformationMessage', async () => 'Skip');
+  await scaffold.runScaffold(opts());
+  assert.ok(runs[0].includes('--no-build-runner'));
+  assert.ok(!runs[0].includes('-b'));
 });
 
 test('a build that fails after the write is still a write — refreshed, and reported as failed', async () => {
@@ -183,6 +233,28 @@ test('a build that fails after the write is still a write — refreshed, and rep
   assert.deepStrictEqual(shown.errors, [], 'not reported as a command that did nothing');
   scaffold.sayDone('created user', written!);
   assert.match(shown.warnings[0] ?? '', /created user, but build_runner failed/);
+});
+
+test('a build that could not start after the write is a failed build, not a failed command', async () => {
+  // `dart` missing from PATH: the changeset was applied, the report printed,
+  // and the exit non-zero — with the build given as not having run.
+  buildMode('always');
+  for (const build of [{ package: '/p/models', command: 'x', ran: false, handedToWatch: false }, undefined]) {
+    scriptRuns([{ code: 70, stdout: applied([USER], build), stderr: '✗ could not start dart\n' }]);
+    const shown = capture(undefined);
+    const a = app();
+    const written = await scaffold.runScaffold(opts(a));
+    assert.strictEqual(written?.build, 'failed');
+    assert.strictEqual(a.refreshes, 1, 'the files are there');
+    assert.deepStrictEqual(shown.errors, [], 'not "FRX failed"');
+  }
+});
+
+test('a command with no build step never says the watch will regenerate', async () => {
+  buildMode('always');
+  scriptRuns([{ code: 0, stdout: applied([{ ...USER, path: '/p/business/lib/redux/p/actions/foo_action.dart' }]), stderr: '' }]);
+  const written = await scaffold.runScaffold(opts(app(true), ['add-action', 'foo', '--state', 'p', '--root', '/p']));
+  assert.strictEqual(written?.build, 'none');
 });
 
 test('a build left to a running watch says so', async () => {

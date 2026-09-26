@@ -245,9 +245,12 @@ async function previewAndApply(app: App, target: project.Target, d: Destructive)
   );
   if (!go) return;
 
-  // -b is decided the way every writing command decides it; the CLI's runs the
-  // right build for the change (a page removal needs clean+build).
-  const applyArgs = [...d.base, '--apply', '--json', ...(await buildFlag(app, d.base[0]))];
+  // The build is decided the way every writing command decides it; the CLI's
+  // runs the right build for the change (a page removal needs clean+build).
+  // Cancelling that question cancels the apply.
+  const build = await buildFlag(app, d.base[0], targetDir);
+  if (!build) return;
+  const applyArgs = [...d.base, '--apply', '--json', ...build];
   const res = await frx.runWithProgress(`FRX: ${d.heading}…`, inv, applyArgs, targetDir);
   // A build that fails after the apply exits non-zero over an applied
   // changeset: the change happened, and is reported with the failure.

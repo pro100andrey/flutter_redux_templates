@@ -17,6 +17,8 @@ import * as vscode from 'vscode';
 /** When to run build_runner after a scaffolder writes codegen input. */
 export type BuildRunnerMode = 'always' | 'ask' | 'never';
 
+const BUILD_RUNNER_MODES: readonly string[] = ['always', 'ask', 'never'] satisfies BuildRunnerMode[];
+
 function frxConfig(): vscode.WorkspaceConfiguration {
   return vscode.workspace.getConfiguration('frx');
 }
@@ -24,9 +26,18 @@ function frxConfig(): vscode.WorkspaceConfiguration {
 /** Explicit path to the `frx` executable, trimmed ('' = auto-resolve). */
 export const binPath = (): string => frxConfig().get('path', '').trim();
 
-/** Whether to run build_runner after scaffolding. */
-export const runBuildRunner = (): BuildRunnerMode =>
-  frxConfig().get<BuildRunnerMode>('runBuildRunner', 'ask');
+/**
+ * Whether to run build_runner after scaffolding — the default for a value
+ * that is not one of the three.
+ *
+ * `get` returns what `settings.json` holds, checked against nothing: the
+ * manifest's enum only draws the Settings UI's dropdown, and a hand-typed
+ * `"Always"` came back as itself and matched no branch of the decision.
+ */
+export const runBuildRunner = (): BuildRunnerMode => {
+  const mode = frxConfig().get<string>('runBuildRunner', 'ask');
+  return BUILD_RUNNER_MODES.includes(mode) ? (mode as BuildRunnerMode) : 'ask';
+};
 
 /** Let F2 rename the whole artifact via `frx rename`. */
 export const editorRename = (): boolean => frxConfig().get('editorRename', true);

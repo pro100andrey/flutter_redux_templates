@@ -427,10 +427,10 @@
           "default": "ask",
           "markdownEnumDescriptions": [
             "Pass `-b`: the command runs `build_runner` itself after writing.",
-            "Ask before the command runs, so the answer rides on the one run.",
-            "Never run `build_runner`; do it yourself."
+            "Ask before the command runs, in a dialog, so the answer rides on the one run.",
+            "Pass `--no-build-runner`: never run `build_runner`; do it yourself."
           ],
-          "markdownDescription": "Whether a writing command (a scaffold, a field, a rename, a removal) also generates code — the freezed part, the auto_route class. Decided before the command runs and handed to it as `-b`. Ignored while the `build_runner watch` toggle is running — the watch regenerates on save."
+          "markdownDescription": "Whether a writing command (a scaffold, a field, a rename, a removal) also generates code — the freezed part, the auto_route class. Decided before the command runs and handed to it as `-b` or `--no-build-runner`, so a `.frxrc` default does not overrule it. While the `build_runner watch` toggle is running for the project, the command is told not to build — the watch regenerates on save."
         },
         "frx.editorRename": {
           "type": "boolean",

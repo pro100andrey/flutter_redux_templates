@@ -117,6 +117,11 @@ export class FrxWatch {
     return this._context.workspaceState.get(STATE_KEY, false);
   }
 
+  /** The project this watch builds. */
+  get root(): string {
+    return this._root;
+  }
+
   /** Whether the watch process is actually alive right now. */
   get running(): boolean {
     return this._child != null;
