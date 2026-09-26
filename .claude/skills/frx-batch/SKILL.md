@@ -23,7 +23,11 @@ frx batch <file.json>|- [--dry-run]
   Nothing is reordered for you, on purpose.
 - Creation commands only. `rename` and `remove` are refused, and an intent
   carrying `--dry-run`, `--json`, `--build-runner` or `--format` is refused
-  too: those decide whether the batch writes.
+  too: those decide whether the batch writes. `false` for a flag with no
+  negation means the flag left off.
+- With `-b`, every package it wrote is built once, dependencies first, and
+  a failed build does not stop the rest: the report says how each went, and
+  the exit is the first failure's code over files that stay written.
 
 ## Flags
 
@@ -37,8 +41,12 @@ frx batch <file.json>|- [--dry-run]
     --root                 Repo root to search from.
 ```
 
-Every writing command takes `--dry-run` (plan only), `--json` (the changeset as
-data), and `--force`. A non-zero exit means none of it landed.
+`--dry-run` prints the plan and keeps nothing; `--json` prints the
+changeset as data, its `warnings` being what the human report marks ⚠. A
+non-zero exit means none of it landed — except a `-b` build that fails
+after the write: the files stay written, `--json` still reports them with
+`build.failed`, and the exit is build_runner's code (70 when `dart` could
+not start).
 
 ## After
 

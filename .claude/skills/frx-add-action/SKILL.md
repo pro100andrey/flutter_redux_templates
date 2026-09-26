@@ -133,8 +133,10 @@ plain `dispatch` for fire-and-forget.
                                            (defaults to on)
 ```
 
-Every writing command takes `--dry-run` (plan only), `--json` (the changeset as
-data), and `--force`. A non-zero exit means none of it landed.
+`--dry-run` prints the plan and keeps nothing; `--json` prints the
+changeset as data, its `warnings` being what the human report marks ⚠;
+`--force`: overwrite existing files. A non-zero exit means none of it
+landed.
 
 ## After
 

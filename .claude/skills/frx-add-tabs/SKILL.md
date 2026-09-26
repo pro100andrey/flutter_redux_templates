@@ -20,6 +20,8 @@ frx add-tabs <name> --tab <t1> --tab <t2> …
   same artifact. Do not strip it yourself, and do not add it — pass the
   name as you have it. `frx remove` reads the same rule, so whichever
   spelling created it removes it.
+- Each tab is a page of its own name: a tab given twice, or named like the
+  shell (`add-tabs main -t main`), is refused.
 
 ## Flags
 
@@ -35,8 +37,12 @@ frx add-tabs <name> --tab <t1> --tab <t2> …
 -t, --tab                  A tab page name (repeatable, ≥2), e.g. -t home -t profile.
 ```
 
-Every writing command takes `--dry-run` (plan only), `--json` (the changeset as
-data), and `--force`. A non-zero exit means none of it landed.
+`--dry-run` prints the plan and keeps nothing; `--json` prints the
+changeset as data, its `warnings` being what the human report marks ⚠;
+`--force`: overwrite existing files. A non-zero exit means none of it
+landed — except a `-b` build that fails after the write: the files stay
+written, `--json` still reports them with `build.failed`, and the exit is
+build_runner's code (70 when `dart` could not start).
 
 ## After
 

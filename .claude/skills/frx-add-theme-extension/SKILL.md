@@ -27,8 +27,12 @@ frx add-theme-extension <name>
 -b, --[no-]build-runner    Run build_runner in the artifact's package after writing.
 ```
 
-Every writing command takes `--dry-run` (plan only), `--json` (the changeset as
-data), and `--force`. A non-zero exit means none of it landed.
+`--dry-run` prints the plan and keeps nothing; `--json` prints the
+changeset as data, its `warnings` being what the human report marks ⚠;
+`--force`: overwrite existing files. A non-zero exit means none of it
+landed — except a `-b` build that fails after the write: the files stay
+written, `--json` still reports them with `build.failed`, and the exit is
+build_runner's code (70 when `dart` could not start).
 
 ## After
 

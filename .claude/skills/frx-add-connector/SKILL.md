@@ -89,11 +89,14 @@ before it is handed over.
 ## Before you run it
 
 - It connects a widget that **already exists** — `add-widget` first. It
-  imports that widget's file, wherever `--dir` put it, and builds its
-  class, which the kind may have suffixed: `add-connector pin` over `-k
-  field` builds `PinFormField`. The constructor call is left with a `TODO`
-  for its arguments, because binding them to the `_Vm` is yours; until then
-  it does not compile.
+  finds it by its class or its file name, wherever `--dir` put it, imports
+  the file and builds the class the file declares, which the kind may have
+  suffixed: `add-connector pin` over `-k field` builds `PinFormField`. The
+  constructor call is left with a `TODO` for its arguments, because binding
+  them to the `_Vm` is yours; until then it does not compile.
+- When a name answers to more than one widget it exits 64 and lists one
+  `frx add-connector <folder>/<file>` per candidate. Run the one you meant
+  — the path names the widget outright.
 - Converting a domain value here means **naming its type here**, and `app`
   does not depend on `models` out of the box — no connector in the template
   converts one. Add `models` to `app/pubspec.yaml` and run `flutter pub
@@ -116,8 +119,10 @@ before it is handed over.
     --root           Repo root to search from.
 ```
 
-Every writing command takes `--dry-run` (plan only), `--json` (the changeset as
-data), and `--force`. A non-zero exit means none of it landed.
+`--dry-run` prints the plan and keeps nothing; `--json` prints the
+changeset as data, its `warnings` being what the human report marks ⚠;
+`--force`: overwrite existing files. A non-zero exit means none of it
+landed.
 
 ## After
 

@@ -94,7 +94,9 @@ before it is handed over.
   and auth-area membership (`--public`). Navigation **to** it is a separate
   decision — that is `add-nav`.
 - `--param name:type` becomes both a `/:name` path segment and a
-  constructor field.
+  constructor field. Two params that are one field (`user_id`, `userId`)
+  are refused, and so are `vm` and `context`, which the connector's builder
+  and the page bind.
 
 ## Flags
 
@@ -112,8 +114,12 @@ before it is handed over.
     --path                 Route path. Defaults to /<dash-name> plus a /:p per --param.
 ```
 
-Every writing command takes `--dry-run` (plan only), `--json` (the changeset as
-data), and `--force`. A non-zero exit means none of it landed.
+`--dry-run` prints the plan and keeps nothing; `--json` prints the
+changeset as data, its `warnings` being what the human report marks ⚠;
+`--force`: overwrite existing files. A non-zero exit means none of it
+landed — except a `-b` build that fails after the write: the files stay
+written, `--json` still reports them with `build.failed`, and the exit is
+build_runner's code (70 when `dart` could not start).
 
 ## After
 

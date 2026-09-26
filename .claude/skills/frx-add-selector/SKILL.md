@@ -87,8 +87,9 @@ under "nothing reaches", and the template shipped one there for months.
 -e, --expr           The getter body expression. Defaults to reading the state field of the same name (`_state.<substate>.<name>`).
 ```
 
-Every writing command takes `--dry-run` (plan only), `--json` (the changeset as
-data), and `--force`. A non-zero exit means none of it landed.
+`--dry-run` prints the plan and keeps nothing; `--json` prints the
+changeset as data, its `warnings` being what the human report marks ⚠. A
+non-zero exit means none of it landed.
 
 ## After
 

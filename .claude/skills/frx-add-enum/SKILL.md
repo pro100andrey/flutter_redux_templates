@@ -14,6 +14,11 @@ Scaffold a plain enum in the models package.
 frx add-enum <name> -v <value> [-v <value> …]
 ```
 
+## Before you run it
+
+- It writes into the `models` package. A project created without it is
+  refused with the line that puts it back, `frx add-package models`.
+
 ## Flags
 
 ```
@@ -27,8 +32,10 @@ frx add-enum <name> -v <value> [-v <value> …]
 -v, --value          An enum value (repeatable, ≥1), e.g. -v pending -v done.
 ```
 
-Every writing command takes `--dry-run` (plan only), `--json` (the changeset as
-data), and `--force`. A non-zero exit means none of it landed.
+`--dry-run` prints the plan and keeps nothing; `--json` prints the
+changeset as data, its `warnings` being what the human report marks ⚠;
+`--force`: overwrite existing files. A non-zero exit means none of it
+landed.
 
 ## After
 

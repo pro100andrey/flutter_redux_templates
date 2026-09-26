@@ -100,8 +100,10 @@ in one line: *label is data, not design*.
     --dir                     Folder under ui/lib/ to write into, e.g. inputs. Required — a new name creates the folder. Completion lists the ones in use.
 ```
 
-Every writing command takes `--dry-run` (plan only), `--json` (the changeset as
-data), and `--force`. A non-zero exit means none of it landed.
+`--dry-run` prints the plan and keeps nothing; `--json` prints the
+changeset as data, its `warnings` being what the human report marks ⚠;
+`--force`: overwrite existing files. A non-zero exit means none of it
+landed.
 
 ## After
 

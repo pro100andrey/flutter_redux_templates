@@ -49,17 +49,17 @@ DateTime? get dueAt => _state.todos.dueAt;
 `--no-selector` skips it. Rarely what you want: a field a connector cannot read
 is half-wired, and it is this getter that makes the read visible to `frx graph`.
 
-**3. A setter action**, with `--action` — positional constructor, `final` field,
-and freezed's nested `copyWith`:
+**3. A setter action**, with `--action` — positional constructor, a `final`
+payload named `value` as in every setter, and freezed's nested `copyWith`:
 
 ```dart
 class SetDueAtAction extends Action {
-  SetDueAtAction(this.dueAt);
+  SetDueAtAction(this.value);
 
-  final DateTime? dueAt;
+  final DateTime? value;
 
   @override
-  AppState reduce() => state.copyWith.todos(dueAt: dueAt);
+  AppState reduce() => state.copyWith.todos(dueAt: value);
 }
 ```
 
@@ -76,7 +76,8 @@ spelled — not `state.copyWith(todos: state.todos.copyWith(…))`.
   means hand-writing the facade too, and usually forgetting it.
 - `IList` / `IMap` / `ISet` types auto-import `fast_immutable_collections`.
   `--action` scaffolds the `Set<Field>Action` setter and never clobbers an
-  existing one.
+  existing one. A field already there is skipped, not retyped, and said as
+  a ⚠ warning — `--force` is what retypes it.
 - Taking one out is `frx remove <field> --kind field --state <slice>` — the
   inverse of this command, and the only way: the state file refuses a hand
   edit in either direction. It takes the factory parameter, the facade
@@ -101,8 +102,13 @@ spelled — not `state.copyWith(todos: state.todos.copyWith(…))`.
                            (defaults to on)
 ```
 
-Every writing command takes `--dry-run` (plan only), `--json` (the changeset as
-data), and `--force`. A non-zero exit means none of it landed.
+`--dry-run` prints the plan and keeps nothing; `--json` prints the
+changeset as data, its `warnings` being what the human report marks ⚠;
+`--force`: when the field already exists, rewrite its declaration to this
+type (and its selector getter to match). A non-zero exit means none of it
+landed — except a `-b` build that fails after the write: the files stay
+written, `--json` still reports them with `build.failed`, and the exit is
+build_runner's code (70 when `dart` could not start).
 
 ## After
 

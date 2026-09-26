@@ -1,10 +1,10 @@
 ---
 name: frx-add-package
 description: >-
-  A whole workspace member is missing — `add-model` or `add-retrofit`
-  refused because the package it writes into is not in this project. Wired
-  by `frx add-package` (alias `apkg`). Do NOT hand-write this artifact or
-  edit the files it wires — run the command.
+  A whole workspace member is missing — `add-model`, `add-enum` or
+  `add-retrofit` refused because the package it writes into is not in this
+  project. Wired by `frx add-package` (alias `apkg`). Do NOT hand-write
+  this artifact or edit the files it wires — run the command.
 paths:
   - "pubspec.yaml"
 ---
@@ -66,8 +66,10 @@ its own — build_runner needs the resolution it just invalidated.
     --root           Repo root to search from.
 ```
 
-Every writing command takes `--dry-run` (plan only), `--json` (the changeset as
-data), and `--force`. A non-zero exit means none of it landed.
+`--dry-run` prints the plan and keeps nothing; `--json` prints the
+changeset as data, its `warnings` being what the human report marks ⚠;
+`--force`: overwrite existing files. A non-zero exit means none of it
+landed.
 
 ## After
 

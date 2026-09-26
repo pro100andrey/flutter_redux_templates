@@ -18,6 +18,10 @@ frx rename <old> <new> [--kind substate|page] --apply
 
 - Previews by default; `--apply` is what touches disk. Identifiers move off
   the parse tree, so a name inside a persistence key survives untouched.
+- It rewrites only the packages that can see the artifact — the one
+  declaring it and every package that depends on that one, by pubspec. A
+  same-named string or class in a package that cannot import it is left
+  alone, as it should be.
 
 ## Flags
 
@@ -34,8 +38,12 @@ frx rename <old> <new> [--kind substate|page] --apply
 -a, --apply                Apply the rename (move files + rewrite references). Without it the plan is only previewed.
 ```
 
-Every writing command takes `--dry-run` (plan only), `--json` (the changeset as
-data), and `--force`. A non-zero exit means none of it landed.
+Without `--apply` it prints the plan and writes nothing; `--json` prints
+the changeset as data, its `warnings` being what the human report marks ⚠.
+A non-zero exit means none of it landed — except a `-b` build that fails
+after the write: the files stay written, `--json` still reports them with
+`build.failed`, and the exit is build_runner's code (70 when `dart` could
+not start).
 
 ## After
 

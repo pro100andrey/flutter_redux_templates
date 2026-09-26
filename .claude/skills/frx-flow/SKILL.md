@@ -18,6 +18,10 @@ frx flow <page> [--doc] | frx flow --routes | --md
 
 - `--md` writes `docs/flows/`; `--check` verifies it is current and exits 1
   when not. Never hand-edit that folder.
+- An action matched by class name alone — no import said which file — is a
+  guess, and marked as one: `"inferred": true` in `--json`, "matched by
+  name" in the diagram, `≈` in the doc table. Check which action it is
+  before trusting what it writes.
 
 ## Flags
 
@@ -30,9 +34,6 @@ frx flow <page> [--doc] | frx flow --routes | --md
     --doc       Print the page as the markdown document --md would export — the diagram in readable pieces when the page is large, and the interaction table (the VSCode viewer shows it).
     --root      Repo root to search from.
 ```
-
-Every writing command takes `--dry-run` (plan only), `--json` (the changeset as
-data), and `--force`. A non-zero exit means none of it landed.
 
 ## After
 
