@@ -3,11 +3,10 @@ import { test } from 'node:test';
 import * as assert from 'node:assert';
 import {
   applyPending,
+  askWithPlan,
   buildPlanMarkdown,
-  confirm,
   discardPending,
   drift,
-  showPlan,
   summarize,
 } from '../src/plan_view';
 import { parseWritePlan } from '../src/queries';
@@ -119,7 +118,7 @@ const context = { storageUri: vscode.Uri.file('/store') } as any;
 /** Let the best-effort tidy-up after an answered plan run to completion. */
 const flush = (): Promise<void> => new Promise((r) => setImmediate(r));
 
-/** The document of the most recent `showPlan`, as VSCode was asked to open it. */
+/** The document of the most recent plan, as VSCode was asked to open it. */
 function lastOpened(): any {
   const opens = vscode._commands.filter((c) => c.id === 'vscode.openWith');
   return opens[opens.length - 1].args[0];
@@ -135,9 +134,9 @@ function lastOpened(): any {
  */
 async function pendingPlan(): Promise<{ answer: Promise<boolean>; uri: any }> {
   reset();
-  await showPlan(context, plan, { title: 'x' });
+  const answer = askWithPlan(context, plan, { title: 'x' }, 'Rename "theme" → "appTheme"?');
+  await flush(); // written, then opened
   const uri = lastOpened();
-  const answer = confirm('Rename "theme" → "appTheme"?', plan);
   vscode.window.tabGroups._open(previewTab(uri));
   return { answer, uri };
 }
@@ -220,16 +219,14 @@ test('a second plan gets its own document, and retires the first', async () => {
   // knows renders the old ones. Two plans therefore never share a path — which
   // also makes retiring the first unambiguous, where one path made closing "the
   // plan tab" close the tab the replacement had just opened.
-  await showPlan(context, plan, { title: 'y' });
-  const secondUri = lastOpened();
-  assert.notStrictEqual(secondUri.toString(), firstUri.toString(), 'a document of its own');
-
+  const second = askWithPlan(context, plan, { title: 'y' }, 'Remove "theme"? This deletes its files.');
   assert.strictEqual(await first, false, 'the superseded plan answers No');
   await flush();
+  const secondUri = lastOpened();
+  assert.notStrictEqual(secondUri.toString(), firstUri.toString(), 'a document of its own');
   assert.strictEqual(vscode.window.tabGroups._group.tabs.length, 0, 'the first tab is gone');
   assert.ok(!vscode._files.has(firstUri.fsPath), 'and so is the document behind it');
 
-  const second = confirm('Remove "theme"? This deletes its files.', plan);
   vscode.window.tabGroups._open(previewTab(secondUri));
   assert.strictEqual(contextKey('frx.planTabActive'), true, 'the new plan’s buttons are live');
   applyPending();
@@ -238,7 +235,7 @@ test('a second plan gets its own document, and retires the first', async () => {
 
 test('the chip carries the question, without a second sentence or its mark', () => {
   reset();
-  confirm('Remove "theme"? This deletes its files and unwires it.', plan);
+  void askWithPlan(context, plan, { title: 'x' }, 'Remove "theme"? This deletes its files and unwires it.');
   assert.strictEqual(vscode._statusBar[0].text, '$(edit) FRX: Remove "theme"');
   // Applying is only ever reachable past the plan — the chip reveals it.
   assert.strictEqual(vscode._statusBar[0].command, 'frx.planShow');
@@ -258,6 +255,22 @@ test('drift: the applied changeset is compared with the one that was shown', () 
     '1 file moved · 1 file deleted · 2 files edited, where the plan showed ' +
       '1 file moved · 1 file deleted · 1 file edited',
   );
+});
+
+test('a plan superseded while it is still being written never opens', async () => {
+  // Asked twice in quick succession: the first is retired before its document
+  // is on disk, and what it would have opened is the second's to show alone.
+  reset();
+  const first = askWithPlan(context, plan, { title: 'x' }, 'Remove "a"?');
+  const second = askWithPlan(context, plan, { title: 'y' }, 'Remove "b"?');
+  assert.strictEqual(await first, false);
+  await flush();
+  const opened = vscode._commands.filter((c) => c.id === 'vscode.openWith');
+  assert.strictEqual(opened.length, 1, 'only the plan still waiting is opened');
+  assert.strictEqual(vscode._statusBar.length, 1, 'one chip, the second plan\'s');
+  assert.strictEqual(vscode._files.size, 1, 'and one document');
+  discardPending();
+  assert.strictEqual(await second, false);
 });
 
 test('parseWritePlan: reads the changeset, and rejects anything else', () => {

@@ -1,0 +1,109 @@
+// Rename and removal: one preview → plan → confirm → apply pipeline.
+//
+// The two commands each kept a copy of it, differing in their titles and in the
+// removal's usage-error branch — and, less visibly, in their build policy:
+// `rename` built only on `always`, so `ask` meant never.
+import { FAKE_INV, stub, vscode } from './helpers';
+import { test } from 'node:test';
+import * as assert from 'node:assert';
+import artifact = require('../src/commands/artifact');
+import frx = require('../src/frx');
+import plan = require('../src/plan_view');
+import ui = require('../src/ui');
+import type { RunResult } from '../src/frx';
+
+const PLAN = JSON.stringify({
+  command: 'rename',
+  applied: false,
+  changes: [{ op: 'edit', path: '/p/business/lib/redux/app_state.dart' }],
+});
+const APPLIED = PLAN.replace('"applied":false', '"applied":true');
+
+/** Scripts the CLI's answers in order; records every argument list and the question. */
+function script(answers: RunResult[], go = true) {
+  const runs: string[][] = [];
+  const asked: string[] = [];
+  stub(ui, 'resolveTarget', async () => ({ inv: FAKE_INV, targetDir: '/p' }));
+  stub(frx, 'runWithProgress', async (_t: string, _i: unknown, args: string[]) => {
+    runs.push(args);
+    return answers.shift() ?? { code: 0, stdout: APPLIED, stderr: '' };
+  });
+  stub(plan, 'askWithPlan', async (_c: unknown, _p: unknown, _h: unknown, question: string) => {
+    asked.push(question);
+    return go;
+  });
+  return { runs, asked };
+}
+
+function app() {
+  const a = { context: {} as any, watch: null, doctor: null, refreshes: 0, refresh: () => {} };
+  a.refresh = () => void a.refreshes++;
+  return a;
+}
+
+function buildMode(mode: 'always' | 'ask' | 'never', answer?: string): void {
+  stub(vscode.workspace, 'getConfiguration', () => ({
+    get: (key: string, d: unknown) => (key === 'runBuildRunner' ? mode : d),
+  }));
+  stub(vscode.window, 'showInformationMessage', async (_m: string, ...items: string[]) =>
+    items.length ? answer : undefined,
+  );
+}
+
+test('a rename previews, asks over its plan, then applies — building in ask mode when told to', async () => {
+  buildMode('ask', 'Run build_runner');
+  const { runs, asked } = script([{ code: 0, stdout: PLAN, stderr: '' }]);
+  const a = app();
+
+  await artifact.renameArtifact(a, { name: 'theme', newName: 'appTheme', kind: 'substate' });
+
+  assert.deepStrictEqual(runs[0], ['rename', 'theme', 'appTheme', '--root', '/p', '--kind', 'substate', '--json']);
+  assert.deepStrictEqual(asked, ['Rename "theme" → "appTheme"?']);
+  assert.deepStrictEqual(runs[1].slice(-3), ['--apply', '--json', '-b'], '`ask` is a question, not a no');
+  assert.strictEqual(a.refreshes, 1);
+});
+
+test('a plan answered No applies nothing', async () => {
+  buildMode('never');
+  const { runs } = script([{ code: 0, stdout: PLAN, stderr: '' }], false);
+  await artifact.removeArtifact(app(), { frxName: 'profile', frxKind: 'substate' });
+  assert.strictEqual(runs.length, 1, 'the preview only');
+});
+
+test('an ambiguous removal asks which kind, and starts again with it', async () => {
+  buildMode('never');
+  const { runs } = script([
+    {
+      code: 64,
+      stdout: '',
+      stderr: '"Profile" matches both a substate (profile) and a page (ProfileRoute). Disambiguate with --kind substate|page.',
+    },
+    { code: 0, stdout: PLAN, stderr: '' },
+  ]);
+  stub(vscode.window, 'showQuickPick', async (items: any[]) => items.find((i) => i.label === 'page'));
+
+  await artifact.removeArtifact(app(), { frxName: 'Profile' });
+
+  assert.deepStrictEqual(runs[1], ['remove', 'Profile', '--root', '/p', '--kind', 'page', '--json']);
+  assert.deepStrictEqual(runs[2], ['remove', 'Profile', '--root', '/p', '--kind', 'page', '--apply', '--json']);
+});
+
+test('a build that fails after the apply is reported with it, and the tree still refreshes', async () => {
+  buildMode('always');
+  const { runs } = script([
+    { code: 0, stdout: PLAN, stderr: '' },
+    { code: 1, stdout: APPLIED, stderr: '[SEVERE] freezed failed\n' },
+  ]);
+  const warnings: string[] = [];
+  const errors: string[] = [];
+  stub(vscode.window, 'showWarningMessage', async (m: string) => void warnings.push(m));
+  stub(vscode.window, 'showErrorMessage', async (m: string) => void errors.push(m));
+  const a = app();
+
+  await artifact.removeArtifact(a, { frxName: 'profile', frxKind: 'substate' });
+
+  assert.ok(runs[1].includes('-b'));
+  assert.deepStrictEqual(errors, [], 'the removal happened; it is not a failed command');
+  assert.match(warnings[0] ?? '', /removed "profile" — build_runner failed/);
+  assert.strictEqual(a.refreshes, 1);
+});

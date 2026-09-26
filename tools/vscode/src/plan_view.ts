@@ -197,68 +197,48 @@ interface Pending {
 
 let pending: Pending | null = null;
 
-/** Where the last plan was written — read by `confirm` to find its own tab. */
-let planUri: vscode.Uri | null = null;
-
 /**
- * Write the plan document and open it beside the code.
+ * Show [plan] as a document beside the code, and wait for the answer its own
+ * tab carries.
  *
- * Workspace storage, not global, for the reason `flow_view` gives: global storage
- * is one directory shared by every window, and the preview live-updates, so two
- * monorepos open side by side would show whichever plan was drawn last.
- *
- * `Beside`, because the paths in the table are links and following one is the
- * point of them: in a second column the plan — and its buttons — stay on screen
- * while you read the file it named. `preview: false` keeps the tab from being
- * the reusable italic one, which the next opened file would take over.
- */
-export async function showPlan(
-  context: vscode.ExtensionContext,
-  plan: WritePlan,
-  heading: PlanHeading,
-): Promise<void> {
-  // A plan still waiting for an answer is over: its document is not the one on
-  // screen any more. Settled here rather than in `confirm`, so there is no moment
-  // in which a plan is shown while ✓ would apply the previous one. Its own tab
-  // and file go with it, which is unambiguous now that they are its own.
-  pending?.settle(false);
-
-  const dir = scratchDir(context);
-  await vscode.workspace.fs.createDirectory(dir);
-  const uri = vscode.Uri.joinPath(dir, scratchName(planSeq++));
-  await vscode.workspace.fs.writeFile(
-    uri,
-    new TextEncoder().encode(buildPlanMarkdown(plan, heading)),
-  );
-  planUri = uri;
-
-  await vscode.commands.executeCommand('vscode.openWith', uri, PREVIEW_EDITOR, {
-    viewColumn: vscode.ViewColumn.Beside,
-    preview: false,
-  });
-}
-
-/**
- * Wait for the answer the plan's own tab carries.
+ * One question, asked in one place. It used to be two calls — one to write and
+ * open the document, one to wait on it — joined by a module-level "where the
+ * last plan was written" that the second read back, and a second retirement of
+ * the previous plan kept "defensively" in case the first had not run. Here the
+ * document and the wait are the same plan's from the start.
  *
  * Three things end the wait and nothing else does: ✓ Apply, ✕ Discard, and
  * closing the tab (a No — the document says so, and it is the gesture that was
  * already documented as forgetting a plan). Moving to another tab deliberately
  * does **not**: following a path out of the table is the reading the plan is for,
  * and it would be absurd for that to cancel the thing you were reading about.
+ * Asking a new plan ends it too — as a No, since its document is no longer the
+ * one on screen — and does so before the new one is written, so there is no
+ * moment in which a plan is shown while ✓ would apply the previous one.
  *
  * While the answer is outstanding a status-bar chip says so, because the buttons
  * ride on a tab that can be behind another one. The chip **reveals the plan**
  * rather than applying it: there is no route to applying that does not go past
  * the plan.
+ *
+ * Workspace storage, not global, for the reason `flow_view` gives: global storage
+ * is one directory shared by every window, and the preview live-updates, so two
+ * monorepos open side by side would show whichever plan was drawn last.
+ * `Beside`, because the paths in the table are links and following one is the
+ * point of them: in a second column the plan — and its buttons — stay on screen
+ * while you read the file it named. `preview: false` keeps the tab from being
+ * the reusable italic one, which the next opened file would take over.
  */
-export function confirm(question: string, plan: WritePlan): Promise<boolean> {
-  // Defensive: `showPlan` runs first on every path and has already done this.
+export function askWithPlan(
+  context: vscode.ExtensionContext,
+  plan: WritePlan,
+  heading: PlanHeading,
+  question: string,
+): Promise<boolean> {
   pending?.settle(false);
 
-  const uri = planUri;
-  // Without a document there is nothing to answer.
-  if (!uri) return Promise.resolve(false);
+  const dir = scratchDir(context);
+  const uri = vscode.Uri.joinPath(dir, scratchName(planSeq++));
 
   return new Promise<boolean>((resolve) => {
     const chip = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99);
@@ -272,7 +252,7 @@ export function confirm(question: string, plan: WritePlan): Promise<boolean> {
     const settle = (go: boolean): void => {
       if (settled) return;
       settled = true;
-      pending = null;
+      if (pending?.uri === uri) pending = null;
       // An answered plan must not go on claiming that nothing is written until
       // you answer it — so its tab goes, and so does the document behind it.
       discardDocument(uri);
@@ -288,9 +268,24 @@ export function confirm(question: string, plan: WritePlan): Promise<boolean> {
       }),
       vscode.window.tabGroups.onDidChangeTabGroups(() => syncContext(uri)),
     );
-
+    // Pending from the first moment, so a plan asked for while this one is
+    // still being written retires it rather than leaving it waiting unseen.
     pending = { uri, settle };
-    syncContext(uri);
+
+    void (async () => {
+      await vscode.workspace.fs.createDirectory(dir);
+      await vscode.workspace.fs.writeFile(uri, new TextEncoder().encode(buildPlanMarkdown(plan, heading)));
+      if (!settled) {
+        await vscode.commands.executeCommand('vscode.openWith', uri, PREVIEW_EDITOR, {
+          viewColumn: vscode.ViewColumn.Beside,
+          preview: false,
+        });
+      }
+      // Superseded while it was being written or opened: what just appeared is
+      // an answered plan's, and goes the way its settle already sent the rest.
+      if (settled) discardDocument(uri);
+      else syncContext(uri);
+    })().catch(() => settle(false));
   });
 }
 

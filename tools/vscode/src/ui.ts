@@ -93,6 +93,12 @@ export function commandProject(uri: vscode.Uri | undefined): string | null {
   return paths.findWorkspaceRoot();
 }
 
+/** A project to act on, and the frx to act on it with. */
+export interface Target {
+  inv: Invocation;
+  targetDir: string;
+}
+
 /**
  * The command preamble every scaffolder repeats: resolve the target *project*,
  * then resolve frx (explaining the failure). Returns `{ inv, targetDir }` ready
@@ -107,7 +113,7 @@ export function commandProject(uri: vscode.Uri | undefined): string | null {
 export async function resolveTarget(
   context: vscode.ExtensionContext,
   uri: vscode.Uri | undefined,
-): Promise<{ inv: Invocation; targetDir: string } | null> {
+): Promise<Target | null> {
   const targetDir = commandProject(uri);
   if (!targetDir) {
     vscode.window.showErrorMessage(

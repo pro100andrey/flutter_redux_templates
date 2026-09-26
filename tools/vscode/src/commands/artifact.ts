@@ -82,7 +82,7 @@ export interface ArtifactArg {
 }
 
 /**
- * Remove an artifact: preview the plan, confirm, then apply with --force.
+ * Remove an artifact: preview the plan, confirm, then apply.
  *
  * The picker lists what `list-substates` and `list-routes` can enumerate; every
  * other kind is reached by typing its name, which is why the CLI auto-detects.
@@ -104,68 +104,36 @@ export async function removeArtifact(app: App, arg?: ArtifactArg): Promise<void>
   const base = ['remove', name, '--root', targetDir];
   if (kind) base.push('--kind', kind);
 
-  // Preview: `remove` without --apply writes nothing and emits the changeset.
-  // Quiet: the changeset is shown as a plan, not read off the channel.
-  const preview = await frx.runWithProgress(
-    `FRX: planning removal of ${name}…`,
-    inv,
-    [...base, '--json'],
-    targetDir,
-    { quiet: true },
-  );
-
-  // Ambiguous — the name matches more than one kind. `remove` exits 64 for this,
-  // but 64 is also the generic usage code, so the kinds are read out of the
-  // message: if it does not name them, this was a real usage error and falls
-  // through to the failure path below.
-  //
-  // Read rather than hardcoded because the CLI's kind list is no longer two.
-  // The two shapes it emits — "is both a substate and a page" and "matches N
-  // kinds (a, b)" — are both covered; a list the extension kept instead would be
-  // the third copy of that inventory, and the second one to drift.
-  if (preview.code === EXIT.usage && !kind) {
-    const kinds = ambiguousKinds(preview.stderr);
-    if (kinds.length > 1) {
-      const pick = await vscode.window.showQuickPick<vscode.QuickPickItem & { label: ArtifactKind }>(
-        kinds.map((k) => ({ label: k, description: KIND_BLURB[k] })),
-        {
-          title: `FRX — "${name}" matches ${kinds.length} kinds`,
-          placeHolder: 'Which to remove?',
+  await previewAndApply(app, target, {
+    base,
+    heading: `Remove "${name}"`,
+    question: `Remove "${name}"? This deletes its files and unwires it.`,
+    did: `removed "${name}"`,
+    // Ambiguous — the name matches more than one kind. `remove` exits 64 for
+    // this, but 64 is also the generic usage code, so the kinds are read out of
+    // the message: if it does not name them, this was a real usage error and is
+    // reported like any other failure.
+    //
+    // Read rather than hardcoded because the CLI's kind list is no longer two.
+    // The two shapes it emits — "is both a substate and a page" and "matches N
+    // kinds (a, b)" — are both covered; a list the extension kept instead would
+    // be the third copy of that inventory, and the second one to drift.
+    onUsage: kind
+      ? undefined
+      : async (stderr) => {
+          const kinds = ambiguousKinds(stderr);
+          if (kinds.length < 2) return false;
+          const pick = await vscode.window.showQuickPick<vscode.QuickPickItem & { label: ArtifactKind }>(
+            kinds.map((k) => ({ label: k, description: KIND_BLURB[k] })),
+            {
+              title: `FRX — "${name}" matches ${kinds.length} kinds`,
+              placeHolder: 'Which to remove?',
+            },
+          );
+          if (pick) await removeArtifact(app, { frxName: name, frxKind: pick.label });
+          return true;
         },
-      );
-      if (!pick) return;
-      return removeArtifact(app, { frxName: name, frxKind: pick.label });
-    }
-  }
-  // Not found (exit 70) or another failure — surface the message, don't confirm.
-  if (preview.code !== 0) {
-    frx.output().show(true);
-    const msg = (preview.stderr || preview.stdout || '').trim().split('\n').pop();
-    vscode.window.showWarningMessage(`FRX: ${msg || `nothing to remove for "${name}".`}`);
-    return;
-  }
-
-  const planned = queries.parseWritePlan(preview.stdout);
-  if (!planned) return ui.fail(preview);
-
-  // The document carries the plan and any warnings (a tab shell's "child pages
-  // left behind" note goes to stderr); the modal only asks.
-  await plan.showPlan(app.context, planned, {
-    title: `Remove "${name}"`,
-    warnings: preview.stderr,
   });
-  const go = await plan.confirm(`Remove "${name}"? This deletes its files and unwires it.`, planned);
-  if (!go) return;
-
-  // Apply. The CLI's -b runs the correct build_runner for the kind (a page
-  // removal needs clean+build, which the CLI handles); whether to ask for it is
-  // decided the way every writing command decides it.
-  const applyArgs = [...base, '--apply', '--json', ...(await buildFlag(app, 'remove'))];
-
-  const res = await frx.runWithProgress(`FRX: removing ${name}…`, inv, applyArgs, targetDir);
-  if (res.code !== 0) return ui.fail(res);
-  reportApplied(res.stdout, planned, `removed "${name}"`);
-  app.refresh();
 }
 
 /**
@@ -209,40 +177,83 @@ export async function renameArtifact(app: App, arg?: ArtifactArg): Promise<void>
   const base = ['rename', oldName, newName, '--root', targetDir];
   if (kind) base.push('--kind', kind);
 
-  // Preview (no --apply): frx writes nothing and emits the changeset — files
+  // A rename moves files and rewrites references across packages — the plan
+  // shows exactly what it will touch instead of applying it sight-unseen: files
   // moved, stale generated files dropped, and every file whose references change.
+  await previewAndApply(app, target, {
+    base,
+    heading: `Rename "${oldName}" → "${newName}"`,
+    question: `Rename "${oldName}" → "${newName}"?`,
+    did: `renamed "${oldName}" → "${newName}"`,
+  });
+}
+
+/** What differs between a rename and a removal, for [previewAndApply]. */
+interface Destructive {
+  /** The command, its operands and `--root` — no `--json`, `--apply` or `-b`. */
+  base: string[];
+  /** The plan document's title, and what the progress says: `Remove "x"`. */
+  heading: string;
+  /** What the status chip asks while the plan waits. */
+  question: string;
+  /** What was done, for the closing message: `removed "x"`. */
+  did: string;
+  /**
+   * Given a preview that exited 64 before it is reported; true when it took
+   * over from there — a removal's kind picker.
+   */
+  onUsage?: (stderr: string) => Promise<boolean>;
+}
+
+/**
+ * Preview → plan → confirm → apply: the one pipeline behind both destructive
+ * commands, which kept a copy each that differed only in their titles and in
+ * the removal's usage-error branch.
+ *
+ * The preview runs without `--apply`, so it writes nothing and emits the
+ * changeset; the apply runs `--json` too, so what ran can be compared with what
+ * was shown (see [reportApplied]).
+ */
+async function previewAndApply(app: App, target: ui.Target, d: Destructive): Promise<void> {
+  const { inv, targetDir } = target;
+  // Quiet: the changeset is shown as a plan, not read off the channel.
   const preview = await frx.runWithProgress(
-    'FRX: planning rename…',
+    `FRX: planning — ${d.heading}…`,
     inv,
-    [...base, '--json'],
+    [...d.base, '--json'],
     targetDir,
     { quiet: true },
   );
+  if (preview.code === EXIT.usage && (await d.onUsage?.(preview.stderr))) return;
+  // Not found (exit 70) or another failure — surface the message, don't confirm.
   if (preview.code !== 0) {
     frx.output().show(true);
     const msg = (preview.stderr || preview.stdout || '').trim().split('\n').pop();
-    vscode.window.showWarningMessage(`FRX: ${msg || `cannot rename "${oldName}".`}`);
+    vscode.window.showWarningMessage(`FRX: ${msg || `nothing to do for ${d.heading}.`}`);
     return;
   }
   const planned = queries.parseWritePlan(preview.stdout);
   if (!planned) return ui.fail(preview);
 
-  // A rename moves files and rewrites references across packages — show exactly
-  // what it will touch instead of applying it sight-unseen.
-  await plan.showPlan(app.context, planned, {
-    title: `Rename "${oldName}" → "${newName}"`,
-    warnings: preview.stderr,
-  });
-  if (!(await plan.confirm(`Rename "${oldName}" → "${newName}"?`, planned))) {
-    return;
-  }
+  // The document carries the plan and any warnings (a tab shell's "child pages
+  // left behind" note goes to stderr); the chip only asks.
+  const go = await plan.askWithPlan(
+    app.context,
+    planned,
+    { title: d.heading, warnings: preview.stderr },
+    d.question,
+  );
+  if (!go) return;
 
-  // Apply, with -b decided the way every writing command decides it.
-  const applyArgs = [...base, '--apply', '--json', ...(await buildFlag(app, 'rename'))];
-
-  const res = await frx.runWithProgress(`FRX: renaming ${oldName} → ${newName}…`, inv, applyArgs, targetDir);
-  if (res.code !== 0) return ui.fail(res);
-  reportApplied(res.stdout, planned, `renamed "${oldName}" → "${newName}"`);
+  // -b is decided the way every writing command decides it; the CLI's runs the
+  // right build for the change (a page removal needs clean+build).
+  const applyArgs = [...d.base, '--apply', '--json', ...(await buildFlag(app, d.base[0]))];
+  const res = await frx.runWithProgress(`FRX: ${d.heading}…`, inv, applyArgs, targetDir);
+  // A build that fails after the apply exits non-zero over an applied
+  // changeset: the change happened, and is reported with the failure.
+  const applied = queries.parseWritePlan(res.stdout);
+  if (res.code !== 0 && !applied?.applied) return ui.fail(res);
+  reportApplied(applied, planned, d.did, res.code === 0);
   app.refresh();
 }
 
@@ -255,20 +266,25 @@ export async function renameArtifact(app: App, arg?: ArtifactArg): Promise<void>
  * quiet the moment the editor starts reading a command's output is a worse trade
  * than writing one sentence.
  */
-function reportApplied(stdout: string, shown: queries.WritePlan, did: string): void {
+function reportApplied(
+  applied: queries.WritePlan | null,
+  shown: queries.WritePlan,
+  did: string,
+  built: boolean,
+): void {
   frx.output().appendLine(`✓ FRX: ${did}. Run \`dart analyze\` to confirm nothing dangles.`);
 
-  const applied = queries.parseWritePlan(stdout);
   const changed = applied && plan.drift(shown.changes, applied.changes);
-  if (!changed) {
+  const also = [
+    changed ? `the tree changed since the plan: ${changed}` : null,
+    built ? null : 'build_runner failed',
+  ].filter(Boolean);
+  if (also.length === 0) {
     vscode.window.showInformationMessage(`FRX: ${did}.`);
     return;
   }
   void vscode.window
-    .showWarningMessage(
-      `FRX: ${did} — the tree changed since the plan: ${changed}.`,
-      'Show output',
-    )
+    .showWarningMessage(`FRX: ${did} — ${also.join('; ')}.`, 'Show output')
     .then((pick) => {
       if (pick) frx.output().show(true);
     });
