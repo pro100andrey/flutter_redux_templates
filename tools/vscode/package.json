@@ -415,7 +415,7 @@
         "frx.path": {
           "type": "string",
           "default": "",
-          "markdownDescription": "Explicit path to the `frx` executable. Leave empty to auto-resolve: first `frx` on PATH, then `dart run` against the monorepo's `tools/` package."
+          "markdownDescription": "Explicit path to the `frx` executable. Leave empty to auto-resolve: an installed `frx` (on PATH, then `dart install`'s directory, then the installer's `~/.frx/bin`), then `dart run` against the monorepo's `tools/` package."
         },
         "frx.runBuildRunner": {
           "type": "string",
@@ -426,11 +426,11 @@
           ],
           "default": "ask",
           "markdownEnumDescriptions": [
-            "Run `build_runner` automatically after scaffolding.",
-            "Offer a button to run `build_runner` after scaffolding.",
+            "Pass `-b`: the command runs `build_runner` itself after writing.",
+            "Ask before the command runs, so the answer rides on the one run.",
             "Never run `build_runner`; do it yourself."
           ],
-          "markdownDescription": "Whether to generate code (freezed part, auto_route class) after scaffolding a substate or page. Ignored while the `build_runner watch` toggle is running — the watch regenerates on save."
+          "markdownDescription": "Whether a writing command (a scaffold, a field, a rename, a removal) also generates code — the freezed part, the auto_route class. Decided before the command runs and handed to it as `-b`. Ignored while the `build_runner watch` toggle is running — the watch regenerates on save."
         },
         "frx.editorRename": {
           "type": "boolean",
