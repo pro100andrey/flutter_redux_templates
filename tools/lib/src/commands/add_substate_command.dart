@@ -72,8 +72,8 @@ class AddSubstateCommand extends WritingCommand {
 
     final a = SubstateArtifact(name);
     final substateDir = a.dir(source.reduxDir).path;
-    final scaffold = SubstateScaffold(name, kind: kind);
-    final files = scaffold.files();
+    final scaffold = SubstateScaffold(a, kind: kind);
+    final files = scaffold.files(source.reduxDir);
 
     _refuseForeign(repo, source, a);
 
@@ -160,8 +160,7 @@ class AddSubstateCommand extends WritingCommand {
         // substate is re-scaffolded as a table). Deletes run first, so
         // declaring it alongside the writes is safe.
         if (force && exists) DeleteDirectory(substateDir),
-        for (final entry in files.entries)
-          WriteFile(p.join(substateDir, entry.key), entry.value),
+        for (final entry in files.entries) WriteFile(entry.key, entry.value),
         ...wiring.edits,
       ]),
       header:

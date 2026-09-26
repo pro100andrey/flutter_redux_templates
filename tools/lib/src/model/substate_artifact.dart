@@ -22,8 +22,12 @@ class SubstateArtifact {
   /// The `AppState` field, e.g. `logIn`.
   String get field => name.camel;
 
+  /// The state class's name as words — `log in state` — which its class
+  /// ([stateType]) and its file both render, so the two are one value.
+  Casing get stateName => Casing([...name.words, 'state']);
+
   /// The state class / `AppState` field type, e.g. `LogInState`.
-  String get stateType => '${name.pascal}State';
+  String get stateType => stateName.pascal;
 
   /// The `Select<Pascal>` extension type in the selectors facade.
   String get selectorType => SelectorShape.typeFor(name.pascal);
@@ -63,15 +67,20 @@ class SubstateArtifact {
   /// The domain action named after the substate (e.g. `ForgotPasswordAction`).
   String get actionClass => '${name.pascal}Action';
 
-  /// The `table`-kind action pair.
-  String get addActionClass => 'Add${name.pascal}Action';
-  String get retrieveActionClass => 'Retrieve${name.pascal}Action';
+  /// The `table`-kind action pair, as action stems — `add log in`,
+  /// `retrieve log in` — the way `add-action` names an action: the class is
+  /// the stem and `Action`, the file the stem and `_action.dart`.
+  Casing get addActionStem => Casing(['add', ...name.words]);
+  Casing get retrieveActionStem => Casing(['retrieve', ...name.words]);
+
+  String get addActionClass => '${addActionStem.pascal}Action';
+  String get retrieveActionClass => '${retrieveActionStem.pascal}Action';
 
   /// The substate folder name under `business/lib/redux`.
   String get folder => name.snake;
 
   /// The state-model basename, `<snake>_state.dart`.
-  String get _stateBasename => '${name.snake}_state.dart';
+  String get _stateBasename => '${stateName.snake}.dart';
 
   /// The state-model import path, relative to the redux directory
   /// (`<snake>/models/<snake>_state.dart`) — how `AppState` imports it.
@@ -92,6 +101,14 @@ class SubstateArtifact {
   File actionFile(Directory reduxDir, String stem) =>
       actionFileIn(reduxDir, folder, stem);
 
+  /// The action file [stem] names, relative to the redux directory — how
+  /// `selectors.dart`, which sits there, imports it.
+  String actionImportPath(String stem) =>
+      '$folder/actions/${_actionBasename(stem)}';
+
+  /// `<stem>_action.dart`: the one spelling of an action's file.
+  static String _actionBasename(String stem) => '${stem}_action.dart';
+
   /// [actionsDir] for a substate known only by its [folder] — a name read off
   /// the disk, which is not put through [Casing] because the folder is what it
   /// is, spelled however it is.
@@ -100,7 +117,7 @@ class SubstateArtifact {
 
   /// [actionFile] for a substate known only by its [folder].
   static File actionFileIn(Directory reduxDir, String folder, String stem) =>
-      File(p.join(reduxDir.path, folder, 'actions', '${stem}_action.dart'));
+      File(p.join(reduxDir.path, folder, 'actions', _actionBasename(stem)));
 
   /// The frx-generated action file basenames this substate can carry, mapped to
   /// their equivalents under [to] — used by `rename` to move `<old>_state.dart`
@@ -108,9 +125,12 @@ class SubstateArtifact {
   /// (their classes match no rename pattern, so file and class stay in step).
   Map<String, String> renamableBasenames(SubstateArtifact to) => {
     _stateBasename: to._stateBasename,
-    '${name.snake}_action.dart': '${to.name.snake}_action.dart',
-    'add_${name.snake}_action.dart': 'add_${to.name.snake}_action.dart',
-    'retrieve_${name.snake}_action.dart':
-        'retrieve_${to.name.snake}_action.dart',
+    _actionBasename(name.snake): _actionBasename(to.name.snake),
+    _actionBasename(addActionStem.snake): _actionBasename(
+      to.addActionStem.snake,
+    ),
+    _actionBasename(retrieveActionStem.snake): _actionBasename(
+      to.retrieveActionStem.snake,
+    ),
   };
 }

@@ -340,6 +340,14 @@ void main() {
       contains('BasketRoute'),
       reason: 'and the route has to match the class auto_route will generate',
     );
+
+    // The shell names the same routes the router registers: the tab bar is the
+    // fourth place the spelling appears, and `BasketPageRoute()` there names a
+    // class auto_route never generates.
+    final shell = fx.read('app/lib/connectors/main_page_connector.dart');
+    expect(shell, contains('routes: const [BasketRoute(), ProfileRoute()]'));
+    expect(shell, isNot(contains('BasketPageRoute')));
+    expect(shell, contains("label: 'Basket'"));
   });
 
   group('the name that created it removes it', () {

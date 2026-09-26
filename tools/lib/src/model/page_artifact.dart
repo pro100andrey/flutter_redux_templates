@@ -92,12 +92,18 @@ class PageArtifact {
   /// The connector import as written in `app_router.dart`.
   String get connectorImport => '../connectors/$_connectorBasename';
 
+  /// The dumb page's basename, which [pageFile] writes and [pageImport] reads.
+  String get _pageBasename => '${name.snake}_page.dart';
+
+  /// The dumb page import as written in its connector, from the `app` package.
+  String get pageImport => 'package:ui/pages/$_pageBasename';
+
   /// The default route path, `/dash-separated-words` (no params).
   String get defaultPath => '/${name.words.join('-')}';
 
   /// The dumb page file, absolute, under [pagesDir].
   File pageFile(Directory pagesDir) =>
-      File(p.join(pagesDir.path, '${name.snake}_page.dart'));
+      File(p.join(pagesDir.path, _pageBasename));
 
   /// The connector file, absolute, under [connectorsDir].
   File connectorFile(Directory connectorsDir) =>

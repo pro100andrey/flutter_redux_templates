@@ -54,27 +54,26 @@ class AddTabsCommand extends WritingCommand {
     final source = RoutesSource.of(repo);
 
     final shell = PageArtifact(typed);
-    final name = shell.name;
     final shellRoute = shell.routeType;
     final shellPath = shell.defaultPath;
-    // The artifact's name, not the argument, for everything below: a tab named
-    // `BasketPage` was scaffolded as `class BasketPagePage` into
-    // `basket_page.dart`, with a connector importing a `basket_page_page.dart`
-    // nobody wrote — and `tab.words` gave it the path `basket-page` under a
-    // route named `BasketRoute`.
+    // The artifacts, not the arguments, for everything below — the scaffolders
+    // included, which take nothing else. A tab typed as `BasketPage` is the
+    // `Basket` page: its class, its file, its route and the shell's entry for
+    // it are all read off the one artifact, so none can be spelled from the
+    // raw name while another is spelled from the stem.
     final tabArtifacts = [for (final tab in tabs) PageArtifact(tab)];
 
     // Files: a page + @RoutePage() connector per tab, plus the shell connector.
     final files = <String, String>{};
     for (final a in tabArtifacts) {
-      final scaffold = PageScaffold(a.name);
+      final scaffold = PageScaffold(a);
       files[a.pageFile(source.pagesDir).path] = scaffold.page();
       files[a.connectorFile(source.connectorsDir).path] = scaffold.connector();
     }
     files[shell.connectorFile(source.connectorsDir).path] = TabsScaffold(
-      name,
-      tabs,
-    ).shell();
+      shell,
+      tabArtifacts,
+    ).source();
 
     final wire = source.wireTabsRoute(
       shellRoute: shellRoute,
@@ -104,9 +103,9 @@ class AddTabsCommand extends WritingCommand {
         ...wiring.edits,
       ]),
       header:
-          'Tabs "${name.pascal}"  '
+          'Tabs "${shell.name.pascal}"  '
           '(route: $shellRoute, path: $shellPath, '
-          'tabs: ${tabs.map((t) => t.pascal).join(', ')})',
+          'tabs: ${tabArtifacts.map((t) => t.name.pascal).join(', ')})',
       narrate: wiring.narrate,
       build: (_) => BuildStep.build(
         source.appPackageRoot.path,

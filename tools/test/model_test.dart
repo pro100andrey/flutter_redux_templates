@@ -21,6 +21,10 @@ void main() {
       expect(a.actionClass, 'ForgotPasswordAction');
       expect(a.addActionClass, 'AddForgotPasswordAction');
       expect(a.retrieveActionClass, 'RetrieveForgotPasswordAction');
+      expect(
+        a.actionImportPath(a.retrieveActionStem.snake),
+        'forgot_password/actions/retrieve_forgot_password_action.dart',
+      );
       expect(a.folder, 'forgot_password');
       expect(
         a.stateImportPath,
@@ -75,6 +79,7 @@ void main() {
       expect(a.pageClass, 'LogInPage');
       expect(a.connectorClass, 'LogInPageConnector');
       expect(a.connectorImport, '../connectors/log_in_page_connector.dart');
+      expect(a.pageImport, 'package:ui/pages/log_in_page.dart');
       expect(a.defaultPath, '/log-in');
     });
 

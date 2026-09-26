@@ -89,7 +89,7 @@ class AddPageCommand extends WritingCommand {
           '${a.defaultPath}${params.map((p) => '/:${p.name}').join()}',
     );
 
-    final scaffold = PageScaffold(name, params: params);
+    final scaffold = PageScaffold(a, params: params);
     final wire = source.wirePage(
       routeType: routeType,
       connectorImport: a.connectorImport,

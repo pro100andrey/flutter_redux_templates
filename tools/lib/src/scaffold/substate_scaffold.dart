@@ -1,4 +1,7 @@
+import 'dart:io';
+
 import '../model/selector_shape.dart';
+import '../model/substate_artifact.dart';
 import '../redux/selectors_source.dart' show SelectorsSource;
 import '../util/casing.dart';
 import 'artifact_templates.dart';
@@ -29,25 +32,28 @@ enum SubstateKind {
 /// freezed preamble of a model, the setter `add-field --action` writes — is
 /// asked of [ArtifactTemplates] rather than stated a second time, so the two
 /// cannot come apart. `dart format` normalizes the output afterwards.
+///
+/// Every class it declares and every file it writes is named by [artifact],
+/// which `rename`, `remove` and the refusals in `add-substate` read too — so
+/// the scaffold spells nothing the rest of the CLI would have to guess at.
 class SubstateScaffold {
-  const SubstateScaffold(this.name, {this.kind = SubstateKind.value});
+  const SubstateScaffold(this.artifact, {this.kind = SubstateKind.value});
 
-  final Casing name;
+  final SubstateArtifact artifact;
   final SubstateKind kind;
 
   static const String _fic = TypeImports.fastImmutableCollections;
 
-  String get _snake => name.snake;
-  String get _pascal => name.pascal;
-  String get _camel => name.camel;
+  String get _camel => artifact.field;
 
-  /// File paths (relative to the substate folder) mapped to their contents.
+  /// Absolute file paths under [reduxDir] mapped to their contents.
   ///
   /// The state model first, then the actions — the order the plan narrates
   /// them in.
-  Map<String, String> files() => {
-    'models/${_snake}_state.dart': _state(),
-    ..._actions(),
+  Map<String, String> files(Directory reduxDir) => {
+    artifact.stateFile(reduxDir).path: _state(),
+    for (final (stem, source) in _actions())
+      artifact.actionFile(reduxDir, stem).path: source,
   };
 
   String _state() => switch (kind) {
@@ -59,17 +65,15 @@ class SubstateScaffold {
     ]),
   };
 
-  Map<String, String> _actions() => switch (kind) {
-    SubstateKind.value => {
-      'actions/set_value_action.dart': _setter('value'),
-    },
-    SubstateKind.search => {
-      'actions/set_query_action.dart': _setter('query'),
-    },
-    SubstateKind.table => {
-      'actions/add_${_snake}_action.dart': _addAction(),
-      'actions/retrieve_${_snake}_action.dart': _retrieveAction(),
-    },
+  /// Each action as its stem — what [SubstateArtifact.actionFile] names a
+  /// file by — and its source.
+  List<(String, String)> _actions() => switch (kind) {
+    SubstateKind.value => [('set_value', _setter('value'))],
+    SubstateKind.search => [('set_query', _setter('query'))],
+    SubstateKind.table => [
+      (artifact.addActionStem.snake, _addAction()),
+      (artifact.retrieveActionStem.snake, _retrieveAction()),
+    ],
   };
 
   // --- state model ----------------------------------------------------------
@@ -85,9 +89,9 @@ class SubstateScaffold {
   /// the field it adds — so a param that names `IList` brings its package, and
   /// one that does not leaves it out.
   String _stateLibrary(List<String> params) {
-    final type = '${_pascal}State';
+    final type = artifact.stateType;
     final header = ArtifactTemplates.freezedHeader(
-      Casing([...name.words, 'state']),
+      artifact.stateName,
       json: false,
       imports: TypeImports.forAll(params),
     );
@@ -107,7 +111,7 @@ class SubstateScaffold {
   /// as `state.select.<field>` like every other one. Formatting is normalized
   /// by `dart format` on the edited `selectors.dart`.
   ({String block, List<String> imports}) selectorBlock() {
-    final type = SelectorShape.typeFor(_pascal);
+    final type = artifact.selectorType;
     String wrap(String body) => SelectorShape.declare(type: type, body: body);
 
     switch (kind) {
@@ -135,7 +139,8 @@ class SubstateScaffold {
             '  /// Returns waiting value\n'
             '  bool get isWaiting =>\n'
             '      '
-            '_state.wait.isWaitingForType<Retrieve${_pascal}Action>();\n\n'
+            '_state.wait.isWaitingForType<${artifact.retrieveActionClass}>();'
+            '\n\n'
             '  /// Returns [IMap<int, Object>] table\n'
             '  IMap<int, Object> get table => _state.$_camel.table;\n\n'
             '  /// Returns [Object] value by id\n'
@@ -147,7 +152,10 @@ class SubstateScaffold {
             '  /// Returns the ordered view of the table\n'
             '  IList<int> get view => _state.$_camel.view;\n',
           ),
-          imports: [_fic, '$_snake/actions/retrieve_${_snake}_action.dart'],
+          imports: [
+            _fic,
+            artifact.actionImportPath(artifact.retrieveActionStem.snake),
+          ],
         );
     }
   }
@@ -161,7 +169,7 @@ class SubstateScaffold {
   /// `add-field --action` drop their setters into the same `actions/` folder,
   /// and one concept gets one calling convention whichever command wrote it.
   String _setter(String field) =>
-      ArtifactTemplates.fieldSetter(name, Casing([field]), 'String');
+      ArtifactTemplates.fieldSetter(artifact.name, Casing([field]), 'String');
 
   /// How the `Add<Pascal>Action` reducer reaches its own slice.
   ///
@@ -196,7 +204,7 @@ class SubstateScaffold {
   /// and its `TODO` is the text `TableAddAction.retype` rewrites once the
   /// table is typed, so it stays as it is.
   String _addAction() {
-    final action = 'Add${_pascal}Action';
+    final action = artifact.addActionClass;
     return '''
 import '$_fic';
 
@@ -232,7 +240,7 @@ class $action extends Action {
   String _retrieveAction() =>
       '''
 ${ArtifactTemplates.actionImports}
-class Retrieve${_pascal}Action extends Action with WaitingAction {
+class ${artifact.retrieveActionClass} extends Action with WaitingAction {
   @override
   Future<AppState?> reduce() => Future.value(state);
 }
