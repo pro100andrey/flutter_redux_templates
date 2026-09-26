@@ -26,11 +26,11 @@ import 'artifact_name.dart';
 /// Suffix-stripping is [ArtifactName]'s and stays there; this joins a stem to a
 /// directory. A caller hands in the name as the user typed it.
 
-/// `models/lib/<snake>.dart` — where `add-modelFile` and `add-enum` both write.
+/// `models/lib/<snake>.dart` — where `add-model` and `add-enum` both write.
 ///
-/// One method for two commands because it is one path: a freezed modelFile and
-/// a plain enum are one file in one directory, and `remove --kind modelFile`
-/// covers both for exactly that reason.
+/// One method for two commands because it is one path: a freezed model and a
+/// plain enum are one file in one directory, and `remove --kind model` covers
+/// both for exactly that reason.
 String modelFile(FrxWorkspace repo, Casing name) =>
     p.join(repo.modelsLib.path, '${name.snake}.dart');
 

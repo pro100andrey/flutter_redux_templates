@@ -24,13 +24,13 @@ const _platformExcludes = [
   'linux/**',
 ];
 
-/// A workspace member this CLI knows how to createPackage.
+/// A workspace member this CLI knows how to create.
 ///
 /// A fixed catalogue rather than an arbitrary `--name`: a package is its
 /// pubspec, its builders and its lint baseline, and none of those can be
-/// guessed from a name. These four are the ones the template ships, so their
-/// contents are transcribed from the real thing rather than invented — the same
-/// rule the artifact templates follow.
+/// guessed from a name. These are the optional ones the template ships, so
+/// their contents are transcribed from the real thing rather than invented —
+/// the same rule the artifact templates follow.
 enum PackageKind {
   /// Shared data shapes — freezed models and JSON converters.
   models(
@@ -169,10 +169,10 @@ enum PackageKind {
 
   /// Is this package already a resolved member of [repo]?
   ///
-  /// Keyed on the pubspec, not on the directory: `add-model` in a workspace
-  /// without `models` used to createPackage `models/lib/user.dart` and stop,
-  /// leaving a directory that is not a package and a file that compiles into
-  /// nothing. Existence of the folder is exactly the thing that was not enough.
+  /// Keyed on the pubspec, not on the directory: a `models/` holding only
+  /// `lib/user.dart` is a directory that is not a package, and a file written
+  /// into it compiles into nothing. Existence of the folder is exactly the
+  /// thing that is not enough.
   bool existsIn(FrxWorkspace repo) =>
       File(p.join(repo.root.path, dir, 'pubspec.yaml')).existsSync();
 

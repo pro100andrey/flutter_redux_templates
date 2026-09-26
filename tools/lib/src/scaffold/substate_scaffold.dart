@@ -16,8 +16,8 @@ enum SubstateKind {
   /// `SetQueryAction`.
   search,
 
-  /// A `byId` `IMap<int, Object>` table plus an `IList<int> view` and a waiting
-  /// enum, with `Add…Action` / `Retrieve…Action`.
+  /// A `byId` `IMap<int, Object>` table plus an `IList<int> view`, with
+  /// `Add…Action` and a `Retrieve…Action` behind the wait barrier.
   table;
 
   static SubstateKind parse(String value) =>

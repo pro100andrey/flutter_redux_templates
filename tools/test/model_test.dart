@@ -17,7 +17,6 @@ void main() {
       expect(a.field, 'forgotPassword');
       expect(a.stateType, 'ForgotPasswordState');
       expect(a.selectorType, 'SelectForgotPassword');
-      expect(a.waitingEnum, 'ForgotPasswordWaiting');
       expect(a.actionClass, 'ForgotPasswordAction');
       expect(a.addActionClass, 'AddForgotPasswordAction');
       expect(a.retrieveActionClass, 'RetrieveForgotPasswordAction');

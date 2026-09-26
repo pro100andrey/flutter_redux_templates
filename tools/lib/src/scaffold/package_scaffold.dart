@@ -20,7 +20,7 @@ import 'pubspec_edit.dart';
 export 'package_kind.dart';
 export 'pubspec_edit.dart';
 
-/// The changes that createPackage [kind] in [repo], or none when it is already
+/// The changes that create [kind] in [repo], or none when it is already
 /// there.
 ///
 /// Returned as a list so a caller can splice it ahead of its own writes in
@@ -64,7 +64,7 @@ List<Change> createPackage(FrxWorkspace repo, PackageKind kind) {
 /// declaration of it, its `workspace:` entry, and the directory. None when it
 /// is not there.
 ///
-/// The inverse of [createPackage], and what `frx createPackage --without`
+/// The inverse of [createPackage], and what `frx create --without`
 /// applies. Kept beside it rather than in the command, because the pair is the
 /// point: an omission that forgot a declaration would leave a pubspec pointing
 /// at `../models` and a project that does not resolve.

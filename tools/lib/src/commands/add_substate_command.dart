@@ -218,7 +218,6 @@ class AddSubstateCommand extends WritingCommand {
       // The facade holds every substate's selector type, so a substate being
       // scaffolded again finds its own there.
       if (!wired) a.selectorType,
-      a.waitingEnum,
       a.actionClass,
       a.addActionClass,
       a.retrieveActionClass,

@@ -284,7 +284,6 @@ class RenameCommand extends Command<int> with NameArg {
         // its substate (forgot_password_action.dart → ForgotPasswordAction);
         // Add/Retrieve are the table-kind pair.
         oldA.stateType: newA.stateType,
-        oldA.waitingEnum: newA.waitingEnum,
         oldA.selectorType: newA.selectorType,
         oldA.actionClass: newA.actionClass,
         oldA.addActionClass: newA.addActionClass,

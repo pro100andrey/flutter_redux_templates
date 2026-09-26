@@ -61,9 +61,6 @@ class SubstateArtifact {
     }
   }
 
-  /// The waiting enum a `table`-kind substate generates.
-  String get waitingEnum => '${name.pascal}Waiting';
-
   /// The domain action named after the substate (e.g. `ForgotPasswordAction`).
   String get actionClass => '${name.pascal}Action';
 

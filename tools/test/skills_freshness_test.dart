@@ -113,7 +113,7 @@ void main() {
       isEmpty,
       reason:
           'A command exists with no skill and no stated reason to lack '
-          'one. Add it to the situations map in skill_gen.dart, or to the '
+          'one. Add it to the situations map in situations.dart, or to the '
           'exclusion list here with why.',
     );
   });
