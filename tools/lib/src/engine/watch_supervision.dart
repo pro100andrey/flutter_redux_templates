@@ -99,17 +99,23 @@ abstract final class WatchSupervision {
   /// old unsupervised path at least let the first one through. Counting them
   /// keeps the graceful first press and restores the way out.
   ///
+  /// The way out kills the watch rather than leaving it to the reaper: the
+  /// reaper sends one `SIGINT`, which a wedged watch — the case the hatch is
+  /// for — ignores, and it would outlive this process as the orphan the
+  /// module exists to prevent.
+  ///
   /// What each signal *means* is [SignalPolicy]'s; this only connects it to
   /// the process's real signals.
   static List<StreamSubscription<ProcessSignal>> _watchSignals(Process proc) {
     final policy = SignalPolicy(
-      stop: () => _stop(proc),
+      stop: ({required interrupt}) => _stop(proc, interrupt: interrupt),
       giveUp: () {
-        console.err.writeln(
-          '\n⚠ build_runner is not stopping — leaving it to the reaper.',
-        );
+        console.err.writeln('\n⚠ build_runner is not stopping — killing it.');
+        _kill(proc);
         exit(130); // 128 + SIGINT, what a shell reports for an interrupted job
       },
+      // The condition [signalPlan] signals the group on.
+      echoes: _processGroupOf(proc.pid) == pid,
     );
     final subs = [
       ProcessSignal.sigint.watch().listen((_) => policy.interrupt()),
@@ -137,12 +143,30 @@ abstract final class WatchSupervision {
   /// group ended both. It is also why Ctrl-C works today, since a tty signals
   /// the whole foreground group rather than one pid. [signalPlan] decides which
   /// of the two shapes reaches the pair safely.
-  static Future<void> _stop(Process proc) async {
-    _signalTree(proc.pid, ProcessSignal.sigint);
+  ///
+  /// [interrupt] off skips the ask: the watch already has its `SIGINT`, and
+  /// a second is build_runner's hard exit.
+  static Future<void> _stop(Process proc, {required bool interrupt}) async {
+    if (interrupt) {
+      _signalTree(proc.pid, ProcessSignal.sigint);
+    }
     try {
       await proc.exitCode.timeout(drainTimeout);
     } on TimeoutException {
-      _signalTree(proc.pid, ProcessSignal.sigkill);
+      _kill(proc);
+    }
+  }
+
+  /// `KILL` to the whole watch, children first.
+  ///
+  /// With neither `pkill` nor `kill` to start, the launcher is killed from
+  /// here: `KILL` needs no helper, and without it a minimal image had a stop
+  /// whose bound was only a promise. That leaves the build script behind —
+  /// what the helpers are for — but `frx` ends instead of waiting on a child
+  /// nothing could reach.
+  static void _kill(Process proc) {
+    if (!_signalTree(proc.pid, ProcessSignal.sigkill)) {
+      proc.kill(ProcessSignal.sigkill);
     }
   }
 
@@ -204,13 +228,16 @@ abstract final class WatchSupervision {
     signal: 'INT',
   ).map((c) => '${c.join(' ')} 2>/dev/null').join('; ');
 
-  static void _signalTree(int childPid, ProcessSignal signal) {
+  /// Carries out [signalPlan]; false when one of its commands could not be
+  /// started at all.
+  static bool _signalTree(int childPid, ProcessSignal signal) {
     final plan = signalPlan(
       selfPid: pid,
       childPid: childPid,
       childGroup: _processGroupOf(childPid),
       signal: signal == ProcessSignal.sigkill ? 'KILL' : 'INT',
     );
+    var started = true;
     for (final command in plan) {
       try {
         Process.runSync(command.first, command.sublist(1));
@@ -218,8 +245,10 @@ abstract final class WatchSupervision {
         // `pkill` is absent from a minimal image, and `kill` can be a shell
         // builtin only. Reached from a signal listener through `unawaited`, so
         // an escape here is an unhandled async error rather than a message.
+        started = false;
       }
     }
+    return started;
   }
 
   /// The process group [target] belongs to, or null when `ps` cannot say.
@@ -290,40 +319,68 @@ abstract final class WatchSupervision {
 /// counted, and how often a stop runs, is the correctness question, and it is
 /// not observable from outside a process that has already exited.
 final class SignalPolicy {
-  SignalPolicy({required this.stop, required this.giveUp});
+  SignalPolicy({required this.stop, required this.giveUp, this.echoes = true});
 
   /// Drains the watch, then insists.
-  final Future<void> Function() stop;
+  ///
+  /// [interrupt] false when the watch already has its `SIGINT` — a Ctrl-C
+  /// came first, and the tty sent it to the child too — so the stop only
+  /// bounds the drain that one started.
+  final Future<void> Function({required bool interrupt}) stop;
 
-  /// Leaves the watch to the reaper and ends this process.
+  /// Kills the watch outright and ends this process.
   final void Function() giveUp;
 
+  /// Whether a stop's `SIGINT` reaches this process too: true when we lead
+  /// the child's process group, which is when [stop] signals the group — and
+  /// we are in it.
+  final bool echoes;
+
   Future<void>? _stopping;
+  var _stopped = false;
+  var _echoPending = false;
   var _interrupts = 0;
 
   /// `SIGTERM` or `SIGHUP`: stop the watch — once, however often it is asked.
   ///
   /// A second stop would send the group a second `SIGINT`, which build_runner
   /// treats as a hard `exit(2)`: the graceful drain the first one started,
-  /// thrown away by a supervisor that sent `SIGTERM` twice.
-  Future<void> terminate() => _stopping ??= stop();
-
-  /// `SIGINT`: the first lets the watch drain, the second gives up on it.
+  /// thrown away by a supervisor that sent `SIGTERM` twice. A Ctrl-C before
+  /// it is the same case — the child heard that one — so the stop that
+  /// follows sends nothing and only waits out the drain.
   ///
-  /// **Ignored once a stop is under way.** [stop] interrupts the child's
-  /// whole process group when we lead it, and we are a member: the `SIGINT`
-  /// that arrives next is our own, and counted it would make one `SIGTERM`
-  /// and one real Ctrl-C — or two `SIGTERM`s — reach [giveUp]. Nothing is lost
-  /// by ignoring a real one then either: the escape hatch exists because a
-  /// wedged watch has no bound, and a stop has one —
-  /// [WatchSupervision.drainTimeout], then `KILL`. The signal is an event, so
-  /// it is handled after [terminate] has returned and never sees [_stopping]
-  /// unset.
+  /// Outside a terminal a Ctrl-C reaches this process alone, and then the
+  /// watch drains for nobody until [WatchSupervision.drainTimeout] and the
+  /// `KILL`. Which of the two happened cannot be told from here, and the
+  /// wrong guess the other way is build_runner's hard exit mid-drain.
+  Future<void> terminate() => _stopping ??= () {
+    final interrupt = _interrupts == 0;
+    _echoPending = interrupt && echoes;
+    return stop(interrupt: interrupt).whenComplete(() => _stopped = true);
+  }();
+
+  /// `SIGINT`: the first lets the watch drain, the second gives up on it —
+  /// whether or not a stop is under way.
+  ///
+  /// **A stop's own `SIGINT` is not a press.** When [echoes], [stop] has
+  /// interrupted a group we belong to, and the next `SIGINT` is ours; counted,
+  /// it would make one `SIGTERM` and one real Ctrl-C — or two `SIGTERM`s —
+  /// reach [giveUp]. The signal is an event, so it is handled after
+  /// [terminate] has returned and always finds the echo expected.
+  ///
+  /// **Nor is a stop a reason to stop counting.** Its bound —
+  /// [WatchSupervision.drainTimeout], then `KILL` — holds only as far as a
+  /// signal can be delivered, and on an image with no `kill` to start neither
+  /// is: a policy that ignored every Ctrl-C once a stop began left frx
+  /// unkillable from the keyboard. And once the stop has run its course with
+  /// this process still here, the watch outlived its `KILL` and there is
+  /// nothing left to wait for, so the next Ctrl-C gives up at once.
   void interrupt() {
-    if (_stopping != null) {
+    if (_echoPending && !_stopped) {
+      _echoPending = false;
       return;
     }
-    if (++_interrupts >= 2) {
+    if (_stopped || ++_interrupts >= 2) {
       giveUp();
     }
   }

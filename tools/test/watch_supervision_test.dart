@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 
 import 'package:test/test.dart';
@@ -163,17 +164,27 @@ void main() {
     // press, one SIGTERM plus one real Ctrl-C — or two SIGTERMs — reached the
     // escape hatch, and the second stop sent build_runner the second SIGINT it
     // treats as a hard exit.
-    late int stops;
+    late List<bool> stops;
     late int giveUps;
+    late Completer<void> draining;
     late SignalPolicy policy;
 
+    SignalPolicy policyOf({bool echoes = true}) => SignalPolicy(
+      stop: ({required interrupt}) {
+        stops.add(interrupt);
+        return draining.future;
+      },
+      giveUp: () => giveUps++,
+      echoes: echoes,
+    );
+
     setUp(() {
-      stops = 0;
+      stops = [];
       giveUps = 0;
-      policy = SignalPolicy(
-        stop: () async => stops++,
-        giveUp: () => giveUps++,
-      );
+      // A drain still running unless a test ends it: the state a Ctrl-C
+      // arrives in.
+      draining = Completer<void>();
+      policy = policyOf();
     });
 
     test('one Ctrl-C lets the watch drain', () {
@@ -189,30 +200,67 @@ void main() {
     });
 
     test('a stop asked for twice is carried out once', () async {
+      draining.complete();
       final first = policy.terminate();
       final second = policy.terminate();
       await Future.wait([first, second]);
-      expect(stops, 1, reason: 'a second group SIGINT hard-exits build_runner');
+      expect(stops, hasLength(1), reason: 'a second SIGINT hard-exits it');
       expect(identical(first, second), isTrue);
     });
 
-    test('the interrupt a stop sends ourselves is not a key press', () async {
-      await policy.terminate();
+    test('the interrupt a stop sends ourselves is not a key press', () {
+      unawaited(policy.terminate());
       policy
         ..interrupt() // our own, from `kill -INT -<group>`
         ..interrupt(); // a real Ctrl-C while the drain runs
-      expect(
-        giveUps,
-        0,
-        reason: 'the drain is bounded by drainTimeout; nothing to escape',
-      );
+      expect(giveUps, 0, reason: 'one real Ctrl-C lets the drain go on');
     });
 
-    test('a Ctrl-C before the stop does not combine with its echo', () async {
-      policy.interrupt(); // the user's, which the tty sent the child too
+    test('a second Ctrl-C during a stop is still the way out', () {
+      // The stop is bounded only as far as `kill` can be started: on an
+      // image without it neither the SIGINT nor the KILL goes anywhere, and
+      // a policy that ignored every Ctrl-C once a stop began left frx
+      // unkillable from the keyboard.
+      unawaited(policy.terminate());
+      policy
+        ..interrupt() // our own
+        ..interrupt()
+        ..interrupt();
+      expect(giveUps, 1);
+    });
+
+    test('with no echo to expect, the first real Ctrl-C is counted', () {
+      // Outside a group we lead, the stop names pids and sends us nothing.
+      policy = policyOf(echoes: false);
+      unawaited(policy.terminate());
+      policy
+        ..interrupt()
+        ..interrupt();
+      expect(giveUps, 1);
+    });
+
+    test('a stop that ran its course and left us running gives up', () async {
+      draining.complete();
       await policy.terminate();
-      policy.interrupt(); // the stop's own
-      expect(giveUps, 0);
+      // Still alive, so the watch did not exit after its KILL: nothing is
+      // left to wait for.
+      policy.interrupt();
+      expect(giveUps, 1);
+    });
+
+    test('a SIGTERM after a Ctrl-C sends the watch no second SIGINT', () {
+      policy.interrupt(); // the user's, which the tty sent the child too
+      unawaited(policy.terminate());
+      expect(stops, [false], reason: 'build_runner exits hard on a second');
+    });
+
+    test('a Ctrl-C, a SIGTERM, then a Ctrl-C is two presses', () {
+      // That stop sent no SIGINT, so there is no echo for the second press to
+      // be mistaken for.
+      policy.interrupt();
+      unawaited(policy.terminate());
+      policy.interrupt();
+      expect(giveUps, 1);
     });
   });
 
