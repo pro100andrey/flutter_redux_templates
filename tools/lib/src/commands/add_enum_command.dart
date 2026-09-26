@@ -3,6 +3,7 @@ import 'package:args/args.dart';
 import '../engine/changeset.dart';
 import '../model/artifact_files.dart';
 import '../scaffold/artifact_templates.dart';
+import '../scaffold/package_scaffold.dart';
 import '../util/dart_names.dart';
 import '../workspace/frx_workspace.dart';
 import 'writing_command.dart';
@@ -33,6 +34,9 @@ class AddEnumCommand extends WritingCommand {
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
     final name = requireName(results);
+    // The package `add-model` writes into, and as optional: a `models/` with
+    // no pubspec is a directory the enum would compile into nothing in.
+    requirePackage(PackageKind.models, repo);
     final valueArgs = results['value'] as List<String>;
     if (valueArgs.isEmpty) {
       usageException('Provide at least one --value.');

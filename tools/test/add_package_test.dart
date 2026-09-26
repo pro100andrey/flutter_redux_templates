@@ -539,6 +539,23 @@ void main() {
       },
     );
 
+    test('add-enum refuses when models is absent, as add-model does', () async {
+      prune('models');
+      final r = await runInProcess(fx, [
+        'add-enum',
+        'priority',
+        '-v',
+        'low',
+        '-v',
+        'high',
+        '--no-format',
+      ]);
+
+      expect(r.exitCode, 70);
+      expect(r.stderr, contains('frx add-package models'));
+      expect(Directory(fx.path('models')).existsSync(), isFalse);
+    });
+
     test('add-retrofit refuses when http_client is absent', () async {
       prune('http_client');
       final r = await runInProcess(fx, ['add-retrofit', 'auth', '--no-format']);
