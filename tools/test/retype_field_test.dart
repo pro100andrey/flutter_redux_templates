@@ -133,6 +133,29 @@ void main() {
       expect(action, isNot(contains('Object')));
     });
 
+    test('the Add action imports the key type as well as the value', () async {
+      // The retype writes the key into `IMap<K, V>.fromValues` and `K _idOf`,
+      // and imported only what the value needed: `Id` undefined.
+      fx.put('models/lib/id.dart', 'class Id<T> {}\n');
+      await tableSubstate();
+      await ok([
+        'add-field',
+        'tasks',
+        'table:IMap<Id<Task>, Task>',
+        '-d',
+        'IMapConst<Id<Task>, Task>({})',
+        '--force',
+        '--no-format',
+      ]);
+
+      final action = fx.read(
+        'business/lib/redux/tasks/actions/add_tasks_action.dart',
+      );
+      expect(action, contains('Id<Task> _idOf(Task item)'));
+      expect(action, contains("import 'package:models/id.dart';"));
+      expect(action, contains("import 'package:models/task.dart';"));
+    });
+
     test('a hand-written Add action is named, not rewritten', () async {
       await tableSubstate();
       const mine = 'class AddTasksAction {}\n';

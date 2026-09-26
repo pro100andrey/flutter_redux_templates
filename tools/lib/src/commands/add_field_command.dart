@@ -300,9 +300,11 @@ class AddFieldCommand extends WritingCommand {
       before,
       key: types.key,
       value: types.value,
+      // The key as well as the value: the retype writes both, into
+      // `IMap<K, V>.fromValues` and `K _idOf(V item)`.
       imports: [
         ...TypeImports.forAll([type]),
-        ...ProjectTypeImports.forAll(repo, [types.value]),
+        ...ProjectTypeImports.forAll(repo, [types.key, types.value]),
       ],
     );
     return (
