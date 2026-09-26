@@ -16,12 +16,16 @@ import 'rename_plan.dart';
 typedef _Rewrite = ({String before, String after, int count});
 
 /// [plan] as what `WritingCommand` carries out: its moves, plus its rewrite
-/// applied to every non-generated `.dart` of the project's own source —
-/// [FrxWorkspace.sourceFiles], lib and test trees alike.
+/// applied to every non-generated `.dart` of the packages that can see the
+/// renamed artifact — [FrxWorkspace.sourceFiles], lib and test trees alike.
 ///
-/// Every source package, not only the three a substate or a page is wired
-/// through: `storage` persists the state classes and imports their files, and
-/// a rename that swept `business`, `app` and `ui` left it naming the old ones.
+/// Those packages exactly, read off the pubspecs
+/// ([FrxWorkspace.packagesSeeing]). Not a fixed three: a project whose
+/// `storage` depends on `business` to persist the state classes was left
+/// importing the old files. Not all seven either: `http_client` cannot see a
+/// page, and the route-path rule rewrote its `@GET('/home')` endpoints; nor
+/// can `models` see `business`, and the slot rule renamed a model's own
+/// `theme` field.
 ///
 /// The preview, the guard, the apply and the codegen are the base's, as they
 /// are for every other writing command; what is rename's own is the sweep that
@@ -41,13 +45,21 @@ WritePlan writePlanOf(RenamePlan plan) {
   // field exactly as `lib/` does, and a rename that left `business/test`
   // naming `.connectivity` reported success over a package whose tests no
   // longer compiled.
+  final repo = FrxWorkspace(Directory(repoRoot));
+  final packages = repo.packagesSeeing({
+    for (final path in plan.declaredIn)
+      p.split(p.relative(path, from: repoRoot)).first,
+  });
+  final mayChange = _mayChange(plan);
   final edits = <String, _Rewrite>{};
-  for (final f in FrxWorkspace(Directory(repoRoot)).sourceFiles()) {
+  for (final f in repo.sourceFiles(packages: packages)) {
+    final path = p.normalize(f.absolute.path);
+    final unit = sourceIndex.unitIf(f, (source) => mayChange(path, source));
+    if (unit == null) {
+      continue;
+    }
     final original = sourceIndex.sourceOf(f);
-    final planned = plan.rename.of(
-      parseText(original),
-      path: p.normalize(f.absolute.path),
-    );
+    final planned = plan.rename.of(unit, path: path);
     var content = applyEdits(original, planned);
     var count = planned.length;
     // What neither the tree nor a textual sweep can do, done by something
@@ -122,6 +134,26 @@ WritePlan writePlanOf(RenamePlan plan) {
       }
     },
   );
+}
+
+/// Whether the file at a path can hold anything [plan] rewrites, judged on its
+/// text — so a file that cannot is never parsed, on the preview as on the
+/// apply.
+///
+/// Every rule the rename runs needs a word in the text to match: an old class
+/// name, the slot's field, a literal it owns, or — for a URI to follow a move
+/// — the moved file's basename, which is the last segment of any URI naming
+/// it. The one exception is a file that moves itself, whose relative URIs are
+/// rewritten for where it lands whatever they name.
+bool Function(String path, String source) _mayChange(RenamePlan plan) {
+  final moving = {for (final m in plan.moves) p.normalize(p.absolute(m.from))};
+  final words = {
+    ...plan.rename.identifiers.keys,
+    ...plan.rename.literals.keys,
+    ?plan.rename.field?.from,
+    for (final m in plan.moves) p.basename(m.from),
+  };
+  return (path, source) => moving.contains(path) || words.any(source.contains);
 }
 
 /// `dart fix` of the one lint a renamed import can trip, in [pkg].

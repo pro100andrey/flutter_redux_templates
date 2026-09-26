@@ -208,6 +208,8 @@ class RenameCommand extends WritingCommand {
     return RenamePlan(
       what: 'page "${oldN.pascal}" → "${newN.pascal}"',
       repoRoot: repoRoot,
+      // The router's package and the pages'.
+      declaredIn: [routes.file.path, routes.pagesDir.path],
       moves: moves,
       rename: rename,
       // The old ui page is deleted (moved) — the same reason `frx remove`
@@ -307,6 +309,7 @@ class RenameCommand extends WritingCommand {
     return RenamePlan(
       what: 'substate "${oldN.pascal}" → "${newN.pascal}"',
       repoRoot: repoRoot,
+      declaredIn: [appState.file.path],
       moves: moves,
       rename: rename,
       emptiedDirs: [oldDir.path],

@@ -16,6 +16,7 @@ class RenamePlan {
   const RenamePlan({
     required this.what,
     required this.repoRoot,
+    required this.declaredIn,
     required this.moves,
     required this.rename,
     required this.build,
@@ -30,11 +31,17 @@ class RenamePlan {
   /// The monorepo root the sweep and the report are anchored on.
   final String repoRoot;
 
+  /// Paths inside the packages that declare the renamed artifact — `AppState`
+  /// for a substate, the router and the pages for a page. The sweep covers
+  /// those packages and every one that can see them, and no other.
+  final List<String> declaredIn;
+
   /// The files that change path.
   final List<Move> moves;
 
   /// The identifier, field, URI and literal rewrites, applied to every
-  /// non-generated `.dart` under the `business`/`app`/`ui` lib and test trees.
+  /// non-generated `.dart` in the lib and test trees of the packages that can
+  /// see [declaredIn].
   final RenameEdits rename;
 
   /// The codegen that remakes what the old name generated.

@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:yaml/yaml.dart';
 
 import '../ast/source_index.dart';
 import '../config/frx_config.dart';
@@ -381,6 +382,68 @@ class FrxWorkspace {
       packageNameIn(Directory(p.join(root.path, package))) ?? package: p
           .normalize(lib.absolute.path),
   };
+
+  /// The [sourcePackages] that can see what [owners] declare, in
+  /// [sourcePackages] order: each owner, and every package whose pubspec
+  /// depends on one of them — directly, or through a package that does.
+  ///
+  /// What a sweep that rewrites references walks. Every package is too many:
+  /// `models` and `http_client` cannot import `business`, so a rule for the
+  /// slot a substate holds, or the route path a page derives, matched their
+  /// own `theme` field and `@GET('/home')` endpoint and rewrote them. Only the
+  /// owner is too few: `app` reads `business` without being it.
+  ///
+  /// Transitively, though Dart imports only a direct dependency: a package
+  /// two steps away still reads a member through a type it is handed or a
+  /// library re-exported to it, and a sweep that missed such a read left it
+  /// naming the old one. Dependencies and dev dependencies both, since the
+  /// sweep walks the tests too. A pubspec frx cannot read declares nothing.
+  List<String> packagesSeeing(Iterable<String> owners) {
+    final names = <String, String>{};
+    final dependsOn = <String, Set<String>>{};
+    for (final package in sourcePackages) {
+      final dir = _dir([package]);
+      names[package] = packageNameIn(dir) ?? package;
+      dependsOn[package] = _dependencyNamesIn(dir);
+    }
+
+    final seeing = {...owners};
+    for (var grew = true; grew;) {
+      grew = false;
+      for (final package in sourcePackages) {
+        if (!seeing.contains(package) &&
+            seeing.any((s) => dependsOn[package]!.contains(names[s]))) {
+          seeing.add(package);
+          grew = true;
+        }
+      }
+    }
+    return [
+      for (final package in sourcePackages)
+        if (seeing.contains(package)) package,
+    ];
+  }
+
+  /// The package names [dir]'s pubspec depends on, dev dependencies included.
+  static Set<String> _dependencyNamesIn(Directory dir) {
+    final pubspec = File(p.join(dir.path, 'pubspec.yaml'));
+    if (!pubspec.existsSync()) {
+      return const {};
+    }
+    final Object? doc;
+    try {
+      doc = loadYaml(pubspec.readAsStringSync());
+    } on YamlException {
+      return const {};
+    }
+    return {
+      if (doc is YamlMap)
+        for (final section in const ['dependencies', 'dev_dependencies'])
+          if (doc[section] case final YamlMap deps)
+            for (final name in deps.keys)
+              if (name is String) name,
+    };
+  }
 
   /// Walks up from [filePath] to the nearest directory containing a
   /// `pubspec.yaml` — the package root where build_runner must run. Falls back

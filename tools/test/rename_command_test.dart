@@ -3,6 +3,11 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:tools/src/ast/rename_edits.dart';
+import 'package:tools/src/ast/source_index.dart';
+import 'package:tools/src/commands/rename/rename_plan.dart';
+import 'package:tools/src/commands/rename/rename_sweep.dart';
+import 'package:tools/src/engine/build_step.dart';
 import 'package:tools/src/engine/changeset.dart';
 import 'package:tools/src/engine/dart_process.dart';
 import 'package:tools/src/engine/write_path.dart';
@@ -95,12 +100,19 @@ void main() {
     },
   );
 
-  test('a reference in any source package follows, not only in the three '
-      'a substate is wired through', () async {
-    // The persistor is the template's own case: `storage` reads the state
-    // classes to write them, and a rename that swept business, app and ui
-    // left it importing a file that had moved.
-    fx.put('storage/lib/persistor.dart', '''
+  test('a reference in any package that depends on it follows, not only in '
+      'the three a substate is wired through', () async {
+    // A `storage` that reads the state classes to write them: a rename that
+    // swept business, app and ui left it importing a file that had moved.
+    fx
+      ..put('storage/pubspec.yaml', '''
+name: storage
+
+dependencies:
+  business:
+    path: ../business
+''')
+      ..put('storage/lib/persistor.dart', '''
 import 'package:business/redux/connectivity/models/connectivity_state.dart';
 
 const kept = ConnectivityState();
@@ -122,6 +134,101 @@ const kept = ConnectivityState();
         ),
         contains('const kept = NetworkState();'),
       ),
+    );
+  });
+
+  test('a package that cannot see the page is not swept', () async {
+    // `http_client` depends on neither `app` nor `ui`. The route-path rule
+    // rewrote its endpoints to '/dashboard…' — compiling, and calling the
+    // wrong URLs — and the class rule renamed a DTO whose generated half
+    // kept the old name.
+    const api = '''
+class HomePage {}
+
+abstract class HomeApi {
+  @GET('/home')
+  Future<HomePage> home();
+
+  @GET('/home/{id}')
+  Future<HomePage> one(int id);
+}
+''';
+    fx.put('http_client/lib/api/home_api.dart', api);
+
+    final res = await runInProcess(fx, [
+      'rename',
+      'home',
+      'dashboard',
+      '--kind',
+      'page',
+      '--apply',
+      '--no-format',
+    ]);
+    expect(res.exitCode, 0, reason: res.stderr);
+    expect(fx.read('http_client/lib/api/home_api.dart'), api);
+    expect(
+      fx.read('app/lib/navigation/app_router.dart'),
+      contains('DashboardRoute'),
+      reason: 'the packages that can see it still are',
+    );
+  });
+
+  test('a package that cannot see the substate is not swept', () async {
+    // `models` cannot import `business`, and a read of its own `connectivity`
+    // field in a file that does not declare it matched the slot rule:
+    // renamed, and `dart analyze models` failed.
+    fx.put('models/lib/prefs.dart', '''
+class Prefs {
+  const Prefs({this.connectivity});
+
+  final String? connectivity;
+
+  Prefs copyWith({String? connectivity}) =>
+      Prefs(connectivity: connectivity ?? this.connectivity);
+}
+''');
+    const ops = '''
+import 'prefs.dart';
+
+String? offline(Prefs p) => p.copyWith(connectivity: 'off').connectivity;
+''';
+    fx.put('models/lib/prefs_ops.dart', ops);
+
+    final res = await runInProcess(fx, [
+      'rename',
+      'connectivity',
+      'network',
+      '--apply',
+      '--no-format',
+    ]);
+    expect(res.exitCode, 0, reason: res.stderr);
+    expect(fx.read('models/lib/prefs_ops.dart'), ops);
+  });
+
+  test('a file whose text names nothing renamed is never parsed', () {
+    // Every file of every package was parsed, uncached, on the preview and
+    // again on the apply — although each rule needs a word in the text.
+    final names = fx.put('business/lib/names.dart', 'class Foo {}\n');
+    final other = fx.put('business/lib/other.dart', 'class Other {}\n');
+    final ix = SourceIndex();
+    final plan = withSourceIndex(
+      ix,
+      () => writePlanOf(
+        RenamePlan(
+          what: 'Foo → Bar',
+          repoRoot: fx.root.path,
+          declaredIn: [fx.path('business/lib/redux/app_state.dart')],
+          moves: const [],
+          rename: const RenameEdits(identifiers: {'Foo': 'Bar'}),
+          build: BuildStep.build(fx.path('business'), nextHint: 'build'),
+        ),
+      ),
+    );
+    expect(ix.parsesOf(other), 0);
+    expect(ix.parsesOf(names), 1);
+    expect(
+      plan.changes.changes.whereType<EditFile>().map((e) => e.path),
+      [names.path],
     );
   });
 

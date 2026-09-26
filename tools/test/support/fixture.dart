@@ -104,7 +104,18 @@ workspace:
     }
 
     // --- app -----------------------------------------------------------------
-    put('app/pubspec.yaml', 'name: app\n');
+    // Its two dependencies declared, as the template's are: a sweep that
+    // rewrites references reads the pubspecs to find which packages can see
+    // `business` and `ui`, and with none declared `app` saw neither.
+    put('app/pubspec.yaml', '''
+name: app
+
+dependencies:
+  business:
+    path: ../business
+  ui:
+    path: ../ui
+''');
     put('app/lib/navigation/app_router.dart', _appRouter);
     for (final c in const ['log_in', 'home']) {
       put(
