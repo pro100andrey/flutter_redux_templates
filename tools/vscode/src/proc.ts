@@ -150,6 +150,35 @@ export function spawn(
 export type SpawnFn = (command: string, args: string[], options: cp.SpawnOptions) => cp.ChildProcess;
 
 /**
+ * The command that ends process [pid] and everything it started, where
+ * `kill()` alone would not — on Windows — or null.
+ *
+ * Node's `kill()` ends the one process it has a pid for. A batch file runs
+ * inside `cmd.exe` (see [launchSpec]), so on Windows that process is
+ * `cmd.exe`, and killing it leaves what the batch file started — `frx.exe`
+ * behind a `frx.cmd` — running and writing to the channel. `/T` takes the
+ * tree, `/F` does not ask a console program to close itself.
+ */
+export function treeKill(pid: number | undefined, env: HostEnv): Launch | null {
+  if (env.platform !== 'win32' || pid === undefined) return null;
+  return { command: 'taskkill', args: ['/PID', String(pid), '/T', '/F'] };
+}
+
+/**
+ * Stop [child] and what it started — see [treeKill] — falling back to
+ * `kill()` where there is no tree to take or `taskkill` cannot be started.
+ */
+export function stopTree(child: cp.ChildProcess, env: HostEnv = hostEnv(), spawnFn: SpawnFn = spawn): void {
+  const tree = treeKill(child.pid, env);
+  if (tree && spawnAndForget(spawnFn, tree.command, tree.args)) return;
+  try {
+    child.kill();
+  } catch {
+    /* already gone */
+  }
+}
+
+/**
  * Start a helper whose outcome nobody waits for — `pkill`, `taskkill` — and
  * make sure its failure to start stays a non-event.
  *

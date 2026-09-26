@@ -6,7 +6,7 @@ import { test } from 'node:test';
 import * as assert from 'node:assert';
 import { EventEmitter } from 'node:events';
 
-import { findDart, launchSpec, spawnAndForget } from '../src/proc';
+import { findDart, launchSpec, spawnAndForget, stopTree, treeKill } from '../src/proc';
 import type { HostEnv } from '../src/proc';
 
 function windows(files: string[], pathVar: string): HostEnv {
@@ -104,4 +104,35 @@ test('a helper that cannot be started is a non-event, not an uncaught error', ()
   // uncaught exception raised by a stop the user asked for.
   assert.doesNotThrow(() => child.emit('error', Object.assign(new Error('spawn pkill ENOENT'), { code: 'ENOENT' })));
   assert.strictEqual(spawnAndForget(() => { throw new Error('EMFILE'); }, 'pkill', []), null);
+});
+
+test('on Windows a run is stopped as a tree, so frx behind a frx.cmd goes with cmd.exe', () => {
+  // `kill()` ended cmd.exe and left frx.exe running past its timeout, writing
+  // to the channel.
+  assert.deepStrictEqual(treeKill(4242, windows([], '')), {
+    command: 'taskkill',
+    args: ['/PID', '4242', '/T', '/F'],
+  });
+  assert.strictEqual(treeKill(4242, { platform: 'linux', isFile: () => false }), null, 'kill() is enough');
+  assert.strictEqual(treeKill(undefined, windows([], '')), null, 'nothing to name without a pid');
+});
+
+test('stopTree runs taskkill on Windows, and kill() where there is no tree to take', () => {
+  const started: string[][] = [];
+  let killed = 0;
+  const child = Object.assign(new EventEmitter(), { pid: 7, kill: () => void killed++ });
+  const spawnFn = (command: string, args: string[]) => (started.push([command, ...args]), new EventEmitter() as never);
+
+  stopTree(child as never, windows([], ''), spawnFn);
+  assert.deepStrictEqual(started, [['taskkill', '/PID', '7', '/T', '/F']]);
+  assert.strictEqual(killed, 0);
+
+  stopTree(child as never, { platform: 'linux', isFile: () => false }, spawnFn);
+  assert.strictEqual(killed, 1);
+
+  // taskkill that cannot be started still stops the child it can reach.
+  stopTree(child as never, windows([], ''), () => {
+    throw new Error('EMFILE');
+  });
+  assert.strictEqual(killed, 2);
 });

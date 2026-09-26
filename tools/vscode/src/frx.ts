@@ -174,11 +174,7 @@ function frxVersion(cmd: string, baseArgs: string[]): Promise<string | null> {
     // Cleared once the probe answers: a timer left behind holds the event loop
     // for its whole length, and kills a pid that may by then be somebody else's.
     const timer = setTimeout(() => {
-      try {
-        child.kill();
-      } catch {
-        /* ignore */
-      }
+      proc.stopTree(child);
       resolve(null);
     }, 5000);
     child.stdout?.on('data', (d) => (out += d));
@@ -280,11 +276,7 @@ function canSpawn(cmd: string, args: string[]): Promise<boolean> {
       return done(false);
     }
     timer = setTimeout(() => {
-      try {
-        child.kill();
-      } catch {
-        /* ignore */
-      }
+      proc.stopTree(child);
       done(true); // it spawned; a slow probe still means "exists"
     }, 4000);
     child.on('error', () => done(false)); // ENOENT etc.
@@ -395,11 +387,9 @@ export function run(
     };
     const stop = (why: string): void => {
       if (settled) return;
-      try {
-        child.kill();
-      } catch {
-        /* already gone */
-      }
+      // As a tree: through a `.bat`/`.cmd` the child is `cmd.exe`, and frx
+      // behind it would go on running (see `proc.treeKill`).
+      proc.stopTree(child);
       out.appendLine(`→ stopped: ${why}`);
       settle({ code: -1, stdout, stderr: stderr ? `${stderr}\n${why}` : why });
     };
