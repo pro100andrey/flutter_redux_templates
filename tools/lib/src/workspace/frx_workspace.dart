@@ -153,10 +153,10 @@ List<Directory> _holdersBelow(Directory from, String marker, [int depth = 0]) {
 /// passed down, so no
 /// command re-walks the tree.
 ///
-/// Also the home for the two filesystem facts every command needs — which files
-/// are generated ([isGenerated]) and which package a file belongs to
-/// ([packageRootOf]) — so those rules live here instead of being copied into
-/// each command.
+/// Also the home for the filesystem fact every command needs — which package a
+/// file belongs to ([packageRootOf]) — so that rule lives here instead of being
+/// copied into each command. Which files are generated is `isGenerated`'s, in
+/// util, because the source index below this layer asks it too.
 class FrxWorkspace {
   FrxWorkspace(this.root);
 
@@ -321,27 +321,6 @@ class FrxWorkspace {
   /// The agent skills `update-skills` writes and `doctor` audits. Named once so
   /// the writer, the audit and the repair agree on where the tree lives.
   Directory get claudeSkills => _dir(['.claude', 'skills']);
-
-  /// Whether [path] is build_runner output (freezed / json_serializable /
-  /// theme_extensions / auto_route / flutter_gen). The one place the
-  /// generated-file suffixes are listed — sweeps, deletions and part-checks all
-  /// defer to it.
-  ///
-  /// `.gen.dart` is flutter_gen's `assets.gen.dart`, and it was missing: a
-  /// `rename theme` rewrote the generated asset table as though it were
-  /// somebody's source, and the next build put it back.
-  static bool isGenerated(String path) => generatedSuffixes.any(path.endsWith);
-
-  /// The suffixes [isGenerated] matches, as data — so the editor, which skips
-  /// build_runner output when deciding what to refresh on, reads this list
-  /// through the generated contract instead of keeping a shorter one.
-  static const generatedSuffixes = [
-    '.freezed.dart',
-    '.g.dart',
-    '.g.theme.dart',
-    '.gr.dart',
-    '.gen.dart',
-  ];
 
   static final _pubspecName = RegExp(r'^name:\s*(\S+)', multiLine: true);
 

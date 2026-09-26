@@ -1,6 +1,6 @@
 import 'package:path/path.dart' as p;
 
-import '../workspace/workspace_uri.dart';
+import 'workspace_uri.dart';
 
 /// Where files go in a rename, and what that does to the URIs naming them.
 ///

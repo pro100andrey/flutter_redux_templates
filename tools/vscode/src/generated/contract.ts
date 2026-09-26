@@ -135,7 +135,7 @@ export const CHANGE_OPS = ['create', 'overwrite', 'edit', 'delete', 'delete-dire
 export type ChangeOp = (typeof CHANGE_OPS)[number];
 
 /**
- * What build_runner writes, by suffix — `FrxWorkspace.isGenerated`.
+ * What build_runner writes, by suffix — `isGenerated` in util/generated_files.dart.
  *
  * A change to one says nothing its source did not, so the
  * editor does not refresh on them.

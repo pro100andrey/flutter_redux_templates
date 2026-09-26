@@ -75,7 +75,7 @@ export class RefreshScheduler {
  * audit. What codegen *does* change — a "missing part" finding cleared — is
  * picked up once per cycle instead, from the watch's own "Built with" line.
  *
- * The suffixes are the CLI's (`FrxWorkspace.isGenerated`), through the
+ * The suffixes are the CLI's (`isGenerated` in util/generated_files.dart), through the
  * contract — a theme extension's `.g.theme.dart` and flutter_gen's
  * `.gen.dart` as much as freezed's.
  */

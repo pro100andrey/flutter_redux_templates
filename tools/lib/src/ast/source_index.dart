@@ -45,8 +45,8 @@ import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 
+import '../util/generated_files.dart';
 import '../util/refusal.dart';
-import '../workspace/frx_workspace.dart';
 
 /// One run's worth of parsed Dart.
 class SourceIndex {
@@ -176,7 +176,7 @@ class SourceIndex {
         return false;
       }
 
-      return includeGenerated || !FrxWorkspace.isGenerated(e.path);
+      return includeGenerated || !isGenerated(e.path);
     }).cast<File>();
   }
 

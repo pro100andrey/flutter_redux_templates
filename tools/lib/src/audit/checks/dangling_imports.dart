@@ -4,8 +4,9 @@ import 'package:path/path.dart' as p;
 
 import '../../ast/positions.dart';
 import '../../ast/source_index.dart';
+import '../../ast/workspace_uri.dart';
+import '../../util/generated_files.dart';
 import '../../workspace/frx_workspace.dart';
-import '../../workspace/workspace_uri.dart';
 import '../finding.dart';
 
 /// An `import` or `export` of a project file that does not exist.
@@ -32,7 +33,7 @@ void checkDanglingImports(FrxWorkspace repo, List<Finding> into) {
         continue;
       }
       for (final file in sourceIndex.filesUnder(dir)) {
-        if (FrxWorkspace.isGenerated(file.path)) {
+        if (isGenerated(file.path)) {
           continue;
         }
         // Read as text, not parsed: the audit parses only what it has to, and
@@ -46,7 +47,7 @@ void checkDanglingImports(FrxWorkspace repo, List<Finding> into) {
           );
           // A generated file that is not there yet is build_runner's to write.
           if (target == null ||
-              FrxWorkspace.isGenerated(target) ||
+              isGenerated(target) ||
               File(target).existsSync()) {
             continue;
           }

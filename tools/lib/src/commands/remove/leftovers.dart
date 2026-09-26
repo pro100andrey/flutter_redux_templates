@@ -8,13 +8,14 @@ import 'package:path/path.dart' as p;
 import '../../ast/field_rename.dart';
 import '../../ast/import_supply.dart' show declaredNamesIn;
 import '../../ast/source_index.dart';
+import '../../ast/workspace_uri.dart';
 import '../../engine/changeset.dart';
 import '../../model/page_artifact.dart';
 import '../../model/substate_artifact.dart';
 import '../../redux/app_state_source.dart';
 import '../../util/casing.dart';
+import '../../util/generated_files.dart';
 import '../../workspace/frx_workspace.dart';
-import '../../workspace/workspace_uri.dart';
 import '../writing_command.dart';
 import 'left_in_place.dart';
 
@@ -72,7 +73,7 @@ List<Leftover> leftoversOf(FrxWorkspace repo, Changeset changes) {
 
   final gone = <String>{};
   for (final path in deleted) {
-    if (!path.endsWith('.dart') || FrxWorkspace.isGenerated(path)) {
+    if (!path.endsWith('.dart') || isGenerated(path)) {
       continue;
     }
     final unit = sourceIndex.unitFor(File(path));
@@ -94,7 +95,7 @@ List<Leftover> leftoversOf(FrxWorkspace repo, Changeset changes) {
       }
       for (final file in sourceIndex.filesUnder(dir)) {
         final path = p.normalize(file.absolute.path);
-        if (deleted.contains(path) || FrxWorkspace.isGenerated(path)) {
+        if (deleted.contains(path) || isGenerated(path)) {
           continue;
         }
         final source = edited[path] ?? sourceIndex.sourceOf(file);

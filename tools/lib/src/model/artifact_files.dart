@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../util/casing.dart';
+import '../util/generated_files.dart';
 import '../workspace/frx_workspace.dart';
 import 'artifact_name.dart';
 
@@ -52,8 +53,7 @@ List<String> modelGeneratedFiles(FrxWorkspace repo, Casing name) {
       .map((f) => f.path)
       .where(
         (path) =>
-            FrxWorkspace.isGenerated(path) &&
-            p.basename(path).startsWith('${name.snake}.'),
+            isGenerated(path) && p.basename(path).startsWith('${name.snake}.'),
       )
       .toList()
     ..sort();

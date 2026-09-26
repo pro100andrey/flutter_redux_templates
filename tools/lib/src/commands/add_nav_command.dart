@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:path/path.dart' as p;
 
+import '../ast/workspace_uri.dart';
 import '../engine/changeset.dart';
 import '../model/page_artifact.dart';
 import '../routing/nav_source.dart';
@@ -10,7 +11,6 @@ import '../routing/routes_source.dart';
 import '../util/console.dart';
 import '../util/dart_names.dart';
 import '../workspace/frx_workspace.dart';
-import '../workspace/workspace_uri.dart';
 import 'wiring.dart';
 import 'writing_command.dart';
 

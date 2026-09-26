@@ -11,7 +11,7 @@ import '../../engine/dart_process.dart';
 import '../../engine/write_path.dart';
 import '../../engine/write_report.dart';
 import '../../util/console.dart';
-import '../../workspace/frx_workspace.dart';
+import '../../util/generated_files.dart';
 import 'rename_plan.dart';
 
 /// The packages a rename reaches: the three a substate or a page is wired
@@ -63,7 +63,7 @@ Future<int> executeRename(
       continue;
     }
     for (final f in dir.listSync(recursive: true).whereType<File>()) {
-      if (!f.path.endsWith('.dart') || FrxWorkspace.isGenerated(f.path)) {
+      if (!f.path.endsWith('.dart') || isGenerated(f.path)) {
         continue;
       }
 

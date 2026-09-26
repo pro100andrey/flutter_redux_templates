@@ -10,6 +10,7 @@ import '../ast/directives.dart';
 import '../ast/file_source.dart';
 import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
+import '../workspace/locate_file.dart';
 
 /// One substate composed into the root `AppState`.
 class Substate {

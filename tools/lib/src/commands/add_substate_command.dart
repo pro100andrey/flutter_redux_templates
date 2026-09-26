@@ -14,6 +14,7 @@ import '../redux/selectors_source.dart';
 import '../redux/store_source.dart';
 import '../scaffold/substate_scaffold.dart';
 import '../util/dart_names.dart';
+import '../util/generated_files.dart';
 import '../workspace/frx_workspace.dart';
 import 'wiring.dart';
 import 'writing_command.dart';
@@ -251,8 +252,7 @@ class AddSubstateCommand extends WritingCommand {
         _ => const <File>[],
       };
       for (final file in files) {
-        if (file.path.endsWith('.dart') &&
-            !FrxWorkspace.isGenerated(file.path)) {
+        if (file.path.endsWith('.dart') && !isGenerated(file.path)) {
           yield (
             file: file,
             names: declaredNamesIn(sourceIndex.unitFor(file)),

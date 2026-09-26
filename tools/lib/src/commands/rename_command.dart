@@ -15,6 +15,7 @@ import '../redux/store_source.dart';
 import '../routing/routes_source.dart';
 import '../util/casing.dart';
 import '../util/console.dart';
+import '../util/generated_files.dart';
 import '../workspace/frx_workspace.dart';
 import 'frx_command.dart';
 import 'options.dart';
@@ -271,7 +272,7 @@ class RenameCommand extends Command<int> with NameArg {
     final moves = <Move>[];
     final staleGenerated = <String>[];
     for (final f in oldDir.listSync(recursive: true).whereType<File>()) {
-      if (FrxWorkspace.isGenerated(f.path)) {
+      if (isGenerated(f.path)) {
         staleGenerated.add(f.path);
       } else {
         moves.add((from: f.path, to: moveOf(f.path)!));

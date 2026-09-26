@@ -13,6 +13,7 @@ import '../model/page_artifact.dart';
 import '../model/substate_artifact.dart';
 import '../scaffold/package_scaffold.dart';
 import '../util/casing.dart';
+import '../util/generated_files.dart';
 import '../workspace/frx_workspace.dart';
 
 /// The CLI's contract, emitted as TypeScript the extension imports.
@@ -373,12 +374,12 @@ export type ChangeOp = (typeof CHANGE_OPS)[number];
   static String _generated() =>
       '''
 /**
- * What build_runner writes, by suffix — `FrxWorkspace.isGenerated`.
+ * What build_runner writes, by suffix — `isGenerated` in util/generated_files.dart.
  *
  * A change to one says nothing its source did not, so the
  * editor does not refresh on them.
  */
-export const GENERATED_SUFFIXES = [${_quoted(FrxWorkspace.generatedSuffixes)}] as const;
+export const GENERATED_SUFFIXES = [${_quoted(generatedSuffixes)}] as const;
 ''';
 
   /// Worked examples of the CLI's casing, for the extension's own tests.
