@@ -1,5 +1,6 @@
-/// Two questions the readers ask of a name in a parsed file: whether it
-/// stands for a value at all, and what the names in a subtree are bound to.
+/// What the names in a subtree are bound to — a question the readers ask of
+/// a parsed file. Whether a name stands for a value at all is
+/// `ast/member_access.dart`'s.
 ///
 /// Parse-only, like the rest of frx: a name is judged by where it is written
 /// and what its declaration says, never by a resolved element.
@@ -7,20 +8,6 @@ library;
 
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
-
-/// The access or call [name] is the member name of — `b` in `a.b` or `a?.b`,
-/// `f` in `a.f()` or `f()` — or null when [name] stands for a value by
-/// itself.
-Expression? memberAccessOf(SimpleIdentifier name) => switch (name.parent) {
-  final PrefixedIdentifier p when p.identifier == name => p,
-  final PropertyAccess p when p.propertyName == name => p,
-  final MethodInvocation m when m.methodName == name => m,
-  _ => null,
-};
-
-/// Whether [name] names a member — the right of a dot, or what a call
-/// invokes — rather than standing for a value by itself.
-bool isMemberName(SimpleIdentifier name) => memberAccessOf(name) != null;
 
 /// The names [node] binds to one of the types named in [typed]: a parameter
 /// or a variable declared as one, or a variable whose initializer

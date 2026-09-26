@@ -27,6 +27,11 @@ void main() {
       expect(c.camel, 'profile');
     });
 
+    test('title is the words capitalised and spaced', () {
+      expect(Casing.parse('acme_crm').title, 'Acme Crm');
+      expect(Casing.parse('oauth2_app').title, 'Oauth2 App');
+    });
+
     test('digits are kept but a name cannot start with one', () {
       expect(Casing.parse('oauth2').snake, 'oauth2');
       expect(() => Casing.parse('2fa'), throwsFormatException);

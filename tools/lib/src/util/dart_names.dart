@@ -117,4 +117,15 @@ abstract final class DartNames {
     Casing name, {
     Map<String, String> taken = const {},
   }) => problem(name.camel, taken: taken) ?? problem(name.pascal);
+
+  /// Whether [name] is spelled like a type — an upper-case letter first, as
+  /// Dart writes a class, an enum or a typedef and never a member or a
+  /// variable.
+  ///
+  /// By spelling alone, which is what a parse-only reader has: `Foo.bar` may
+  /// be a static field or a named constructor, and `Foo` is the type either
+  /// way. A leading `_` is not stripped; a caller that counts a private type
+  /// strips it first.
+  static bool isTypeLike(String name) =>
+      name.isNotEmpty && name[0] != name[0].toLowerCase();
 }

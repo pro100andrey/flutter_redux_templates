@@ -5,8 +5,9 @@ library;
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
+import '../ast/member_access.dart';
+import '../util/dart_names.dart';
 import 'flow_model.dart';
-import 'names.dart';
 
 /// Every function-like declaration in a unit that a callback could be built by,
 /// keyed by name: the members of every class, and the top-level functions.
@@ -560,10 +561,8 @@ class DispatchVisitor extends RecursiveAstVisitor<void> {
 
   /// `SaveAction`, `_Started` — an upper-case letter first, past the
   /// underscores that make a class private.
-  static bool _isTypeName(String name) {
-    final bare = name.replaceFirst(_leadingUnderscores, '');
-    return bare.isNotEmpty && bare[0] != bare[0].toLowerCase();
-  }
+  static bool _isTypeName(String name) =>
+      DartNames.isTypeLike(name.replaceFirst(_leadingUnderscores, ''));
 
   static final _leadingUnderscores = RegExp('^_+');
 

@@ -4,6 +4,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
 import 'declarations.dart';
+import 'member_access.dart';
 import 'source_index.dart';
 
 /// One constructor parameter of a view-model.
@@ -385,12 +386,7 @@ class _IdentifierNames extends RecursiveAstVisitor<void> {
 
   @override
   void visitSimpleIdentifier(SimpleIdentifier node) {
-    final parent = node.parent;
-    final isMemberName =
-        (parent is PropertyAccess && parent.propertyName == node) ||
-        (parent is PrefixedIdentifier && parent.identifier == node) ||
-        (parent is MethodInvocation && parent.methodName == node);
-    if (!isMemberName) {
+    if (!isMemberName(node)) {
       onName(node.name);
     }
     super.visitSimpleIdentifier(node);

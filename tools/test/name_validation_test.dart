@@ -34,6 +34,13 @@ void main() {
       expect(DartNames.problemWith(Casing.parse('function')), isNotNull);
       expect(DartNames.problemWith(Casing.parse('task_list')), isNull);
     });
+
+    test('a type is told by its first letter, and only a letter', () {
+      expect(DartNames.isTypeLike('SaveAction'), isTrue);
+      for (final name in const ['save', '_Started', r'$x', '']) {
+        expect(DartNames.isTypeLike(name), isFalse, reason: name);
+      }
+    });
   });
 
   group('scaffolders refuse', () {

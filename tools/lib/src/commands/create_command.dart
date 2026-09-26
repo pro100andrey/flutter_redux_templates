@@ -12,6 +12,7 @@ import '../engine/write_path.dart';
 import '../scaffold/package_scaffold.dart';
 import '../skills/skill_gen.dart';
 import '../template/template.g.dart';
+import '../util/casing.dart';
 import '../util/console.dart';
 import '../util/dart_names.dart';
 import '../util/exit_codes.dart';
@@ -331,7 +332,7 @@ class CreateCommand extends Command<int> {
       // A display name is not a mechanical function of a package name —
       // `acme_crm` should read "Acme CRM", which no transform can know. Title
       // Case is a decent guess, and `--title` is how you disagree with it.
-      'app_title': results.option('title') ?? _titleCase(name),
+      'app_title': results.option('title') ?? Casing.parse(name).title,
     };
   }
 
@@ -601,11 +602,4 @@ class CreateCommand extends Command<int> {
         ..writeln('  cd $where && flutter pub get');
     }
   }
-
-  /// `my_app` → `My App`.
-  String _titleCase(String name) => name
-      .split('_')
-      .where((w) => w.isNotEmpty)
-      .map((w) => w[0].toUpperCase() + w.substring(1))
-      .join(' ');
 }

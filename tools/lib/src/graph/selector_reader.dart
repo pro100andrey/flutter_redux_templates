@@ -9,10 +9,11 @@ library;
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
+import '../ast/member_access.dart';
 import '../flow/flow_model.dart';
-import '../flow/names.dart';
 import '../model/selector_shape.dart';
 import '../model/substate_artifact.dart';
+import '../util/dart_names.dart';
 import 'graph_model.dart';
 import 'state_reads.dart';
 
@@ -325,7 +326,7 @@ class _BodyReader extends RecursiveAstVisitor<void> {
     // Lower-case initial only, which is what keeps a type name out of the
     // sibling set — the same filter the old pattern's `[a-z]` applied.
     final name = node.name;
-    if (name.isNotEmpty && name[0] == name[0].toLowerCase()) {
+    if (name.isNotEmpty && !DartNames.isTypeLike(name)) {
       _into.siblings.add(name);
     }
   }

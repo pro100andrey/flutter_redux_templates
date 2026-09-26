@@ -5,6 +5,8 @@ library;
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
+import '../util/dart_names.dart';
+
 /// The names of the connector classes [unit] constructs.
 ///
 /// Shared by the page walk, which resolves each name to the file it must open
@@ -153,7 +155,8 @@ class _ConnectorVisitor extends RecursiveAstVisitor<void> {
     final target = node.target;
     if (target == null) {
       _record(node.methodName.name);
-    } else if (target is SimpleIdentifier && _isTypeName(target.name)) {
+    } else if (target is SimpleIdentifier &&
+        DartNames.isTypeLike(target.name)) {
       // `AConnector.dialog()` — a named constructor without `const` has the
       // shape of a static call, and read as one it constructed nothing.
       _record(target.name);
@@ -176,12 +179,9 @@ class _ConnectorVisitor extends RecursiveAstVisitor<void> {
   /// connector wrongly counted as built stays off a list of things to delete.
   @override
   void visitPrefixedIdentifier(PrefixedIdentifier node) {
-    if (_isTypeName(node.prefix.name)) {
+    if (DartNames.isTypeLike(node.prefix.name)) {
       _record(node.prefix.name);
     }
     super.visitPrefixedIdentifier(node);
   }
-
-  static bool _isTypeName(String name) =>
-      name.isNotEmpty && name[0] == name[0].toUpperCase() && name[0] != '_';
 }

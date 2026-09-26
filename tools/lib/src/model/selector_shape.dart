@@ -31,6 +31,8 @@ library;
 
 import 'package:analyzer/dart/ast/ast.dart';
 
+import '../util/dart_names.dart';
+
 /// One selector declaration, read off the parse tree.
 class SelectorDecl {
   const SelectorDecl({
@@ -175,8 +177,7 @@ abstract final class SelectorShape {
     if (!type.startsWith(facadeType) || type.length == facadeType.length) {
       return false;
     }
-    final rest = type.substring(facadeType.length);
-    return rest[0].toUpperCase() == rest[0];
+    return DartNames.isTypeLike(type.substring(facadeType.length));
   }
 
   /// How a substate's selector type is written.

@@ -2,6 +2,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
+import '../util/dart_names.dart';
 import 'ast_edit.dart';
 
 /// Renaming a substate's `AppState` field — `connectivity`, `theme` — in the
@@ -90,7 +91,7 @@ class FieldRename {
             target?.lexeme != 'current' &&
             // `Foo.theme` is a static member of a type, never the slot.
             !(target?.type == TokenType.IDENTIFIER &&
-                _startsUpper(target!.lexeme));
+                DartNames.isTypeLike(target!.lexeme));
       } else {
         renamed = !scan.shadows.any((s) => s.covers(token.offset));
       }
@@ -108,9 +109,6 @@ class FieldRename {
     RegExp('\\[${RegExp.escape(from)}([\\].])'),
     (m) => '[$to${m[1]}',
   );
-
-  static bool _startsUpper(String s) =>
-      s.isNotEmpty && s[0] != s[0].toLowerCase();
 }
 
 /// A declaration of the field's name that is not the slot, and the stretch of

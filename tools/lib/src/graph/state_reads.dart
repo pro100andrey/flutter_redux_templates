@@ -12,6 +12,7 @@ library;
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
+import '../ast/member_access.dart';
 import '../flow/flow_model.dart';
 import '../flow/names.dart';
 

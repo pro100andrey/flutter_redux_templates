@@ -3,6 +3,7 @@ import 'package:analyzer/dart/ast/token.dart';
 import '../ast/source_index.dart';
 import '../model/widget_artifact.dart';
 import '../util/casing.dart';
+import '../util/dart_names.dart';
 
 export '../model/widget_artifact.dart' show WidgetKind;
 
@@ -58,7 +59,7 @@ class WidgetScaffold {
     return {
       for (Token token = unit.beginToken; !token.isEof; token = token.next!)
         if (token.type == TokenType.IDENTIFIER &&
-            token.lexeme.startsWith(RegExp('[A-Z]')) &&
+            DartNames.isTypeLike(token.lexeme) &&
             !own.contains(token.lexeme))
           token.lexeme,
     };

@@ -50,6 +50,9 @@ class Casing {
   /// `UserProfile`
   String get pascal => words.map(_capitalize).join();
 
+  /// `User Profile`
+  String get title => words.map(_capitalize).join(' ');
+
   /// `userProfile`
   String get camel {
     final p = pascal;
