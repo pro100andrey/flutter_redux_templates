@@ -197,8 +197,9 @@ class GraphEdge {
   /// The `if` guarding it, when there is one.
   final String? condition;
 
-  /// True when the target was deduced rather than read — see
-  /// `RouteMap`'s pop resolution.
+  /// True when the target was deduced rather than read: a dispatch matched
+  /// to an action by class name alone, a hop such an action makes, or a `pop`
+  /// resolved to the only page that pushes it (see `NavEdge.inferred`).
   final bool inferred;
 
   /// Identity for de-duplication: two callbacks dispatching the same action

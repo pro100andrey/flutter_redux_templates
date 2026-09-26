@@ -198,9 +198,9 @@ class NewCommand extends Command<int> {
   }
 
   /// Asks whether to run codegen, when [command] can. Not when `.frxrc` has
-  /// already turned it on: a "no" could not be honoured, because
-  /// `build-runner` has no negation and the runner would add the default to
-  /// the built command anyway.
+  /// already turned it on: the project's default is the answer, and the
+  /// runner adds `-b` to the built line as it would to one typed. Overruling
+  /// the house style is a typed `--no-build-runner`, not a wizard question.
   List<String> _buildRunner(Command<int> command, FrxConfig config) {
     if (!command.argParser.options.containsKey('build-runner') ||
         (config.buildRunner ?? false)) {

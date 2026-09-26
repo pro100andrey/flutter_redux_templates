@@ -143,9 +143,9 @@ class AddSubstateCommand extends WritingCommand {
 
     _refuseForeign(repo, source, a);
 
-    // A dry run writes nothing, so it should still show the plan (with
-    // `overwrite` actions) rather than failing — the exit-70 guard only applies
-    // to a real run.
+    // A real run's guard alone. A dry run still shows the plan — the engine's
+    // collision guard marks the blocked lines, then refuses it with 70 as the
+    // run would be refused.
     //
     // Guarded on the *directory*, not on the individual files the write engine
     // checks: a substate is regenerated as a unit, and `--force` here means

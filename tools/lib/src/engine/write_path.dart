@@ -510,8 +510,8 @@ typedef BuildOutcome = ({BuildReport build, int code});
 /// before the build because a build reads the tree they tidy; the build comes
 /// last because it rolls nothing back and reports on everything before it.
 ///
-/// [builds] run once per package, the first package's failure stopping the
-/// rest. Null when there were none.
+/// [builds] run once per package, dependencies first, a failure stopping
+/// none of the rest — see [_runBuilds]. Null when there were none.
 Future<BuildOutcome?> settle(
   WriteTransaction transaction, {
   required bool format,
