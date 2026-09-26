@@ -127,6 +127,11 @@ class SubstateArtifact {
   static File actionFileIn(Directory reduxDir, String folder, String stem) =>
       File(p.join(reduxDir.path, folder, 'actions', _actionBasename(stem)));
 
+  /// [stateFile] for a substate known only by its [folder] — the file whose
+  /// presence makes a folder under `redux/` a substate at all.
+  static File stateFileIn(Directory reduxDir, String folder) =>
+      File(p.join(reduxDir.path, folder, 'models', '${folder}_state.dart'));
+
   /// The frx-generated action file basenames this substate can carry, mapped to
   /// their equivalents under [to] — used by `rename` to move `<old>_state.dart`
   /// → `<new>_state.dart` etc. while leaving hand-written files untouched

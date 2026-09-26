@@ -155,7 +155,7 @@ class RemoveCommand extends WritingCommand with SelectorRemoval, FieldRemoval {
       ),
       .action || .model || .widget || .connector || .service => removeFiles(
         found ?? _required(onDisk, kind.files!, name, state),
-        repo: repo,
+        repo,
       ),
     };
   }

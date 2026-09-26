@@ -25,11 +25,8 @@ import 'leftovers.dart';
 /// removal that left it there left `selectors.dart` naming a type that was
 /// gone — frx's own wiring, broken by frx's own command, with a note to go
 /// run the audit. The getter goes with the action, and the import it needed.
-/// [repo] is where that facade is; without it the facade is not touched.
-Removal removeFiles(RemovableArtifact a, {FrxWorkspace? repo}) {
-  final facade = a.kind == .action && repo != null
-      ? _unwireWaiting(repo, a.className)
-      : null;
+Removal removeFiles(RemovableArtifact a, FrxWorkspace repo) {
+  final facade = a.kind == .action ? _unwireWaiting(repo, a.className) : null;
   return Removal(
     WritePlan(
       changes: Changeset([

@@ -67,7 +67,14 @@ class WhichCommand extends Command<int> with NameArg {
     }
     final token = results.rest.single;
     final resolver = TargetResolver.locate(results['root'] as String?);
-    final match = _resolve(token, resolver);
+    // A known suffix or prefix stripped for a candidate base name, confirmed
+    // against the wiring — the most specific forms first, the bare token (a
+    // field or folder name) last. Null when nothing wired matches.
+    final match = NamingConvention.resolve(
+      token,
+      isSubstate: resolver.isSubstate,
+      isPage: resolver.isPage,
+    );
 
     if (results.flag('json')) {
       console.out.writeln(
@@ -97,15 +104,4 @@ class WhichCommand extends Command<int> with NameArg {
     console.out.writeln('${match.kind.name}  ${match.name}$via');
     return 0;
   }
-
-  /// Strips a known frx suffix/prefix off [token] to get a candidate base name,
-  /// then confirms it against the wiring. Tries the most specific forms first;
-  /// the bare token (a field or folder name) is the fallback. Returns null when
-  /// nothing wired matches.
-  ResolvedName? _resolve(String token, TargetResolver resolver) =>
-      NamingConvention.resolve(
-        token,
-        isSubstate: resolver.isSubstate,
-        isPage: resolver.isPage,
-      );
 }

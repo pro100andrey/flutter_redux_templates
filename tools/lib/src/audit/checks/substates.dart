@@ -65,7 +65,7 @@ void checkSubstates(FrxWorkspace repo, List<Finding> into) {
   // and — when even that file is gone — what the folder has become.
   for (final dir in repo.substateDirsIn()) {
     final base = p.basename(dir.path);
-    final stateFile = p.join(dir.path, 'models', '${base}_state.dart');
+    final stateFile = SubstateArtifact.stateFileIn(dir.parent, base).path;
     if (!File(stateFile).existsSync()) {
       _checkSubstateCarcass(dir, base, into);
       continue;

@@ -10,6 +10,7 @@ import '../../ast/import_supply.dart' show declaredNamesIn;
 import '../../ast/source_index.dart';
 import '../../ast/workspace_uri.dart';
 import '../../engine/changeset.dart';
+import '../../model/naming_convention.dart';
 import '../../model/page_artifact.dart';
 import '../../model/substate_artifact.dart';
 import '../../redux/app_state_source.dart';
@@ -258,9 +259,17 @@ Token? _openingParen(Token label) {
 }
 
 /// The route auto_route generates for a `@RoutePage()` class, under the
-/// router's `replaceInRouteName: 'PageConnector|Page,Route'`.
-String _routeOf(String className) =>
-    className.replaceFirst(RegExp(r'(PageConnector|Page)$'), 'Route');
+/// router's `replaceInRouteName: 'PageConnector|Page,Route'`: the page's base
+/// as [NamingConvention] reads it off the class, and `Route`. A class that
+/// ends in neither is its own route name.
+String _routeOf(String className) {
+  final (:base, :suffix, kind: _, prefix: _) = NamingConvention.candidatesFor(
+    className,
+  ).first;
+  return suffix == 'PageConnector' || suffix == 'Page'
+      ? '${base}Route'
+      : className;
+}
 
 /// Names each file a removal leaves importing what it deletes, naming what
 /// that declared, or reading what it took off a substate — with what it
