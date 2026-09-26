@@ -7,8 +7,8 @@ import 'package:analyzer/dart/ast/ast.dart';
 ///
 /// A dot shorthand is a member of the type the context expects, with the
 /// type left out; the name after its dot is no more a local than the one
-/// after `Mode.`, and read as one it was followed into a same-named method
-/// of the class that wrote it.
+/// after `Mode.`, and read as one it would be followed into a same-named
+/// method of the class that wrote it.
 ///
 /// Here rather than beside the flow readers because a view-model's `equals`
 /// list asks it too: `user.id` reads `user`, and `id` names nothing in the

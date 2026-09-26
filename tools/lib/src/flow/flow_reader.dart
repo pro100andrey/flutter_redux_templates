@@ -241,8 +241,8 @@ class FlowReader {
   ///
   /// An import naming a file the index does not list is read there: an
   /// app-level action is the one kind that can navigate, and a bare name for
-  /// it lost what it writes and the hop it makes. A bare name when it means
-  /// nothing frx can read.
+  /// it would lose what it writes and the hop it makes. A bare name when it
+  /// means nothing frx can read.
   ({ActionInfo info, bool inferred}) _actionFor(
     DispatchStep step,
     Map<String, File> imports,
@@ -480,7 +480,7 @@ class FlowReader {
   /// directly under the root beside them, by its pubspec's name. A `core/`
   /// holding shared actions, or a barrel re-exporting them, is imported by
   /// name like any of the seven — and left unresolved, every action reached
-  /// through it was matched by name at best and dispatched by nobody at
+  /// through it is matched by name at best and dispatched by nobody at
   /// worst.
   late final Map<String, String> _packages = {
     for (final dir in sourceIndex.directoriesIn(workspace.root))

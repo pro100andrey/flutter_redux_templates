@@ -508,9 +508,9 @@ class DispatchVisitor extends RecursiveAstVisitor<void> {
       target: switch (arg) {
         null => '?',
         _ when opaque => arg.toSource(),
-        // Spelled off what it constructs rather than read as source, which
-        // carried the keyword — `const ResetAction()` is not the name of
-        // anything.
+        // Spelled off what it constructs rather than its source: `const
+        // ResetAction()` is not the name of anything, and a prefix stands in
+        // front of the class however the parser filed it.
         _ when built != null => [
           ?built.prefix,
           built.className,
@@ -576,9 +576,9 @@ class DispatchVisitor extends RecursiveAstVisitor<void> {
   ///
   /// Unresolved, `new SaveAction.clear()` and `new a.SaveAction()` are one
   /// shape — a name, a dot, a name — which the parser files as a prefixed
-  /// type either way, and read as that the class of the first was `clear`.
-  /// The case of the name in front tells them apart, as it does everywhere
-  /// here: a class is type-cased and a prefix is not.
+  /// type either way; taken at its word, the class of the first would be
+  /// `clear`. The case of the name in front tells them apart, as it does
+  /// everywhere here: a class is type-cased and a prefix is not.
   static _Construction _created(ConstructorName c) {
     final type = c.type.name.lexeme;
     final named = c.name?.name;
@@ -632,12 +632,12 @@ class DispatchVisitor extends RecursiveAstVisitor<void> {
   /// The route type [e] constructs — `LogInRoute` for `const LogInRoute()`,
   /// `LogInRoute(id: id)` or `nav.LogInRoute()` — or null when it builds none.
   ///
-  /// Off the tree, like the action a dispatch constructs. Read as text up to
-  /// the first `(`, `next ?? const HomeRoute()` was a route type called
-  /// `next ?? HomeRoute`, a `nextRoute` variable was the page `next`, and an
-  /// import prefix stayed glued to the class — and casing any of them threw.
-  /// A target that is not a construction is not a route frx can name; the
-  /// hop is kept, with nowhere to point, and the graph says why.
+  /// Off the tree, like the action a dispatch constructs, because the text
+  /// says too much: `next ?? const HomeRoute()` ends in `Route` before its
+  /// first `(`, so does a `nextRoute` variable, and an import prefix is not
+  /// part of the class. A target that is not a construction is not a route
+  /// frx can name; the hop is kept, with nowhere to point, and the graph
+  /// says why.
   static String? _routeTypeOf(Expression e) => switch (_constructionOf(e)) {
     (:final className, constructor: _, prefix: _)
         when className.endsWith('Route') =>

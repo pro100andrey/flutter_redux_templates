@@ -378,8 +378,8 @@ class PageFlow {
   /// A spelling is not an identity across regions: each resolves its
   /// dispatches through its own imports, so a `SetEmailAction` in the log-in
   /// region and one in the sign-up region may be two actions. Keyed by
-  /// spelling alone, the second region was drawn doing what the first one's
-  /// does, beside a graph that knew better.
+  /// spelling alone, the second region would be drawn doing what the first
+  /// one's does, beside a graph that knows better.
   String actionKeyOf(UseCase useCase, DispatchStep step) =>
       actionKeys[(useCase.owner, step.target)] ?? step.target;
 
