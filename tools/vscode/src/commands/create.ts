@@ -4,7 +4,7 @@
 // these; the FRX overlay and "New here" menu delegate to them.
 import * as vscode from 'vscode';
 
-import { KINDS, PACKAGES, type Kind, type PackageDir } from '../generated/contract';
+import { KINDS, LAYOUT, PACKAGES, type Kind, type PackageDir } from '../generated/contract';
 
 import type { App } from '../app';
 import * as config from '../config';
@@ -119,12 +119,12 @@ export async function addPage(app: App): Promise<void> {
   if (!res) return;
 
   // The page (ui) is the dumb widget you flesh out first; open it.
-  const pageFile = queries.createdFile(res.stdout, targetDir, '_page.dart');
+  const pageFile = queries.createdFile(res.stdout, targetDir, LAYOUT.pageSuffix);
   await ui.open(pageFile);
 
   // auto_route generates the route class in the app package; find it via the
   // connector frx just wrote.
-  const connectorFile = queries.createdFile(res.stdout, targetDir, '_page_connector.dart');
+  const connectorFile = queries.createdFile(res.stdout, targetDir, LAYOUT.connectorSuffix);
   await scaffold.maybeRunBuildRunner({
     packageRoot: connectorFile && paths.findPackageRoot(connectorFile),
     kind: 'page',
@@ -374,8 +374,8 @@ export async function addTabs(app: App): Promise<void> {
   if (!res) return;
 
   // Open the first tab page to flesh out; run build_runner in the app package.
-  await ui.open(queries.createdFile(res.stdout, targetDir, '_page.dart'));
-  const connectorFile = queries.createdFile(res.stdout, targetDir, '_page_connector.dart');
+  await ui.open(queries.createdFile(res.stdout, targetDir, LAYOUT.pageSuffix));
+  const connectorFile = queries.createdFile(res.stdout, targetDir, LAYOUT.connectorSuffix);
   await scaffold.maybeRunBuildRunner({
     packageRoot: connectorFile && paths.findPackageRoot(connectorFile),
     kind: 'tabs',
@@ -436,7 +436,7 @@ const WIDGET_KINDS: KindPick[] = KINDS.widget.map((value) => ({ value, ...WIDGET
 /** The single-file scaffolders, each with its own command identity. */
 const SIMPLE_SCAFFOLDS = {
   widget: { cmd: 'add-widget', widget: true, open: '.dart' },
-  connector: { cmd: 'add-connector', open: '_connector.dart' },
+  connector: { cmd: 'add-connector', open: LAYOUT.widgetConnectorSuffix },
   model: { cmd: 'add-model', serializable: true, buildRunner: true, open: '.dart' },
   enum: { cmd: 'add-enum', values: true, open: '.dart' },
   service: { cmd: 'add-service', open: '.dart' },

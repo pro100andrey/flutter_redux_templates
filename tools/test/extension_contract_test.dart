@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/command_runner.dart';
 import 'package:tools/src/scaffold/package_scaffold.dart';
+import 'package:tools/src/workspace/frx_workspace.dart';
 
 /// The contract between the CLI and the VS Code extension, checked from the
 /// side that owns it.
@@ -260,31 +261,62 @@ void main() {
 
   test('the editor keeps no second statement of the file layout', () {
     // `codelens.ts` matched `\\connectors\\(\\w+)_page_connector.dart` and
-    // joined `ui/lib/pages` by hand. Renaming a directory in Dart does not
-    // break that — the lens just stops appearing, on a provider nobody re-tests
-    // after moving a folder. It reads `LAYOUT` now, which this pins.
-    final codelens = File(
-      p.join(vscode.path, 'src', 'codelens.ts'),
-    ).readAsStringSync();
+    // joined `ui/lib/pages` by hand; the folder watchers globbed
+    // `business/lib/redux/**`; an error message spelled the marker out.
+    // Renaming a directory in Dart breaks none of that — the lens stops
+    // appearing, the tree stops refreshing — on providers nobody re-tests
+    // after moving a folder. They read `LAYOUT` and `MARKER_PATH`, and this
+    // pins it across the whole of `src/`, the generated contract aside.
     //
-    // The file's own header still *describes* the three shapes in prose, which
-    // is what a header is for, so this looks for the code forms only: a joined
-    // path and a regex literal, neither of which reads as English.
-    for (final literal in const [
-      "'ui', 'lib', 'pages'",
-      "'app', 'lib', 'connectors'",
-      r'_page_connector\.dart',
-      r'_state\.dart',
-    ]) {
+    // Code only. Comment lines are dropped first: a header that *describes*
+    // the shapes in prose is what a header is for, and none of the forms
+    // below reads as English.
+    final forms = <String, RegExp>{
+      'a joined layout path': RegExp("'(?:ui|app|business)', 'lib'"),
+      'a slashed layout path': RegExp('[\'"`](?:ui|app|business)/lib\\b'),
+      'a layout suffix': RegExp(
+        '[\'"`]_(?:page_connector|page|state|connector)\\.dart[\'"`]',
+      ),
+      'a layout suffix, escaped for a regex': RegExp(
+        r'_(?:page_connector|page|state|connector)\\+\.dart',
+      ),
+      "the state model's folder": RegExp(r'''['"`]models['"`/]|\}models\\'''),
+      'the marker': RegExp(RegExp.escape(FrxWorkspace.marker)),
+    };
+    final generated = p.join(vscode.path, 'src', 'generated');
+    final files = Directory(p.join(vscode.path, 'src'))
+        .listSync(recursive: true)
+        .whereType<File>()
+        .where((f) => f.path.endsWith('.ts') && !p.isWithin(generated, f.path));
+    for (final file in files) {
+      final code = file
+          .readAsLinesSync()
+          .where((line) {
+            final t = line.trimLeft();
+            return !t.startsWith('//') &&
+                !t.startsWith('*') &&
+                !t.startsWith('/*');
+          })
+          .join('\n');
+      final name = p.relative(file.path, from: vscode.path);
+      for (final MapEntry(key: what, value: form) in forms.entries) {
+        expect(
+          form.hasMatch(code),
+          isFalse,
+          reason:
+              '$name spells out $what (${form.firstMatch(code)?[0]}) instead '
+              "of reading the generated contract — the layout is the CLI's "
+              'to state.',
+        );
+      }
+    }
+    for (final reader in ['codelens.ts', 'session.ts']) {
       expect(
-        codelens,
-        isNot(contains(literal)),
-        reason:
-            'codelens.ts spells out "$literal" instead of reading LAYOUT — '
-            "the layout is the CLI's to state.",
+        File(p.join(vscode.path, 'src', reader)).readAsStringSync(),
+        contains('LAYOUT.'),
+        reason: '$reader has stopped reading LAYOUT — nothing left to check',
       );
     }
-    expect(codelens, contains('LAYOUT.'));
   });
 
   test('the editor keeps no copy of the non-substate folder list', () {

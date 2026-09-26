@@ -74,7 +74,7 @@ export class FrxLensProvider implements vscode.CodeLensProvider {
   constructor(private readonly root: string) {
     const sep = path.sep;
     this._state = new RegExp(
-      `\\${sep}${leafOf(LAYOUT.redux)}\\${sep}([a-z0-9_]+)\\${sep}models\\${sep}\\1${escaped(LAYOUT.stateSuffix)}$`,
+      `\\${sep}${leafOf(LAYOUT.redux)}\\${sep}([a-z0-9_]+)\\${sep}${escaped(LAYOUT.stateDir)}\\${sep}\\1${escaped(LAYOUT.stateSuffix)}$`,
     );
     this._connector = new RegExp(
       `\\${sep}${leafOf(LAYOUT.connectors)}\\${sep}(\\w+)${escaped(LAYOUT.connectorSuffix)}$`,

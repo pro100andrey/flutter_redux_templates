@@ -7,7 +7,7 @@
 // re-spawning frx and re-parsing its output.
 import * as path from 'path';
 
-import { EXIT } from './generated/contract';
+import { EXIT, LAYOUT } from './generated/contract';
 import type { ChangeOp, EdgeKind, FixId, NodeKind } from './generated/contract';
 import * as frx from './frx';
 import type { Invocation } from './frx';
@@ -375,5 +375,5 @@ export function createdFile(stdout: string, baseDir: string, suffix: string): st
 
 /** The `_state.dart` file frx just wrote (the substate file you edit next). */
 export function createdStateFile(stdout: string, baseDir: string): string | null {
-  return createdFile(stdout, baseDir, '_state.dart');
+  return createdFile(stdout, baseDir, LAYOUT.stateSuffix);
 }

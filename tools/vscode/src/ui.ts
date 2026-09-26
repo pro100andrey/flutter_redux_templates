@@ -7,7 +7,7 @@
 // gate.
 import * as vscode from 'vscode';
 
-import { KINDS } from './generated/contract';
+import { KINDS, LAYOUT, MARKER_PATH } from './generated/contract';
 import * as frx from './frx';
 import type { Invocation, RunResult } from './frx';
 import * as naming from './naming';
@@ -111,7 +111,7 @@ export async function resolveTarget(
   if (!targetDir) {
     vscode.window.showErrorMessage(
       vscode.workspace.workspaceFolders?.length
-        ? 'FRX: no frx project here (looked for app/lib/navigation/app_router.dart).'
+        ? `FRX: no frx project here (looked for ${MARKER_PATH}).`
         : 'FRX: open a folder with a frx project first.',
     );
     return null;
@@ -348,7 +348,7 @@ export async function pickDir(
   if (!known) {
     return vscode.window.showInputBox({
       title: 'FRX — widget folder',
-      prompt: 'Folder under ui/lib to write into',
+      prompt: `Folder under ${LAYOUT.ui} to write into`,
       placeHolder: 'inputs',
       ignoreFocusOut: true,
       validateInput: dirError,

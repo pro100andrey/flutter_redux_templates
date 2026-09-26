@@ -11,6 +11,7 @@
 // watch kept building a project that was no longer open. So there is one answer
 // to "which project" — `paths.findWorkspaceRoot()` — and one owner of what
 // depends on it: when the answer changes, the session is replaced whole.
+import * as path from 'path';
 import * as vscode from 'vscode';
 
 import { FrxCodeActionProvider } from './code_actions';
@@ -22,6 +23,7 @@ import { FrxRenameProvider } from './rename_provider';
 import { FrxTreeProvider } from './tree';
 import * as upgradeCheck from './upgrade_check';
 import { FrxWatch } from './watch';
+import { LAYOUT, MARKER_PATH } from './generated/contract';
 
 /** What a session is, as far as whoever holds it is concerned. */
 export interface Session extends vscode.Disposable {
@@ -160,15 +162,18 @@ export class ProjectSession implements Session {
    * `build_runner` output is the exception, dropped by name: a cycle writes
    * dozens of files and each re-read the graph and re-ran the audit. What a
    * cycle changes arrives once instead, through the watch's `onBuilt`.
+   *
+   * The directories are the CLI's, through the contract: the state, the
+   * router the marker names, and the connectors.
    */
   private _watchSources(): vscode.Disposable[] {
     const onFsEvent = (uri: vscode.Uri) => {
       if (!isGenerated(uri.fsPath)) this._refresh.soon();
     };
     const out: vscode.Disposable[] = [];
-    for (const pattern of ['business/lib/redux/**', 'app/lib/navigation/**', 'app/lib/connectors/**']) {
+    for (const dir of [LAYOUT.redux, path.posix.dirname(MARKER_PATH), LAYOUT.connectors]) {
       const watcher = vscode.workspace.createFileSystemWatcher(
-        new vscode.RelativePattern(this.root, pattern),
+        new vscode.RelativePattern(this.root, `${dir}/**`),
       );
       watcher.onDidCreate(onFsEvent);
       watcher.onDidChange(onFsEvent);
