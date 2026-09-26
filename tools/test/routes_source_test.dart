@@ -342,5 +342,23 @@ void _routeSubclassTests() {
       expect(unwired.source, contains('ProfileRoute.page'));
       expectParses(unwired.source);
     });
+
+    test('a page registered twice loses both registrations', () {
+      // `add-page details` then `add-tabs shell --tab details …`: the first
+      // registration went and the nested one stayed, naming a connector the
+      // removal had deleted.
+      final source = _sourceOf('''
+    AutoRoute(page: DetailsRoute.page, path: '/details'),
+    AutoRoute(page: ShellRoute.page, path: '/shell', children: [
+      AutoRoute(page: DetailsRoute.page, path: 'details'),
+      AutoRoute(page: FeedRoute.page, path: 'feed'),
+    ]),
+''');
+      final unwired = _unwire(source, 'DetailsRoute');
+      expect(unwired.found, isTrue);
+      expect(unwired.source, isNot(contains('DetailsRoute')));
+      expect(unwired.source, contains('FeedRoute.page'));
+      expectParses(unwired.source);
+    });
   });
 }

@@ -98,19 +98,24 @@ Iterable<PageRouteNode> _pageRoutesIn(
   }
 }
 
-/// The route in [list] — at any depth — that registers [routeType], or null
-/// when none does.
+/// The first route in [list] — at any depth — that registers [routeType], or
+/// null when none does.
 ///
 /// Exact match on the `page:` argument — a substring `contains` would treat
 /// `ProfileRoute` as already-wired when `UserProfileRoute` is registered.
-PageRouteNode? registeredRoute(ListLiteral list, String routeType) {
-  for (final route in _pageRoutesIn(list)) {
-    if (route.routeType == routeType) {
-      return route;
-    }
-  }
-  return null;
-}
+PageRouteNode? registeredRoute(ListLiteral list, String routeType) =>
+    registrationsOf(list, routeType).firstOrNull;
+
+/// Every route in [list], at any depth, that registers [routeType].
+///
+/// A page can be registered more than once — `add-page` puts it at the top
+/// level and `add-tabs --tab` nests it under a shell as well — and an
+/// unwiring that took the first alone left the other naming a connector the
+/// same removal deleted.
+List<PageRouteNode> registrationsOf(ListLiteral list, String routeType) => [
+  for (final route in _pageRoutesIn(list))
+    if (route.routeType == routeType) route,
+];
 
 /// The routes [list] registers, in source order.
 ///
@@ -177,13 +182,17 @@ String? _joinPath(String? parentPath, String? own, {required bool nested}) {
 }
 
 /// Whether any page route in [list] (or its nested `children`) other than
-/// [except] and what it nests has a `path` with a `:` param segment — the sole
-/// reason `app_router.dart` imports Flutter, so it gates pruning that import
-/// on removal.
-bool anyParamPath(ListLiteral list, {PageRouteNode? except}) {
+/// those in [except] and what they nest has a `path` with a `:` param segment
+/// — the sole reason `app_router.dart` imports Flutter, so it gates pruning
+/// that import on removal.
+bool anyParamPath(
+  ListLiteral list, {
+  Iterable<PageRouteNode> except = const [],
+}) {
+  final gone = {for (final route in except) route.element};
   bool leaving(PageRouteNode route) {
     for (PageRouteNode? at = route; at != null; at = at.parent) {
-      if (except != null && identical(at.element, except.element)) {
+      if (gone.contains(at.element)) {
         return true;
       }
     }

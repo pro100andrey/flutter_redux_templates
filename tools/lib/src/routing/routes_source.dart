@@ -250,12 +250,13 @@ class RoutesSource extends FileSource {
     );
   }
 
-  /// Removes a page from `AppRouter`: drops its
-  /// `AutoRoute(page: <routeType> .page, …)` entry, the import that resolves to
-  /// [connector], and `<routeType>.name` from the guard's `_authArea` set when
-  /// present. The inverse of [wirePage]; `found: false` when no such route is
-  /// registered. A removed entry carrying nested `children` (a tab shell) is
-  /// flagged so the caller can note the child pages were left in place.
+  /// Removes a page from `AppRouter`: drops every
+  /// `AutoRoute(page: <routeType> .page, …)` entry — top-level and nested
+  /// under a shell alike — the import that resolves to [connector], and
+  /// `<routeType>.name` from the guard's `_authArea` set when present. The
+  /// inverse of [wirePage]; `found: false` when no such route is registered. A
+  /// removed entry carrying nested `children` (a tab shell) is flagged so the
+  /// caller can note the child pages were left in place.
   RouteUnwireResult unwirePage({
     required String routeType,
     required File connector,
@@ -264,18 +265,27 @@ class RoutesSource extends FileSource {
     final (source: content, :unit) = snapshotToEdit;
     final list = _routesList(unit);
 
-    final registered = registeredRoute(list, routeType);
-    if (registered == null) {
+    // Nested inside another of the same route's registrations, an entry goes
+    // with that one: removed twice, the two splices would overlap.
+    final registered = registrationsOf(list, routeType);
+    final outermost = [
+      for (final route in registered)
+        if (!_nestedIn(route, registered)) route,
+    ];
+    if (outermost.isEmpty) {
       return RouteUnwireResult.absent(content);
     }
 
-    final entry = registered.element;
-
-    final edits = <Edit>[removeListItem(content, entry)];
-    final changes = <String>['route $routeType'];
+    final edits = removeListItems(content, [
+      for (final route in outermost) route.element,
+    ]);
+    final twice = outermost.length > 1;
+    final changes = <String>[
+      'route $routeType${twice ? ' (${outermost.length} registrations)' : ''}',
+    ];
     final warnings = <String>[];
 
-    if (namedArgumentIn(registered.args, 'children') != null) {
+    if (outermost.any((r) => namedArgumentIn(r.args, 'children') != null)) {
       warnings.add(
         '$routeType has nested children (a tab shell) — its child tab pages '
         'and '
@@ -313,7 +323,7 @@ class RoutesSource extends FileSource {
     final materialImport = importNamed(imports, _material);
     if (materialImport != null &&
         !identical(materialImport, imp) &&
-        !anyParamPath(list, except: registered)) {
+        !anyParamPath(list, except: outermost)) {
       edits.add(removeDirective(content, materialImport));
       changes.add("import '$_material'");
     }
@@ -327,6 +337,16 @@ class RoutesSource extends FileSource {
   }
 
   static const _material = 'package:flutter/material.dart';
+
+  /// Whether [route] sits under one of [others] other than itself.
+  static bool _nestedIn(PageRouteNode route, List<PageRouteNode> others) {
+    for (var at = route.parent; at != null; at = at.parent) {
+      if (others.any((o) => identical(o.element, at!.element))) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   /// The `[...]` literal returned by `AppRouter`'s `routes` getter.
   ListLiteral _routesList(CompilationUnit unit) {
