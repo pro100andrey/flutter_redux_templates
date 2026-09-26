@@ -123,45 +123,14 @@ class _GraphRead {
   // ---- actions ------------------------------------------------------
   void _addActions() {
     for (final a in actions.all) {
-      final node = _actionNode(a);
       // An action's substate is the folder it sits in, and nothing about the
-      // folder says `AppState` still composes it. Emitted as it was, the node
-      // named a substate no consumer could find — the Map folded its edges
-      // onto a row that was not there and threw on its first draw — and the
-      // graph said nothing about why. The node stays, since the file is real
-      // and something may dispatch it, but it belongs to no substate, and the
-      // gap says what happened: the doctor's own orphan finding, in the graph.
-      if (!graph.hasSubstate(a.substate)) {
-        graph
-          ..addNode(
-            GraphNode(
-              id: a.id,
-              kind: NodeKind.action,
-              name: a.info.className,
-              file: a.file,
-              line: node.line,
-              column: node.column,
-              fields: node.fields,
-            ),
-          )
-          ..unresolved.add(
-            Unresolved(
-              kind: 'orphan-substate',
-              owner: a.id,
-              at: a.file,
-              expr: a.info.className,
-              why:
-                  'declared under redux/${a.substate}/, which AppState does '
-                  'not compose — an orphan folder. `frx doctor --fix` removes '
-                  'it; `frx add-substate ${a.substate}` wires it in.',
-            ),
-          );
-        if (a.isMain) {
-          graph.own(a.file, a.id);
-        }
-        continue;
-      }
-      graph.addNode(node);
+      // folder says `AppState` still composes it. Named after a substate no
+      // consumer can find, the node would fold its edges onto a row that is
+      // not there. It stays, since the file is real and something may
+      // dispatch it, but it belongs to no substate, and the gap says what
+      // happened: the doctor's own orphan finding, in the graph.
+      final composed = graph.hasSubstate(a.substate);
+      graph.addNode(_actionNode(a, composed: composed));
       // The file is owned by its main action alone. A file holding several
       // is swept once for what it reads, and the sweep attributes by file —
       // so the file's name is the owner, and the others are reached by class
@@ -169,9 +138,22 @@ class _GraphRead {
       if (a.isMain) {
         graph.own(a.file, a.id);
       }
-      // One edge per substate touched, off the structured writes. This used to
-      // split the display string back apart on the `', '` the renderer joined
-      // it with.
+      if (!composed) {
+        graph.unresolved.add(
+          Unresolved(
+            kind: 'orphan-substate',
+            owner: a.id,
+            at: a.file,
+            expr: a.info.className,
+            why:
+                'declared under redux/${a.substate}/, which AppState does '
+                'not compose — an orphan folder. `frx doctor --fix` removes '
+                'it; `frx add-substate ${a.substate}` wires it in.',
+          ),
+        );
+        continue;
+      }
+      // One edge per write, labelled with the place written.
       for (final w in a.info.writes) {
         if (!graph.hasSubstate(w.substate)) {
           continue;
@@ -272,32 +254,46 @@ class _GraphRead {
 
   final _opaqueSeen = <String>{};
 
+  /// One `dispatches` edge from [from] per step that dispatches an action,
+  /// each resolved against [imports] — the action files [at], the file
+  /// holding the dispatches, imports. Navigation is the route map's.
+  void _dispatchEdges(
+    String from,
+    Iterable<DispatchStep> steps,
+    Map<String, File> imports,
+    String at, {
+    String? via,
+  }) {
+    for (final step in steps) {
+      if (step.isNavigation) {
+        continue;
+      }
+      final to = _dispatchTarget(
+        step,
+        imports[step.className],
+        at,
+        owner: from,
+      );
+      if (to == null) {
+        continue;
+      }
+      graph.addEdge(
+        GraphEdge(
+          from: from,
+          to: to.id,
+          inferred: to.inferred,
+          kind: .dispatches,
+          via: via,
+          condition: step.condition,
+        ),
+      );
+    }
+  }
+
   // ---- cascades: an action dispatching another ----------------------
   void _addCascades() {
     for (final a in actions.all) {
-      for (final step in a.info.dispatches) {
-        if (step.isNavigation) {
-          continue;
-        }
-        final to = _dispatchTarget(
-          step,
-          a.imports[step.className],
-          a.file,
-          owner: a.id,
-        );
-        if (to == null) {
-          continue;
-        }
-        graph.addEdge(
-          GraphEdge(
-            from: a.id,
-            to: to.id,
-            inferred: to.inferred,
-            kind: .dispatches,
-            condition: step.condition,
-          ),
-        );
-      }
+      _dispatchEdges(a.id, a.info.dispatches, a.imports, a.file);
     }
   }
 
@@ -379,31 +375,7 @@ class _GraphRead {
         final imports = file == null
             ? const <String, File>{}
             : flowReader.dispatchesIn(File(file)).actionFiles;
-        for (final step in useCase.steps) {
-          if (step.isNavigation) {
-            continue;
-          }
-
-          final to = _dispatchTarget(
-            step,
-            imports[step.className],
-            at,
-            owner: id,
-          );
-          if (to == null) {
-            continue;
-          }
-          graph.addEdge(
-            GraphEdge(
-              from: id,
-              to: to.id,
-              inferred: to.inferred,
-              kind: .dispatches,
-              via: useCase.label,
-              condition: step.condition,
-            ),
-          );
-        }
+        _dispatchEdges(id, useCase.steps, imports, at, via: useCase.label);
       }
     }
   }
@@ -428,29 +400,7 @@ class _GraphRead {
           ),
         )
         ..own(file.path, id);
-      for (final step in read.steps) {
-        if (step.isNavigation) {
-          continue;
-        }
-        final to = _dispatchTarget(
-          step,
-          read.actionFiles[step.className],
-          file.path,
-          owner: id,
-        );
-        if (to == null) {
-          continue;
-        }
-        graph.addEdge(
-          GraphEdge(
-            from: id,
-            to: to.id,
-            inferred: to.inferred,
-            kind: .dispatches,
-            condition: step.condition,
-          ),
-        );
-      }
+      _dispatchEdges(id, read.steps, read.actionFiles, file.path);
     }
   }
 
@@ -1121,12 +1071,13 @@ class _Consumer {
   late final Set<String> imports = _reader.importedFilesOf(unit, file.parent);
 }
 
-/// The node for [a], under the substate its folder names.
-GraphNode _actionNode(GraphAction a) => GraphNode(
+/// The node for [a] — under the substate its folder names when `AppState`
+/// [composed] it, else under none.
+GraphNode _actionNode(GraphAction a, {required bool composed}) => GraphNode(
   id: a.id,
   kind: NodeKind.action,
   name: a.info.className,
-  substate: a.substate,
+  substate: composed ? a.substate : null,
   file: a.file,
   line: a.sharesFile ? a.info.line : null,
   column: a.sharesFile ? a.info.column : null,
