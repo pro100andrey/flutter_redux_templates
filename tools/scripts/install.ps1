@@ -238,9 +238,22 @@ param(
         Write-Host ''
         Write-Host "frx $Version installed — run 'frx --help'"
       } elseif ($NoModifyPath) {
+        # Lines to paste, so they must be right wherever they land — which the
+        # familiar `setx PATH "<dir>;%PATH%"` is nowhere: PowerShell keeps
+        # `%PATH%` literal, so the user PATH becomes that one entry and every
+        # other is lost; cmd expands it to the machine and user PATH combined,
+        # copies the machine half into the user's for good, and setx cuts the
+        # result at 1024 characters. So what is printed is the branch below,
+        # by hand: the User value alone, read unexpanded, written back as
+        # REG_EXPAND_SZ, then the broadcast new terminals need.
+        $literal = $Dir -replace "'", "''"
         Write-Host ''
-        Write-Host "frx $Version installed, but $Dir is not on your PATH. Add it:"
-        Write-Host "    setx PATH `"$Dir;%PATH%`""
+        Write-Host "frx $Version installed, but $Dir is not on your PATH. To add it, run in PowerShell:"
+        Write-Host "    `$k = [Microsoft.Win32.Registry]::CurrentUser.CreateSubKey('Environment')"
+        Write-Host "    `$p = `$k.GetValue('Path', '', 'DoNotExpandEnvironmentNames').TrimEnd(';')"
+        Write-Host "    `$k.SetValue('Path', ((@(`$p, '$literal') -ne '') -join ';'), 'ExpandString'); `$k.Close()"
+        Write-Host "    [Environment]::SetEnvironmentVariable('FRX_INSTALLER', '1', 'User'); [Environment]::SetEnvironmentVariable('FRX_INSTALLER', `$null, 'User')"
+        Write-Host 'then open a new terminal. Running this installer without -NoModifyPath does the same.'
       } else {
         # The *user* PATH, never the machine one: this install is per-user and
         # does not run elevated. Read-modify-write of the User value only —
