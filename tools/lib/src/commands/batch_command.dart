@@ -180,7 +180,7 @@ class BatchCommand extends Command<int> {
       repoRoot: repo.root,
       report: !asJson,
     );
-    final built = await _runBuilds(
+    final (:build, :code) = await _runBuilds(
       transaction,
       enabled: results.flag('build-runner'),
       report: !asJson,
@@ -188,12 +188,15 @@ class BatchCommand extends Command<int> {
 
     console.out.writeln(
       asJson
-          ? report.render(applied: true, build: built)
+          ? report.render(applied: true, build: build)
           : '${_humanPlan(intents, report, repo)}\n'
                 '✓ ${intents.length} intent(s), '
                 '${transaction.written.length} file(s) written.',
     );
-    return 0;
+    // The build's code, as a single command returns it: the batch is applied
+    // either way, and what a script reads off the exit is whether the codegen
+    // after it worked.
+    return code;
   }
 
   /// The build step as a planned result, so the two states are one shape.
@@ -211,15 +214,16 @@ class BatchCommand extends Command<int> {
     return byPackage;
   }
 
-  /// Runs each package's build once, and reports the first that mattered.
-  Future<BuildReport?> _runBuilds(
+  /// Runs each package's build once, stopping at the first that fails, and
+  /// reports what they did with the exit code of the one that failed.
+  Future<({BuildReport? build, int code})> _runBuilds(
     WriteTransaction transaction, {
     required bool enabled,
     required bool report,
   }) async {
     final byPackage = _byPackage(transaction);
     if (byPackage.isEmpty) {
-      return null;
+      return (build: null, code: 0);
     }
     final steps = byPackage.values.toList();
     // `ran` and `handedToWatch` are aggregated rather than taken from the first
@@ -230,18 +234,28 @@ class BatchCommand extends Command<int> {
     var ran = false;
     var handedToWatch = false;
     int? watchPid;
+    var code = 0;
     for (final step in steps) {
       final built = await runBuild(step, enabled: enabled, report: report);
       ran |= built.ran;
       handedToWatch |= built.handedToWatch;
       watchPid ??= built.watchPid;
+      // A package built on one that failed would fail on its account, and bury
+      // the first failure under its own.
+      if (built.code != 0) {
+        code = built.code;
+        break;
+      }
     }
     return (
-      package: steps.first.packageRoot,
-      command: buildCommandLine(steps.first),
-      ran: ran,
-      handedToWatch: handedToWatch,
-      watchPid: watchPid,
+      build: (
+        package: steps.first.packageRoot,
+        command: buildCommandLine(steps.first),
+        ran: ran,
+        handedToWatch: handedToWatch,
+        watchPid: watchPid,
+      ),
+      code: code,
     );
   }
 

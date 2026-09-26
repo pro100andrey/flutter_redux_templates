@@ -4,6 +4,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/command_runner.dart';
+import 'package:tools/src/engine/dart_process.dart';
 import 'package:tools/src/util/console.dart';
 
 import 'support/fixture.dart';
@@ -497,6 +498,37 @@ void main() {
       jsonDecode(applied.stdout) as Map<String, Object?>,
     );
   });
+
+  test('a build that fails fails the batch', () async {
+    // The files are written either way; what the exit code owes a script is
+    // whether the codegen after them worked, as it does for a single command.
+    final bin = Directory.systemTemp.createTempSync('frx_batch_dart_');
+    addTearDown(() => bin.deleteSync(recursive: true));
+    final dart = File(p.join(bin.path, 'dart'))
+      ..writeAsStringSync('#!/bin/sh\n[ "\$1" = run ] && exit 3\nexit 0\n');
+    Process.runSync('chmod', ['+x', dart.path]);
+
+    final r = await withDartTool(
+      DartTool(dart.path),
+      () => batch([
+        declare([
+          {
+            'command': 'add-substate',
+            'args': ['cart'],
+          },
+        ]),
+        '--build-runner',
+        '--no-format',
+      ]),
+    );
+
+    expect(r.exitCode, 3, reason: r.stderr);
+    expect(
+      fx.file('business/lib/redux/cart/models/cart_state.dart').existsSync(),
+      isTrue,
+      reason: 'a failed build unwinds nothing — the batch was applied',
+    );
+  }, testOn: 'posix');
 
   test('codegen runs once for the batch, not once per intent', () async {
     // Two intents whose artifacts need generating in the same package. Without
