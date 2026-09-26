@@ -5,7 +5,6 @@ import '../engine/changeset.dart';
 import '../model/page_artifact.dart';
 import '../routing/routes_source.dart';
 import '../scaffold/page_scaffold.dart';
-import '../util/dart_names.dart';
 import '../workspace/frx_workspace.dart';
 import 'wiring.dart';
 import 'writing_command.dart';
@@ -74,11 +73,24 @@ class AddPageCommand extends WritingCommand {
         switch (parseSpec(
           raw,
           label: '--param',
-          taken: DartNames.widgetMembers,
+          taken: PageScaffold.takenParams,
         )) {
           (final name, final type) => (name: name.camel, type: type),
         },
     ];
+    // One field per name, however it was spelled: `user_id` and `userId` are
+    // both `userId`, and two of them are two fields, two constructor
+    // parameters and a path with the segment twice.
+    final given = <String, String>{};
+    for (final (i, raw) in (results['param'] as List<String>).indexed) {
+      if (given[params[i].name] case final first?) {
+        usageException(
+          '--param "$raw" and --param "$first" are both the field '
+          '"${params[i].name}". Give each param its own name.',
+        );
+      }
+      given[params[i].name] = raw;
+    }
 
     final source = RoutesSource.of(repo);
 

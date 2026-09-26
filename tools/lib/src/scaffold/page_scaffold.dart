@@ -1,4 +1,5 @@
 import '../model/page_artifact.dart';
+import '../util/dart_names.dart';
 import 'artifact_templates.dart';
 
 /// A typed route parameter, e.g. `(name: 'id', type: 'int')` → `/…/:id`.
@@ -24,6 +25,21 @@ class PageScaffold {
 
   final PageArtifact artifact;
   final List<PageParam> params;
+
+  /// What a param's name would sit beside: the members every widget has, and
+  /// the names the two templates bind where a param is read.
+  ///
+  /// The connector passes each param on inside
+  /// `builder: (context, vm) => …Page(id: id)`, so a param called `vm` hands
+  /// the page the `_Vm`, and the page shows each one inside
+  /// `build(BuildContext context)`, where `context` is not the field.
+  static const Map<String, String> takenParams = {
+    ...DartNames.widgetMembers,
+    'vm': "the connector builder's view-model parameter",
+    'context':
+        "the BuildContext parameter of build() and of the connector's "
+        'builder',
+  };
 
   /// The page as a reader sees it — in its title and its placeholder.
   String get _title => artifact.name.pascal;
