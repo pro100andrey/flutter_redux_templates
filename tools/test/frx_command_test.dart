@@ -2,6 +2,7 @@ import 'package:args/command_runner.dart';
 import 'package:test/test.dart';
 import 'package:tools/src/command_runner.dart';
 import 'package:tools/src/commands/frx_command.dart';
+import 'package:tools/src/commands/options.dart';
 import 'package:tools/src/scaffold/artifact_templates.dart';
 import 'package:tools/src/util/casing.dart';
 
@@ -129,6 +130,21 @@ void _optionWiringTests() {
           contains('root'),
           reason: '${c.name} emits --json',
         );
+      }
+    });
+
+    test('--root is described by the shared text', () {
+      // The string is shared so it cannot drift, and `list-substates` still
+      // spelled its own — the case `options.dart` names as the reason. The
+      // one command that only accepts a root says so in the other shared line.
+      for (final c in commands) {
+        if (c.argParser.options['root'] case final root?) {
+          expect(
+            root.help,
+            anyOf(kRootHelp, kRootAcceptedHelp),
+            reason: '${c.name} --root',
+          );
+        }
       }
     });
 

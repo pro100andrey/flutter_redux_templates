@@ -6,6 +6,7 @@ import '../model/substate_artifact.dart';
 import '../redux/app_state_source.dart';
 import '../util/console.dart';
 import 'inventory.dart';
+import 'options.dart';
 
 /// Lists the substates currently composed into `AppState`, read via AST.
 ///
@@ -21,12 +22,7 @@ class ListSubstatesCommand extends Command<int> {
         negatable: false,
         help: 'Emit JSON ({substates:[{field,type,file}]}) instead of a table.',
       )
-      ..addOption(
-        'root',
-        help:
-            'Repo root to search from. Defaults to walking up from the current '
-            'directory until app_state.dart is found.',
-      );
+      ..addOption('root', help: kRootHelp);
   }
 
   @override
