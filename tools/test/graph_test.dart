@@ -8,6 +8,7 @@ import 'package:tools/src/flow/flow_model.dart' show StateFieldLabel;
 import 'package:tools/src/flow/route_map.dart';
 import 'package:tools/src/graph/graph_model.dart';
 import 'package:tools/src/graph/graph_reader.dart';
+import 'package:tools/src/graph/selector_reader.dart';
 import 'package:tools/src/graph/state_reads.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
 
@@ -2530,6 +2531,61 @@ class AppRouter extends RootStackRouter {
         ),
         isTrue,
       );
+    });
+  });
+
+  group('the selector catalog', () {
+    // A selector is declared on a type and called through a substate; the
+    // catalog is the join, and every `uses` edge is read through it.
+    SelectorCatalog read({List<String> substates = const ['eCommerce']}) =>
+        SelectorCatalog.of(
+          parseString(
+            content: '''
+mixin Selectors {
+  AppState get state;
+  SelectECommerce get eCommerce => SelectECommerce(state);
+}
+
+extension type SelectECommerce(AppState _state) implements Selector {
+  int get total => _state.eCommerce.total;
+  bool get isEmpty => total == 0;
+}
+
+extension SelectComposites on Selectors {
+  bool get canCheckOut => !eCommerce.isEmpty;
+}
+''',
+          ).unit,
+          substates: substates,
+        );
+
+    test('files a selector under the substate the spine names', () {
+      // Casing `SelectECommerce` back into a field gives `ecommerce`; the
+      // spine says `eCommerce`.
+      final c = read();
+      final total = c.selectors.firstWhere((s) => s.getter == 'total');
+      expect(c.substateOf(total), 'eCommerce');
+    });
+
+    test('calls one on a substate through it, a composite bare', () {
+      expect(read().callSites, {
+        'eCommerce.total': 'selector:SelectECommerce.total',
+        'eCommerce.isEmpty': 'selector:SelectECommerce.isEmpty',
+        'canCheckOut': 'selector:SelectComposites.canCheckOut',
+      });
+    });
+
+    test("lets a body name its own type's getters bare", () {
+      final within = read().callSitesWithin('SelectECommerce');
+      expect(within['total'], 'selector:SelectECommerce.total');
+      expect(read().callSitesWithin('Selectors'), isNot(contains('total')));
+    });
+
+    test('belongs to no substate AppState does not compose', () {
+      final c = read(substates: const []);
+      final total = c.selectors.firstWhere((s) => s.getter == 'total');
+      expect(c.substateOf(total), isNull);
+      expect(c.callSites['total'], 'selector:SelectECommerce.total');
     });
   });
 }

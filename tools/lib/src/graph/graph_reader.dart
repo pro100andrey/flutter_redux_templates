@@ -452,33 +452,22 @@ class _GraphRead {
   }
 
   // ---- dispatches from everywhere else ---------------------------------
-  // **The same sweep the selector pass below makes, for the other half of the
-  // question it answers.** That pass reads every Dart file of the app's own
-  // packages and says why: "a read is a read whether or not frx models the
-  // reader, and scanning only modelled files would report the selectors that
-  // only an unrouted connector uses as dead — the one mistake here that costs
-  // working code." Every word of it is true of a dispatch, and this half did
-  // not do it.
-  //
-  // What it did instead was take dispatches from the page walk, which turns a
-  // dispatch into an edge only where it is written as a named argument of the
-  // `_Vm(...)` construction. Three ordinary shapes fall outside that and were
-  // dropped:
+  // The sweep of every Dart file of the app's own packages the selector pass
+  // makes, for the same reason: a dispatch is a dispatch whether or not frx
+  // models the dispatcher. The page walk turns a dispatch into an edge only
+  // where it is written in a `_Vm(...)` argument, and three ordinary shapes
+  // fall outside that:
   //
   //   * `onInit: (store) => store.dispatch(LoadX())` on the `StoreConnector`,
   //     which belongs to no interaction and so to no view-model field;
   //   * a callback built in `builder:` rather than in `_Vm(...)`;
   //   * every connector no route registers — the walk starts at `@RoutePage`
   //     connectors, so a tree rooted in `MaterialApp.builder` is never
-  //     entered. `NodeKind.consumer` was invented for exactly that file and
-  //     applied only to its selector reads.
+  //     entered.
   //
-  // The reader already knew: each one lands in `PageFlow.untraced`, which
-  // `flow --md` prints as "these files dispatch anyway — so this page has
-  // interactions that are not drawn". The graph never read it, so the orphan
-  // list — the one place frx says "you can delete this" — named actions that
-  // a connector three lines away dispatches. Measured on a real project: four
-  // of eleven reported orphan actions.
+  // Unswept, each action dispatched that way would sit on the orphan list —
+  // the one place frx says "you can delete this" — beside the line that
+  // dispatches it.
   //
   // Additive, and deliberately after everything that attributes an edge more
   // precisely: a flow edge carries the interaction it belongs to
@@ -490,19 +479,17 @@ class _GraphRead {
       for (final e in graph.edges)
         if (e.kind == EdgeKind.dispatches) '${e.from}|${e.to}',
     };
-    //
+
     // **Resolve-or-skip, unlike every other pass here.** The others call
     // [_dispatchTarget], which invents a placeholder node and an `unresolved`
-    // note for a name it cannot pin to a file. Doing that from a sweep of every
-    // file was measured and rejected: `unresolved` went from 6 entries to 22 on
-    // the project this was written against — the same unresolvable factory
-    // reported once per file that calls it, and `WaitAction.add` /
-    // `WaitAction.remove` raised as project actions because the template's own
-    // `WaitingAction` mixin dispatches async_redux's bookkeeping. None of it is
-    // new information: naming what a dispatch could not be resolved to is the
-    // routed walk's job and it already does it. This pass exists to stop an
-    // action frx *does* model from being called unreachable, so an edge it
-    // cannot draw to a known action is an edge it has no business inventing.
+    // note for a name it cannot pin to a file. From a sweep of every file that
+    // reports one unresolvable factory once per file calling it, and raises
+    // async_redux's own `WaitAction.add` — which the template's
+    // `WaitingAction` mixin dispatches — as a project action. Naming what a
+    // dispatch could not be resolved to is the routed walk's job; this pass
+    // exists to stop an action frx *does* model from being called
+    // unreachable, so an edge it cannot draw to a known action is an edge it
+    // has no business inventing.
     for (final consumer in consumers.values) {
       // An action file's dispatches are the cascades, read class by class
       // above. Swept here as a file, they would all land on the file's main
@@ -522,8 +509,8 @@ class _GraphRead {
         }
         // The one gap this pass does report: a dispatched value has no class
         // to resolve or skip, and the routed walk never sees one written
-        // outside a `_Vm(...)`. Silent here, it was a live action on the
-        // orphan list with no word of why.
+        // outside a `_Vm(...)`. Left silent, whatever it holds would read as
+        // an orphan with no word of why.
         final className = step.className;
         if (step.opaque || className == null) {
           _opaqueDispatch(
@@ -573,68 +560,18 @@ class _GraphRead {
   /// `isWaitingForType<ForgotPasswordAction>()` names the class with no import
   /// of its own to follow, so nothing else in the graph records the reference.
   void _addSelectors() {
-    // `FrxWorkspace.selectorsFile`, whose doc says it exists so a command
-    // holding a workspace need not locate `AppState` to find the file beside
-    // it. This located `AppState` to find it anyway — a third spelling of one
-    // path.
     final file = workspace.selectorsFile;
     if (!file.existsSync()) {
       return;
     }
 
     final parsed = sourceIndex.unitFor(file);
-    final selectors = readSelectorGetters(parsed);
-
-    // Selector type → the substate it belongs to, matched in the direction
-    // that cannot lose a letter: each substate AppState composes names its
-    // selector type, and the facade's spine states the pairing outright —
-    // which wins where the two disagree. Casing a type name back into a field
-    // made `SelectECommerce` belong to an `ecommerce` nothing composes.
-    final ownerOfType = <String, String>{
-      for (final n in graph.nodes)
-        if (n.kind == NodeKind.substate) ?_selectorTypeOf(n.name): n.name,
-      for (final MapEntry(key: type, value: field) in spineHopsIn(
-        parsed,
-      ).entries)
-        if (graph.hasSubstate(field)) type: field,
-    };
-
-    /// Which substate [s] *belongs to* — from the facade type, and only when
-    /// `AppState` composes one for it — not which ones it reads: a composite
-    /// selector reads several.
-    String? substateOf(SelectorGetter s) => ownerOfType[s.ownerType];
-
-    // How each selector is *called*, which is not how it is declared: one
-    // hanging off a substate is reached as `<field>.<getter>`, a composite on
-    // `Select` as a bare `<getter>`. Built before the loop so a composite can
-    // resolve a selector declared after it.
-    final selectorIds = <String, String>{};
-    for (final s in selectors) {
-      final site = switch (substateOf(s)) {
-        final owner? => '$owner.${s.getter}',
-        null => s.getter,
-      };
-      selectorIds[site] = s.id;
-    }
-
-    // A getter reached from *inside* the type that declares it, where the
-    // facade hop above is not written: `email` inside `SelectLogIn`, or inside
-    // an `extension … on SelectLogIn`. Keyed by owning type, because a bare
-    // name means different getters on different types.
-    final siblingIds = <String, Map<String, String>>{};
-    for (final s in selectors) {
-      (siblingIds[s.ownerType] ??= {})[s.getter] = s.id;
-    }
-
-    // The call sites a body on [ownerType] can name: the facade's plus its own
-    // siblings. Merged once per type rather than once per getter.
-    final bodyIndex = <String, Map<String, String>>{};
-    Map<String, String> bodyIndexFor(String ownerType) => bodyIndex.putIfAbsent(
-      ownerType,
-      () => {...selectorIds, ...?siblingIds[ownerType]},
+    final catalog = SelectorCatalog.of(
+      parsed,
+      substates: [for (final s in substates) s.field],
     );
 
-    for (final s in selectors) {
+    for (final s in catalog.selectors) {
       final id = s.id;
       // Every selector in the app shares this one file, so the offset is what
       // makes the node point at the getter rather than at the facade.
@@ -644,7 +581,7 @@ class _GraphRead {
           id: id,
           kind: NodeKind.selector,
           name: '${s.type}.${s.getter}',
-          substate: substateOf(s),
+          substate: catalog.substateOf(s),
           file: file.path,
           line: at.lineNumber,
           column: at.columnNumber,
@@ -673,7 +610,8 @@ class _GraphRead {
       final body = s.body;
       final uses = body == null
           ? <String>{}
-          : (selectorUsesIn(body, bodyIndexFor(s.ownerType))..remove(id));
+          : (selectorUsesIn(body, catalog.callSitesWithin(s.ownerType))
+              ..remove(id));
       for (final target in uses) {
         graph.addEdge(
           GraphEdge(from: id, to: target, kind: EdgeKind.uses, via: s.getter),
@@ -698,9 +636,7 @@ class _GraphRead {
         // means every action carrying it. `WaitAction.add(this)` files the
         // action itself as the flag and `isWaitingForType<T>` tests
         // `flag is T`, so `isWaitingForType<WaitingAction>()` — the modal
-        // barrier's whole question — waits for all of them at once. Read before
-        // this existed, it was an action class by that name, found none, and
-        // reported the barrier as following something frx could not.
+        // barrier's whole question — waits for all of them at once.
         final byMixin = actions.withMixin(className);
         if (candidates.isEmpty && byMixin.isNotEmpty) {
           for (final a in byMixin) {
@@ -769,7 +705,7 @@ class _GraphRead {
       final facades = facadesIn(consumer.unit);
       _attribute(
         consumer,
-        (node) => selectorUsesIn(node, selectorIds, facades: facades),
+        (node) => selectorUsesIn(node, catalog.callSites, facades: facades),
         (from, target) =>
             graph.addEdge(GraphEdge(from: from, to: target, kind: .uses)),
       );
@@ -822,11 +758,10 @@ class _GraphRead {
 
   // ---- direct reads of the state ---------------------------------------
   // `state.console.projectId` in a reducer, `store.state.session` in an
-  // `onInit`. The one reference no edge recorded: the selector reader saw
-  // `_state.<substate>` in a facade body, and nothing looked at the same
-  // shape anywhere else. So "what breaks if I touch `console.seq`" missed the
-  // reducer reading it, and a selector on the dead list sat beside a reducer
-  // reading the same field with no way to say "dead selector, live field".
+  // `onInit` — the shape a selector body reads, anywhere else. Without these
+  // edges "what breaks if I touch `console.seq`" misses the reducer reading
+  // it, and a selector on the dead list sits beside a reducer reading the same
+  // field with no way to say "dead selector, live field".
   //
   // `app/` and `business/` only: `ui` has no store to reach. The facade is
   // skipped because its reads are the selectors' own, drawn above. By name —
@@ -870,16 +805,12 @@ class _GraphRead {
   }
 
   // ---- how the screens are composed ------------------------------------
-  // Which connector builds which, so "nothing builds this one" becomes
-  // sayable. Without it the graph had no notion of a widget connector
-  // existing at all: on a real project six of eleven reported orphan actions
-  // were dispatched only from a `SettingsConnector` that no file constructs,
-  // so the verdict was right and the reason — the whole connector is dead,
-  // not the six actions one at a time — was missing.
-  //
-  // The composition itself is not new; `FlowReader` walks it to find a page's
-  // regions. It was private to that walk, which starts at `@RoutePage`
-  // connectors, so nothing outside the routed tree was ever composed.
+  // Which connector builds which, so "nothing builds this one" is sayable:
+  // when six actions are dispatched only from a `SettingsConnector` no file
+  // constructs, the reason they are dead is the connector, not the six one at
+  // a time. `FlowReader` walks the same composition to find a page's regions,
+  // but only down from `@RoutePage` connectors, which leaves out everything
+  // outside the routed tree.
   //
   // Runs after everything that makes a node, and matches on the class name
   // rather than on a resolved import: a builder is any file at all, and the
@@ -889,9 +820,9 @@ class _GraphRead {
   // connector shown as a dialog is constructed in one place — the
   // `openSettings(context)` its own file declares — and every screen that
   // opens it calls that function. Read as constructions alone, the connector's
-  // one builder was its own file, which is not a builder of it, and the
-  // verdict was "no file constructs it" about a screen three regions open.
-  // So a file that calls a function some file it imports declares, and that
+  // one builder would be its own file, which is not a builder of it, and the
+  // verdict "no file constructs it" about a screen three regions open. So a
+  // file that calls a function some file it imports declares, and that
   // function constructs a connector, builds the connector. One hop, by name,
   // through an import: enough for the dialog idiom, and no guess about what
   // an unresolved name might be.
@@ -901,12 +832,11 @@ class _GraphRead {
   // nothing constructs is dead with every action only it dispatches.
   void _addComposition() {
     // By every public class the node's file declares, not by the node's name
-    // alone. A node is named after its file's first public class, and a file
-    // declaring `TabHeaderConnector` above `TabsConnector` became
-    // `consumer:TabHeaderConnector` — so the page constructing
-    // `TabsConnector` matched no node, and the file that is the tab bar read
-    // as constructed by nothing. A construction of any class in the file is
-    // a construction of what the file is.
+    // alone. A node is named after its file's first public class, so a file
+    // declaring `TabHeaderConnector` above `TabsConnector` is
+    // `consumer:TabHeaderConnector` — and matched by name, the page
+    // constructing `TabsConnector` would match no node. A construction of any
+    // class in the file is a construction of what the file is.
     final connectorNodes = <String, String>{};
     for (final n in graph.nodes) {
       if (n.kind != NodeKind.consumer && n.kind != NodeKind.service) {
@@ -967,11 +897,11 @@ class _GraphRead {
 
   // ---- selectors declared outside the facade ---------------------------
   // The graph reads selector *declarations* from `selectors.dart` and nothing
-  // else, while the placement rules sweep all three lib trees for them. So a
-  // hand-written selector outside the facade was reported by the audit and
+  // else, while the placement rules sweep all three lib trees for them. A
+  // hand-written selector outside the facade, reported by the audit, would be
   // absent here: no node, no edges, and the selectors it reads counted as
-  // read by nobody — which is a false "nothing reads this" in the
-  // dead-selector analysis, the one place frx says "you can delete this".
+  // read by nobody — a false "nothing reads this" in the dead-selector
+  // analysis, the one place frx says "you can delete this".
   //
   // An unresolved entry rather than a node, because both halves matter. The
   // false reading goes away, since the selector is no longer absent. And the
@@ -1002,9 +932,8 @@ class _GraphRead {
           why:
               '$rel declares a selector outside the facade. frx reads selector '
               'declarations from selectors.dart only, so what this one reads '
-              'and '
-              'who reads it are both unknown here — move it to the facade and '
-              'the graph can follow it.',
+              'and who reads it are both unknown here — move it to the facade '
+              'and the graph can follow it.',
         ),
       );
     }
@@ -1013,10 +942,9 @@ class _GraphRead {
   // ---- what the analyzer had to guess at -------------------------------
   // Last, so it covers every file the passes above reached. The reader tier
   // is tolerant of unparseable source on purpose — one broken file must not
-  // take a whole read down — and the tolerance was silent, which is worse
-  // than the crash it replaced: a node built from a recovered tree answers
-  // confidently, and nothing said which answers came from a file that does
-  // not compile.
+  // take a whole read down — and a silent tolerance is worse than a crash: a
+  // node built from a recovered tree answers confidently, and nothing would
+  // say which answers came from a file that does not compile.
   //
   // Owned by the file rather than by a node: the gap is not in one edge, it
   // is in everything read from there. A focused view drops it, which is the
@@ -1092,16 +1020,6 @@ GraphNode _actionNode(GraphAction a, {required bool composed}) => GraphNode(
     if (a.info.throwsUserException) 'throwsUserException': true,
   },
 );
-
-/// The `Select<Pascal>` type the substate [field] is given, or null for a
-/// field no casing can parse.
-String? _selectorTypeOf(String field) {
-  try {
-    return SubstateArtifact.parse(field).selectorType;
-  } on FormatException {
-    return null;
-  }
-}
 
 /// Whether the file at [path] declares a class called [className].
 ///

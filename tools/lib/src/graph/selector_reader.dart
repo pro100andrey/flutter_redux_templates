@@ -12,6 +12,7 @@ import 'package:analyzer/dart/ast/visitor.dart';
 import '../flow/flow_model.dart';
 import '../flow/names.dart';
 import '../model/selector_shape.dart';
+import '../model/substate_artifact.dart';
 import 'graph_model.dart';
 import 'state_reads.dart';
 
@@ -55,6 +56,84 @@ class SelectorGetter {
   /// is known (a composite can name one declared below it). Held as AST: a
   /// selector quoted in a string is not a read of it.
   FunctionBody? body;
+}
+
+/// The selectors a facade declares, and how each one is *called* — which is
+/// not how it is declared.
+///
+/// `SelectLogIn.email` is called as `logIn.email`, through the substate it
+/// hangs off; a composite on `Select` as a bare `canEnterApp`; and inside the
+/// type that declares it, as a bare `email`. Reading who uses a selector is
+/// matching those spellings, so they are joined here, once.
+class SelectorCatalog {
+  SelectorCatalog._(this.selectors, this._ownerOfType);
+
+  /// Reads the facade [unit], for the [substates] `AppState` composes.
+  factory SelectorCatalog.of(
+    CompilationUnit unit, {
+    required List<String> substates,
+  }) => SelectorCatalog._(readSelectorGetters(unit), {
+    // Selector type → the substate it belongs to, matched in the direction
+    // that cannot lose a letter: each composed substate names its selector
+    // type, and the facade's spine states the pairing outright — which wins
+    // where the two disagree. Casing a type name back into a field would make
+    // `SelectECommerce` belong to an `ecommerce` nothing composes.
+    for (final field in substates) ?_selectorTypeOf(field): field,
+    for (final MapEntry(key: type, value: field) in spineHopsIn(unit).entries)
+      if (substates.contains(field)) type: field,
+  });
+
+  /// Every selector the facade declares, in source order.
+  final List<SelectorGetter> selectors;
+
+  final Map<String, String> _ownerOfType;
+
+  /// Which substate [s] *belongs to* — from the facade type, and only when
+  /// `AppState` composes one for it — not which ones it reads: a composite
+  /// selector reads several.
+  String? substateOf(SelectorGetter s) => _ownerOfType[s.ownerType];
+
+  /// Each selector's id by the spelling a consumer calls it by:
+  /// `<field>.<getter>` for one hanging off a substate, a bare `<getter>` for
+  /// a composite. Complete before any body is read, so a composite resolves
+  /// a selector declared after it.
+  late final Map<String, String> callSites = {
+    for (final s in selectors)
+      switch (substateOf(s)) {
+        final owner? => '$owner.${s.getter}',
+        null => s.getter,
+      }: s.id,
+  };
+
+  /// The call sites a body declared on [ownerType] can name: [callSites],
+  /// plus the getters of [ownerType] itself by their bare name — `email`
+  /// inside `SelectLogIn`, or inside an `extension … on SelectLogIn`, where
+  /// the facade hop is not written. Per owning type, because a bare name means
+  /// different getters on different types.
+  Map<String, String> callSitesWithin(String ownerType) => _within.putIfAbsent(
+    ownerType,
+    () => {...callSites, ...?_siblings[ownerType]},
+  );
+
+  late final Map<String, Map<String, String>> _siblings = () {
+    final out = <String, Map<String, String>>{};
+    for (final s in selectors) {
+      (out[s.ownerType] ??= {})[s.getter] = s.id;
+    }
+    return out;
+  }();
+
+  final _within = <String, Map<String, String>>{};
+}
+
+/// The `Select<Pascal>` type the substate [field] is given, or null for a
+/// field no casing can parse.
+String? _selectorTypeOf(String field) {
+  try {
+    return SubstateArtifact.parse(field).selectorType;
+  } on FormatException {
+    return null;
+  }
 }
 
 /// Every selector declared in [unit], with each one's sibling reads folded
