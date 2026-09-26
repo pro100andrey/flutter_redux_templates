@@ -40,6 +40,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 
 import { scratchDir } from './flow_view';
+import * as frx from './frx';
 import type { ChangeOp } from './generated/contract';
 import type { PlanChange, WritePlan } from './queries';
 
@@ -74,6 +75,9 @@ const PREVIEW_EDITOR = 'vscode.markdown.preview.editor';
 
 /** The context key the ✓/✕ toolbar entries are gated on. */
 const PLAN_TAB_ACTIVE = 'frx.planTabActive';
+
+/** How long a closed plan tab waits for the open of a move before it is a No. */
+const MOVE_GRACE_MS = 100;
 
 /** What to write above the table. */
 export interface PlanHeading {
@@ -213,6 +217,9 @@ let pending: Pending | null = null;
  * already documented as forgetting a plan). Moving to another tab deliberately
  * does **not**: following a path out of the table is the reading the plan is for,
  * and it would be absurd for that to cancel the thing you were reading about.
+ * Nor does dragging the tab to another group, which closes it only to open it
+ * again there. A plan that cannot be written or opened is a No as well, and
+ * says so.
  * Asking a new plan ends it too — as a No, since its document is no longer the
  * one on screen — and does so before the new one is written, so there is no
  * moment in which a plan is shown while ✓ would apply the previous one.
@@ -264,7 +271,16 @@ export function askWithPlan(
 
     subs.push(
       vscode.window.tabGroups.onDidChangeTabs((e) => {
-        if (e.closed.some((t) => isPlanTab(t, uri))) return settle(false);
+        // Closing the tab is a No; moving it to another group is not, and is
+        // reported as a close in one group and an open in the other. So a
+        // close counts only once no tab shows the plan, and after a moment
+        // for the open to arrive — VSCode opens in the target group first,
+        // but nothing promises the order the two events are delivered in.
+        if (e.closed.some((t) => isPlanTab(t, uri)) && !findPlanTab(uri)) {
+          setTimeout(() => {
+            if (!findPlanTab(uri)) settle(false);
+          }, MOVE_GRACE_MS);
+        }
         syncContext(uri);
       }),
       vscode.window.tabGroups.onDidChangeTabGroups(() => syncContext(uri)),
@@ -286,7 +302,16 @@ export function askWithPlan(
       // an answered plan's, and goes the way its settle already sent the rest.
       if (settled) discardDocument(uri);
       else syncContext(uri);
-    })().catch(() => settle(false));
+    })().catch((err) => {
+      // Still a No — nothing was shown, so nothing may be applied — but a said
+      // one: settled quietly, the command just stopped, with no word of why.
+      if (settled) return;
+      settle(false);
+      frx.output().appendLine(`FRX: the plan could not be shown — ${err}`);
+      void vscode.window.showErrorMessage(
+        `FRX: the plan could not be shown, so nothing was applied — ${err instanceof Error ? err.message : err}`,
+      );
+    });
   });
 }
 

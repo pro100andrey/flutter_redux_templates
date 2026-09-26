@@ -1,4 +1,4 @@
-import { contextKey, previewTab, reset, vscode } from './helpers';
+import { contextKey, previewTab, reset, stub, vscode } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
 import {
@@ -206,6 +206,48 @@ test('closing the plan tab is a No', async () => {
   const tab = vscode.window.tabGroups._group.tabs[0];
   await vscode.window.tabGroups.close(tab);
   assert.strictEqual(await answer, false);
+  assert.strictEqual(vscode._statusBar.length, 0);
+});
+
+/** Whether [answer] has settled by the time a close's grace has passed. */
+async function settledAfterGrace(answer: Promise<boolean>): Promise<boolean> {
+  let settled = false;
+  void answer.then(() => (settled = true));
+  await new Promise((r) => setTimeout(r, 150));
+  return settled;
+}
+
+test('dragging the plan tab to another group is not a No', async () => {
+  // A move is reported as a close in one group and an open in the other, and
+  // the close used to answer the plan — which vanished, with nothing applied.
+  const { answer, uri } = await pendingPlan();
+  const tabs = vscode.window.tabGroups;
+  const moved = tabs._group.tabs[0];
+  tabs._open(previewTab(uri)); // the target group's, first
+  await tabs.close(moved);
+  assert.strictEqual(await settledAfterGrace(answer), false, 'opened first, then closed');
+  assert.strictEqual(vscode._statusBar.length, 1, 'still waiting');
+
+  const again = tabs._group.tabs[0];
+  await tabs.close(again);
+  tabs._open(previewTab(uri)); // the other order, a moment later
+  assert.strictEqual(await settledAfterGrace(answer), false, 'closed, then opened');
+
+  applyPending();
+  assert.strictEqual(await answer, true);
+});
+
+test('a plan that cannot be written is a No that says why', async () => {
+  // Read-only workspace storage: Remove did nothing and said nothing.
+  reset();
+  stub(vscode.workspace.fs, 'writeFile', async () => {
+    throw new Error('EROFS: read-only file system');
+  });
+  const errors: string[] = [];
+  stub(vscode.window, 'showErrorMessage', async (m: string) => void errors.push(m));
+  const answer = await askWithPlan(context, plan, { title: 'x' }, 'Remove "theme"?');
+  assert.strictEqual(answer, false);
+  assert.match(errors[0] ?? '', /plan could not be shown, so nothing was applied — EROFS/);
   assert.strictEqual(vscode._statusBar.length, 0);
 });
 
