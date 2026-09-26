@@ -5,7 +5,7 @@ import 'package:yaml/yaml.dart';
 
 import '../ast/ast_edit.dart';
 import '../ast/source_index.dart';
-import '../workspace/frx_workspace.dart';
+import 'frx_workspace.dart';
 import 'importable_package.dart';
 
 /// Imports for types *this project* defines, resolved from the filesystem.

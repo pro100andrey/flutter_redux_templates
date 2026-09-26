@@ -1,7 +1,7 @@
 import '../model/widget_artifact.dart' show LocatedWidget;
 import '../util/casing.dart';
+import '../workspace/type_imports.dart';
 import 'action_mixin.dart';
-import 'type_imports.dart';
 
 export 'action_mixin.dart';
 

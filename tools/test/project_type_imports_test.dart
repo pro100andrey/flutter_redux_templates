@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/ast/source_index.dart';
-import 'package:tools/src/scaffold/type_imports.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
+import 'package:tools/src/workspace/type_imports.dart';
 
 /// What a generated file has to import to name a type this *project* declares —
 /// across every package `business` depends on, not just `models`.

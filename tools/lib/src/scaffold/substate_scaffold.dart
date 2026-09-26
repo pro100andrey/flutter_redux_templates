@@ -3,8 +3,8 @@ import 'dart:io';
 import '../model/selector_shape.dart';
 import '../model/substate_artifact.dart';
 import '../util/casing.dart';
+import '../workspace/type_imports.dart';
 import 'artifact_templates.dart';
-import 'type_imports.dart';
 
 /// The flavour of substate to scaffold.
 enum SubstateKind {

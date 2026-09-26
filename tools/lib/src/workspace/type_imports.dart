@@ -27,7 +27,7 @@
 library;
 
 import '../ast/ast_edit.dart';
-import '../workspace/frx_workspace.dart';
+import 'frx_workspace.dart';
 import 'project_type_imports.dart';
 
 export 'project_type_imports.dart' show ProjectTypeImports;

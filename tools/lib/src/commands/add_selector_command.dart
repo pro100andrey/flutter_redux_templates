@@ -5,9 +5,9 @@ import '../engine/changeset.dart';
 import '../model/substate_artifact.dart';
 import '../redux/app_state_source.dart';
 import '../redux/selectors_source.dart';
-import '../scaffold/type_imports.dart';
 import '../util/dart_names.dart';
 import '../workspace/frx_workspace.dart';
+import '../workspace/type_imports.dart';
 import 'wiring.dart';
 import 'writing_command.dart';
 
