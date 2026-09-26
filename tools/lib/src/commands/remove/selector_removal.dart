@@ -1,6 +1,7 @@
 import 'package:path/path.dart' as p;
 
 import '../../engine/changeset.dart';
+import '../../graph/graph_model.dart';
 import '../../model/substate_artifact.dart';
 import '../../redux/selectors_source.dart';
 import '../../util/casing.dart';
@@ -36,14 +37,21 @@ mixin SelectorRemoval on WritingCommand {
     String raw, {
     required String? state,
   }) {
-    final address = raw;
+    // The graph's own id for the node, `selector:SelectTheme.isWaiting`, is
+    // the address too: it is what `graph` lists an orphan selector as.
+    final address = raw.startsWith(_graphPrefix)
+        ? raw.substring(_graphPrefix.length)
+        : raw;
     if (address.isEmpty) {
       refuse('Which selector? Pass `SelectTheme.isWaiting`.');
     }
     final dotted = address.contains('.');
-    final getter = dotted
-        ? address.split('.').last
-        : Casing.parse(address).camel;
+    final String getter;
+    try {
+      getter = dotted ? address.split('.').last : Casing.parse(address).camel;
+    } on FormatException catch (e) {
+      usageException('Invalid selector "$raw": ${e.message}');
+    }
     // The owner, carried from what names it rather than read back off the
     // facade's Pascal type, which does not say where its words break.
     final owner = dotted
@@ -132,3 +140,6 @@ mixin SelectorRemoval on WritingCommand {
     );
   }
 }
+
+/// How `graph` prefixes a selector's node id — see [NodeId.selector].
+final _graphPrefix = '${NodeKind.selector.name}:';

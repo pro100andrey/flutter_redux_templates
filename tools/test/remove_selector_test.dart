@@ -37,6 +37,35 @@ void main() {
     );
   });
 
+  test('takes the id graph gives the node, prefix and all', () async {
+    // What `graph` lists an orphan selector as; pasted, it was refused as a
+    // facade called `selector:SelectLogIn`.
+    final res = await runInProcess(fx, [
+      'remove',
+      'selector:SelectLogIn.email',
+      '--kind',
+      'selector',
+      '--apply',
+      '--no-format',
+    ]);
+
+    expect(res.exitCode, 0, reason: res.stderr);
+    expect(selectors(), isNot(contains('get email')));
+  });
+
+  test('a bare name that is no name is a usage error', () async {
+    final res = await runInProcess(fx, [
+      'remove',
+      '_cache',
+      '--kind',
+      'selector',
+      '--state',
+      'log_in',
+    ]);
+    expect(res.exitCode, 64, reason: res.stderr);
+    expect(res.stderr, contains('Invalid selector "_cache"'));
+  });
+
   test('takes the bare name with --state', () async {
     final res = await runFrx(fx, [
       'remove',
