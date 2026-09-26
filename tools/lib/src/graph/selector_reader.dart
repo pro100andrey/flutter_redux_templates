@@ -44,9 +44,6 @@ class SelectorGetter {
   /// slice.
   final reads = <StateRead>{};
 
-  /// The substates [reads] names.
-  Set<String> get readsFields => {for (final r in reads) r.substate};
-
   final waitsForActions = <String>{};
 
   /// Bare identifiers in the body, some of which name a getter alongside it.

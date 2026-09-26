@@ -806,7 +806,7 @@ class _GraphRead {
       // its dependencies are the `uses` edges above. Only a body frx could
       // follow in no way at all belongs here — a list that cries wolf gets
       // ignored, and the real gaps go with it.
-      if (s.readsFields.isEmpty && s.waitsForActions.isEmpty && uses.isEmpty) {
+      if (s.reads.isEmpty && s.waitsForActions.isEmpty && uses.isEmpty) {
         graph.unresolved.add(
           Unresolved(
             kind: 'selector-body',
@@ -1134,7 +1134,7 @@ class _Consumer {
 
   late final String path = p.canonicalize(file.path);
   late final CompilationUnit unit = sourceIndex.unitFor(file);
-  late final DispatchRead dispatches = _reader.dispatchesIn(unit, file.parent);
+  late final DispatchRead dispatches = _reader.dispatchesIn(file);
   late final Set<String> builds = constructedNamesIn(
     unit,
     suffixes: const {'Connector', 'Dispatcher'},

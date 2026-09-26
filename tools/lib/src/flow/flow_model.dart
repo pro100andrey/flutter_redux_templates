@@ -317,7 +317,6 @@ class PageFlow {
     required this.useCases,
     required this.actions,
     this.connectorFile,
-    this.regions = const [],
     this.regionFiles = const {},
     this.untraced = const [],
   });
@@ -341,14 +340,15 @@ class PageFlow {
   /// its slots to region connectors has one entry per region actually reached —
   /// which is what a reader needs to tell "this page dispatches nothing" from
   /// "the frame dispatches nothing and its six regions do".
-  final List<String> regions;
+  List<String> get regions => regionFiles.keys.toList();
 
-  /// The file each of [regions] was read from, by class name.
+  /// The file each of [regions] was read from, by class name, in the order
+  /// the regions were reached.
   ///
   /// So a reader attributing a use case can name the file that holds it: a
-  /// use case carries its region's class in [UseCase.owner], and a gap in one
-  /// region was reported against the page's own file — where the dispatch is
-  /// not — for want of this.
+  /// use case carries its region's class in [UseCase.owner], and a gap
+  /// reported against the page's own file would point where the dispatch is
+  /// not.
   final Map<String, String> regionFiles;
 
   /// Connectors that dispatch more than this flow accounts for.

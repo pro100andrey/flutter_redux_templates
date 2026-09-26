@@ -11,8 +11,6 @@ import 'package:analyzer/dart/ast/visitor.dart';
 
 import '../model/selector_shape.dart';
 
-/// A dotted chain — `context.session.token`, `_state.logIn.email`.
-///
 /// The selector ids [node] calls, given an index of call site → node id.
 ///
 /// Walks the AST rather than scanning source text. Text scanning counted a

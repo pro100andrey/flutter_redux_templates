@@ -12,14 +12,6 @@ import '../ast/declarations.dart' show classesIn;
 import 'dispatch_visitor.dart';
 import 'flow_model.dart';
 
-/// What the *main* action declared in [unit] does — the first one, which by
-/// the naming convention is the one the file is named for.
-///
-/// [file] names the class when the unit declares none, and is carried for
-/// click-to-open in the viewer.
-ActionInfo readActionInfo(CompilationUnit unit, File file) =>
-    readActionsIn(unit, file).first;
-
 /// Every action class declared in [unit], in source order, each read on its
 /// own.
 ///

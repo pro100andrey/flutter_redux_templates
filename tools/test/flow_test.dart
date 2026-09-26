@@ -936,7 +936,7 @@ class CConnector extends StatelessWidget {
 ''');
       final read = FlowReader(
         FrxWorkspace.locate(startDir: root.path),
-      ).readDispatches(file);
+      ).dispatchesIn(file);
 
       expect(read.steps.map((s) => s.target), ['EscapeAction']);
     });
@@ -1073,7 +1073,7 @@ class SomeAction extends Action {
         ..writeAsStringSync(body);
       return FlowReader(
         FrxWorkspace.locate(startDir: root.path),
-      ).readDispatches(file).steps;
+      ).dispatchesIn(file).steps;
     }
 
     test('carries what was handed to the route, not just its type', () {

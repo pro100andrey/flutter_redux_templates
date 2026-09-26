@@ -73,7 +73,6 @@ class FlowReader {
   }) {
     final useCases = <UseCase>[];
     final actions = <String, ActionInfo>{};
-    final regions = <String>[];
     final regionFiles = <String, String>{};
     final untraced = <UntracedDispatch>[];
 
@@ -144,7 +143,6 @@ class FlowReader {
         if (seen.contains(p.canonicalize(nested.value.path))) {
           continue;
         }
-        regions.add(nested.key);
         regionFiles[nested.key] = nested.value.path;
         walk(nested.value, nested.key);
       }
@@ -159,7 +157,6 @@ class FlowReader {
       useCases: useCases,
       actions: actions,
       connectorFile: connectorFile.path,
-      regions: regions,
       regionFiles: regionFiles,
       untraced: untraced,
     );
@@ -195,15 +192,11 @@ class FlowReader {
   /// one. A service dispatcher dispatches into the store exactly as a
   /// view-model does, but it has no `_Vm` and no page — so a reader that only
   /// walks connectors reports its actions as dispatched by nobody.
-  DispatchRead readDispatches(File file) =>
-      dispatchesIn(sourceIndex.unitFor(file), file.parent);
-
-  /// [readDispatches] for a caller that already holds the tree — a sweep that
-  /// asks several questions of one file need not fetch it once per question.
-  DispatchRead dispatchesIn(CompilationUnit unit, Directory from) {
+  DispatchRead dispatchesIn(File file) {
+    final unit = sourceIndex.unitFor(file);
     final v = DispatchVisitor();
     unit.accept(v);
-    return (steps: v.steps, actionFiles: _actionFilesFrom(unit, from));
+    return (steps: v.steps, actionFiles: _actionFilesFrom(unit, file.parent));
   }
 
   /// What a single action does: its mixins, whether it's async, the AppState
@@ -224,22 +217,10 @@ class FlowReader {
     return read.infos.first;
   }
 
-  /// [readAction] plus the action files this action's own imports resolve to,
-  /// from one parse.
-  ///
-  /// A caller that follows cascades needs both — what the action dispatches and
-  /// which file each dispatched name refers to. Asking for them separately
-  /// parsed every action file twice, and threw away a `steps` list identical to
-  /// the `dispatches` it already held.
-  ({ActionInfo info, Map<String, File> actionFiles}) readActionWithImports(
-    File file,
-  ) {
-    final read = readActionsWithImports(file);
-    return (info: read.infos.first, actionFiles: read.actionFiles);
-  }
-
-  /// [readActionWithImports] for every action class the file declares — see
-  /// [readActionsIn] for why a file is not one action.
+  /// Every action class [file] declares — see [readActionsIn] for why a file
+  /// is not one action — plus the action files its imports resolve to, from
+  /// one parse: a caller following cascades needs both what an action
+  /// dispatches and which file each dispatched name refers to.
   ({List<ActionInfo> infos, Map<String, File> actionFiles})
   readActionsWithImports(File file) {
     final unit = sourceIndex.unitFor(file);
