@@ -6,7 +6,7 @@ import 'package:test/test.dart';
 import 'package:tools/src/ast/source_index.dart';
 import 'package:tools/src/audit/checks.dart';
 import 'package:tools/src/audit/finding.dart';
-import 'package:tools/src/version.dart';
+import 'package:tools/src/util/version.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
 
 import 'support/fixture.dart';

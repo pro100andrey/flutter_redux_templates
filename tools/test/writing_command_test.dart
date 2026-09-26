@@ -9,8 +9,8 @@ import 'package:tools/src/command_runner.dart';
 import 'package:tools/src/commands/writing_command.dart';
 import 'package:tools/src/engine/build_step.dart';
 import 'package:tools/src/engine/changeset.dart';
-import 'package:tools/src/refusal.dart';
 import 'package:tools/src/util/console.dart';
+import 'package:tools/src/util/refusal.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
 
 import 'support/fixture.dart';

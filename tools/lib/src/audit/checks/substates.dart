@@ -6,7 +6,7 @@ import '../../ast/positions.dart';
 import '../../model/substate_artifact.dart';
 import '../../redux/app_state_source.dart';
 import '../../redux/store_source.dart';
-import '../../refusal.dart';
+import '../../util/refusal.dart';
 import '../../workspace/frx_workspace.dart';
 import '../finding.dart';
 

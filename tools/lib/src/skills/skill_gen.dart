@@ -5,7 +5,7 @@ import 'package:path/path.dart' as p;
 
 import '../command_runner.dart';
 import '../engine/changeset.dart';
-import '../version.dart';
+import '../util/version.dart';
 import '../workspace/frx_workspace.dart';
 import 'asyncredux_in_this_template.dart';
 import 'command_skill.dart';

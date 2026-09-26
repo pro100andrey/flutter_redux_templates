@@ -3,8 +3,8 @@ import 'package:analyzer/dart/ast/ast.dart';
 import '../ast/declarations.dart';
 import '../ast/file_source.dart';
 import '../ast/source_index.dart' show SourceIndex;
-import '../refusal.dart';
 import '../util/identifier_text.dart';
+import '../util/refusal.dart';
 import 'app_state_source.dart' show AppStateSource;
 import 'ast_edit.dart';
 

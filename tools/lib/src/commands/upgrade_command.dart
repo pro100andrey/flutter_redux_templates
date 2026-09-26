@@ -5,7 +5,7 @@ import 'package:args/command_runner.dart';
 
 import '../upgrade/upgrade.dart';
 import '../util/console.dart';
-import '../version.dart';
+import '../util/version.dart';
 
 /// Replaces the installed `frx` with the newest release.
 ///

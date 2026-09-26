@@ -7,7 +7,7 @@ import '../ast/construction.dart';
 import '../ast/declarations.dart';
 import '../ast/directives.dart';
 import '../ast/file_source.dart';
-import '../refusal.dart';
+import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 import 'ast_edit.dart';
 

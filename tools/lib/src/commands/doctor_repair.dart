@@ -9,9 +9,9 @@ import '../flow/flow_docs.dart';
 import '../model/substate_artifact.dart';
 import '../redux/app_state_source.dart';
 import '../redux/selectors_source.dart';
-import '../refusal.dart';
 import '../skills/skill_gen.dart';
 import '../util/console.dart';
+import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 import 'wiring.dart';
 

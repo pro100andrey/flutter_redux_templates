@@ -4,8 +4,8 @@ import 'package:path/path.dart' as p;
 import '../../ast/positions.dart';
 import '../../ast/source_index.dart';
 import '../../model/page_artifact.dart';
-import '../../refusal.dart';
 import '../../routing/routes_source.dart';
+import '../../util/refusal.dart';
 import '../../workspace/frx_workspace.dart';
 import '../finding.dart';
 

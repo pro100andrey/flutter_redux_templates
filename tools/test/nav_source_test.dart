@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/redux/ast_edit.dart';
-import 'package:tools/src/refusal.dart';
 import 'package:tools/src/routing/nav_source.dart';
+import 'package:tools/src/util/refusal.dart';
 
 import 'support/parses.dart';
 

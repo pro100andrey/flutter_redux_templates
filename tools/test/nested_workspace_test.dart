@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:tools/src/refusal.dart';
+import 'package:tools/src/util/refusal.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
 
 /// Finding the project when it is not the repository.

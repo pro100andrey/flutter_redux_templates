@@ -1,8 +1,8 @@
 import 'dart:async';
 import 'dart:io';
 
-import '../refusal.dart';
 import '../util/console.dart';
+import '../util/refusal.dart';
 import 'dart_process.dart';
 
 /// Keeping a `build_runner watch` from outliving the process that started it.

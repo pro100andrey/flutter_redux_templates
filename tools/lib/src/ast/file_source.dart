@@ -19,7 +19,7 @@ import 'dart:io';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 
-import '../refusal.dart';
+import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 import 'declarations.dart';
 import 'source_index.dart';

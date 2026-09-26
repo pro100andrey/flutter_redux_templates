@@ -11,7 +11,7 @@ import '../ast/function_bodies.dart';
 import '../model/page_artifact.dart';
 import '../redux/app_state_source.dart' show AppStateSource;
 import '../redux/ast_edit.dart';
-import '../refusal.dart';
+import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 import '../workspace/workspace_uri.dart';
 import 'route_entry.dart';

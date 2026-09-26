@@ -4,8 +4,8 @@ import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 
 import '../engine/watch_supervision.dart';
-import '../refusal.dart';
 import '../util/console.dart';
+import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 import 'options.dart';
 

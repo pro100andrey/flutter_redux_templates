@@ -8,7 +8,7 @@ import '../ast/declarations.dart';
 import '../ast/function_bodies.dart';
 import '../ast/source_index.dart';
 import '../redux/ast_edit.dart';
-import '../refusal.dart';
+import '../util/refusal.dart';
 
 /// One argument the destination route takes — `id` of type `int`.
 class NavParam {

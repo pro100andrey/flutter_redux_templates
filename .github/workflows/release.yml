@@ -11,7 +11,8 @@ name: Release
 #   git tag v1.2.3 && git push origin v1.2.3        # once CI on it is green
 #
 # `verify` refuses the tag unless three files already say that version:
-# tools/pubspec.yaml, tools/lib/src/version.dart and tools/vscode/package.json.
+# tools/pubspec.yaml, tools/lib/src/util/version.dart and
+# tools/vscode/package.json.
 # Bump them in the commit the tag points at, not after. `tools` and `workspace`
 # run CI's CLI and template gates again, and the release waits for both.
 #
@@ -65,12 +66,12 @@ jobs:
           fi
 
           pubspec="$(sed -n 's/^version: *//p' tools/pubspec.yaml | head -1)"
-          constant="$(sed -n "s/.*frxVersion *= *'\([^']*\)'.*/\1/p" tools/lib/src/version.dart | head -1)"
+          constant="$(sed -n "s/.*frxVersion *= *'\([^']*\)'.*/\1/p" tools/lib/src/util/version.dart | head -1)"
           manifest="$(node -p "require('./tools/vscode/package.json').version")"
 
           fail=0
           for pair in "tools/pubspec.yaml=$pubspec" \
-                      "tools/lib/src/version.dart=$constant" \
+                      "tools/lib/src/util/version.dart=$constant" \
                       "tools/vscode/package.json=$manifest"; do
             file="${pair%%=*}"; got="${pair#*=}"
             if [ "$got" != "$version" ]; then

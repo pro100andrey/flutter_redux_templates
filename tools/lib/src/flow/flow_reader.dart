@@ -7,7 +7,7 @@ import 'package:path/path.dart' as p;
 import '../ast/declarations.dart';
 import '../ast/source_index.dart';
 import '../redux/app_state_source.dart';
-import '../refusal.dart';
+import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 import '../workspace/workspace_uri.dart';
 import 'action_reader.dart';

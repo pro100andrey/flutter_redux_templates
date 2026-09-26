@@ -5,8 +5,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../flow/flow_docs.dart';
-import '../refusal.dart';
 import '../util/console.dart';
+import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 import 'dart_process.dart';
 import 'watch_processes.dart';

@@ -8,9 +8,9 @@ import '../ast/directives.dart';
 import '../ast/file_source.dart';
 import '../ast/import_supply.dart';
 import '../model/selector_shape.dart';
-import '../refusal.dart';
 import '../scaffold/type_imports.dart';
 import '../util/identifier_text.dart';
+import '../util/refusal.dart';
 import 'ast_edit.dart';
 import 'selector_accessors.dart';
 

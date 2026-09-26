@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/ast/source_index.dart';
-import 'package:tools/src/refusal.dart';
+import 'package:tools/src/util/refusal.dart';
 
 /// One place that reads and parses Dart, so the same file is not opened four
 /// times in one command — and so "does this have to parse cleanly?" is answered

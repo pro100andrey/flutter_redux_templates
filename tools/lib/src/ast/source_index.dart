@@ -45,7 +45,7 @@ import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 
-import '../refusal.dart';
+import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 
 /// One run's worth of parsed Dart.

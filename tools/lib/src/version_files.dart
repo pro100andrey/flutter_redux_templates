@@ -41,7 +41,7 @@ const pubspecVersion = VersionDeclaration(
 
 /// What `frx --version` prints.
 const constantVersion = VersionDeclaration(
-  'lib/src/version.dart',
+  'lib/src/util/version.dart',
   "(frxVersion = ')([^']*)",
 );
 

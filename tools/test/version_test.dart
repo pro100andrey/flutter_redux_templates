@@ -2,7 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:tools/src/version.dart';
+import 'package:tools/src/util/version.dart';
 import 'package:tools/src/version_files.dart';
 
 /// `frx --version` says what was installed.
@@ -35,7 +35,7 @@ void main() {
       reason:
           'frxVersion and pubspec.yaml disagree, so `frx --version` reports '
           'something the installed binary is not. Change both, in '
-          'lib/src/version.dart and pubspec.yaml.',
+          'lib/src/util/version.dart and pubspec.yaml.',
     );
   });
 
@@ -62,7 +62,7 @@ void main() {
       reason:
           'the extension and the CLI ship on one tag, and their versions have '
           'parted. Change all three: tools/pubspec.yaml, '
-          'tools/lib/src/version.dart and tools/vscode/package.json.',
+          'tools/lib/src/util/version.dart and tools/vscode/package.json.',
     );
   });
 

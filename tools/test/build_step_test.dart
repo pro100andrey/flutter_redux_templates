@@ -9,8 +9,8 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/engine/build_step.dart';
 import 'package:tools/src/engine/dart_process.dart';
-import 'package:tools/src/refusal.dart';
 import 'package:tools/src/util/console.dart';
+import 'package:tools/src/util/refusal.dart';
 
 /// A second build_runner asks a running one to exit, so every path through
 /// [runBuild] has to stand down while a watch is up.

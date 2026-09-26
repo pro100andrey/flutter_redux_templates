@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:test/test.dart';
 import 'package:tools/src/engine/dart_process.dart';
 import 'package:tools/src/engine/watch_supervision.dart';
-import 'package:tools/src/refusal.dart';
+import 'package:tools/src/util/refusal.dart';
 
 /// Where a signal aimed at `build_runner watch` has to land.
 ///

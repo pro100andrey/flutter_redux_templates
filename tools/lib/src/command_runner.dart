@@ -36,9 +36,9 @@ import 'commands/watch_command.dart';
 import 'commands/which_command.dart';
 import 'config/frx_config.dart';
 import 'engine/changeset.dart';
-import 'refusal.dart';
 import 'util/console.dart';
-import 'version.dart';
+import 'util/refusal.dart';
+import 'util/version.dart';
 
 /// Root of the `frx` CLI — the dev toolbox for this Flutter Redux monorepo.
 ///

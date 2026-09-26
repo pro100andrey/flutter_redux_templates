@@ -1,9 +1,9 @@
 import 'dart:io';
 
 import '../redux/app_state_source.dart';
-import '../refusal.dart';
 import '../routing/routes_source.dart';
 import '../util/casing.dart';
+import '../util/refusal.dart';
 import 'page_artifact.dart';
 import 'substate_artifact.dart';
 

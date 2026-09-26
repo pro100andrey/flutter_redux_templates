@@ -6,9 +6,9 @@ import '../ast/source_index.dart';
 import '../config/frx_config.dart';
 import '../model/target_resolver.dart' show TargetResolver;
 import '../redux/app_state_source.dart' show AppStateSource;
-import '../refusal.dart';
 import '../routing/routes_source.dart' show RoutesSource;
 import '../util/ancestors.dart';
+import '../util/refusal.dart';
 
 /// Walks up from [startDir] (or the current directory) until an ancestor
 /// containing [marker] (a repo-relative path) is found, returning that ancestor
