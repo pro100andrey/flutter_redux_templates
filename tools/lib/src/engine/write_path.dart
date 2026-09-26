@@ -27,6 +27,15 @@ import 'write_report.dart';
 /// `contract.ts` so the editor keys on the CLI's own words rather than a copy.
 const kOverwriteHint = 'Use --force to overwrite.';
 
+/// Brings a derived artifact up to date once a write has landed — the
+/// `docs/flows` export is the one there is.
+///
+/// Handed in by the caller rather than called from here: what the export is,
+/// and how it is read out of the wiring, belong to the tiers above the one that
+/// applies a changeset. [report] off is a `--json` run, whose stdout is the one
+/// object a consumer parses, so whatever it says goes to stderr.
+typedef Refresh = void Function({required bool report});
+
 /// Builds the build_runner step from what was actually written.
 ///
 /// A function rather than a value because the package is sometimes only known
@@ -145,14 +154,13 @@ class WriteOptions {
 /// command's own narration (`+ field: …`, `• already present — skipped`) stays
 /// with the command, in [WritePlan.narrate].
 ///
-/// [repoRoot] anchors the machine report's diffs and enables the `docs/flows`
-/// refresh — a no-op unless the repo opted in, and leaving it to each command
-/// to decide whether its edit *could* have moved a route is what let `remove`
-/// refresh the docs while `add-substate` did not.
+/// [repoRoot] anchors the machine report's diffs; [refresh] runs after every
+/// write it applies.
 Future<int> runChangeset(
   WritePlan plan,
   WriteOptions options, {
   required Directory repoRoot,
+  Refresh? refresh,
 }) async {
   final changes = plan.changes;
   final relativeTo = plan.relativeTo;
@@ -236,7 +244,7 @@ Future<int> runChangeset(
   final done = await apply(
     changes,
     format: options.format,
-    repoRoot: repoRoot,
+    refresh: refresh,
     report: !asJson,
   );
 
@@ -311,15 +319,15 @@ class ApplyFailure implements Exception {
   String toString() => message;
 }
 
-/// Carries out [plan]: delete, move, write, then format and refresh the
-/// derived docs.
+/// Carries out [plan]: delete, move, write, then format and [refresh] what is
+/// derived from the sources.
 ///
-/// [format] and [repoRoot] are the two cross-cutting steps every mutating
-/// command owed and not all of them paid. Refreshing `docs/flows` is
-/// unconditional here — it is a silent no-op when the repo has not opted in,
-/// and idempotent when nothing changed, so the alternative (each command
-/// deciding whether its edit could have moved a route) is the arrangement that
-/// let add and remove disagree.
+/// [format] and [refresh] are the two cross-cutting steps every mutating
+/// command owed and not all of them paid. A caller with a workspace in hand
+/// passes the refresh unconditionally — it is a silent no-op when the repo has
+/// not opted in, and idempotent when nothing changed, so the alternative (each
+/// command deciding whether its edit could have moved a route) is the
+/// arrangement that let add and remove disagree.
 ///
 /// **Applies completely or not at all.** Wiring a navigation hop is five edits
 /// across two packages, four of which alone leave code that does not compile,
@@ -329,9 +337,9 @@ class ApplyFailure implements Exception {
 /// failed write indistinguishable from a write never attempted.
 ///
 /// **The transaction covers the filesystem changeset only.** [formatFiles], the
-/// `docs/flows` refresh and (in the caller) codegen run afterwards and roll
-/// nothing back — undoing a correct edit because a formatter failed is the
-/// worse outcome. They report their own failures instead.
+/// refresh and (in the caller) codegen run afterwards and roll nothing back —
+/// undoing a correct edit because a formatter failed is the worse outcome.
+/// They report their own failures instead.
 ///
 /// **A transaction in effect widens the boundary rather than nesting one.**
 /// When [currentTransaction] is set, the changeset is staged into it: the post
@@ -343,7 +351,7 @@ class ApplyFailure implements Exception {
 Future<Applied> apply(
   Changeset plan, {
   required bool format,
-  Directory? repoRoot,
+  Refresh? refresh,
   bool report = true,
 }) async {
   if (currentTransaction case final joined?) {
@@ -368,7 +376,7 @@ Future<Applied> apply(
   await settle(
     transaction,
     format: format,
-    repoRoot: repoRoot,
+    refresh: refresh,
     report: report,
   );
 
@@ -376,7 +384,7 @@ Future<Applied> apply(
 }
 
 /// What has to happen once a transaction's writes have landed, whoever
-/// committed it: format what changed, then refresh the `docs/flows` export.
+/// committed it: format what changed, then [refresh] what derives from it.
 ///
 /// Two lines, and they are a pair in that order. [apply] runs them for a single
 /// changeset; `batch` runs them once for a whole transaction, because it stages
@@ -387,13 +395,11 @@ Future<Applied> apply(
 Future<void> settle(
   WriteTransaction transaction, {
   required bool format,
-  Directory? repoRoot,
+  Refresh? refresh,
   bool report = true,
 }) async {
   await formatFiles(transaction.written, enabled: format);
-  if (repoRoot != null) {
-    await refreshFlowDocs(repoRoot, report: report);
-  }
+  refresh?.call(report: report);
 }
 
 /// A transaction whole commands join — what `batch` opens around its intents.

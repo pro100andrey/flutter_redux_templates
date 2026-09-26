@@ -14,6 +14,7 @@ import '../skills/skill_gen.dart';
 import '../util/console.dart';
 import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
+import 'flow_docs_refresh.dart';
 import 'wiring.dart';
 
 /// `frx doctor --fix`: the remediations the audit's findings carry, applied in
@@ -138,7 +139,7 @@ Future<void> _removeOrphan(FrxWorkspace repo, String folder) async {
       ?unwire?.editTo(selectors.file),
     ]),
     format: true,
-    repoRoot: repo.root,
+    refresh: flowDocsRefresh(repo),
   );
   console.out.writeln('  ✓ removed orphan redux/$folder${p.separator}');
 }

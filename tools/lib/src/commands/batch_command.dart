@@ -11,6 +11,7 @@ import '../util/console.dart';
 import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 import 'batch_declaration.dart';
+import 'flow_docs_refresh.dart';
 import 'options.dart';
 
 /// A feature's worth of artifacts, declared once and wired in **one
@@ -177,7 +178,7 @@ class BatchCommand extends Command<int> {
     await settle(
       transaction,
       format: results.flag('format'),
-      repoRoot: repo.root,
+      refresh: flowDocsRefresh(repo),
       report: !asJson,
     );
     final (:build, :code) = await _runBuilds(

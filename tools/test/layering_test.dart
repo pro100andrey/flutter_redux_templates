@@ -58,12 +58,7 @@ const _root = '(lib/src)';
 ///
 /// Pinned to the file pair rather than the directory pair, so the exception
 /// admits this one import and not a second one from the same directory.
-const _exceptions = <String, String>{
-  'engine/build_step.dart -> flow/flow_docs.dart':
-      '`settle` refreshes docs/flows after every applied changeset, through '
-      "build_step's `refreshFlowDocs`. Handing that refresh in from the "
-      'caller removes this import, and this entry with it.',
-};
+const _exceptions = <String, String>{};
 
 void main() {
   final src = p.join(Directory.current.absolute.path, 'lib', 'src');

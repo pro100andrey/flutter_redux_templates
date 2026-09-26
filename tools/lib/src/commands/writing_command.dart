@@ -28,6 +28,7 @@ import '../engine/write_path.dart';
 import '../scaffold/package_scaffold.dart';
 import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
+import 'flow_docs_refresh.dart';
 import 'frx_command.dart';
 import 'options.dart';
 
@@ -251,11 +252,12 @@ abstract class WritingCommand extends Command<int> with NameArg {
             plan.build ?? (flags.buildRunner ? _generateWhatWasWritten : null),
       ),
       _optionsFor(results),
+      repoRoot: repo.root,
       // Always, when the command has a workspace in hand: it is a no-op unless
       // the repo opted into the docs export, and leaving each command to judge
       // whether its edit *could* have moved a route is what let `remove`
       // refresh the docs while `add-substate` did not.
-      repoRoot: repo.root,
+      refresh: flowDocsRefresh(repo),
     );
   }
 

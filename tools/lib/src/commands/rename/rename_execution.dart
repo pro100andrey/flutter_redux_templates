@@ -12,6 +12,8 @@ import '../../engine/write_path.dart';
 import '../../engine/write_report.dart';
 import '../../util/console.dart';
 import '../../util/generated_files.dart';
+import '../../workspace/frx_workspace.dart';
+import '../flow_docs_refresh.dart';
 import '../writing_command.dart';
 import 'rename_plan.dart';
 
@@ -183,7 +185,7 @@ Future<int> executeRename(
   await apply(
     changes,
     format: results['format'] as bool,
-    repoRoot: Directory(repoRoot),
+    refresh: flowDocsRefresh(FrxWorkspace(Directory(repoRoot))),
     report: !asJson,
   );
 
