@@ -42,7 +42,8 @@ class BatchCommand extends Command<int> with NameArg {
       ..addFlag(
         'build-runner',
         abbr: 'b',
-        negatable: false,
+        // Negatable for the reason a single command's is: a command line's
+        // "no" has to be able to beat a `.frxrc` "yes".
         help:
             'Run build_runner once after the batch, in each package it wrote.',
       )

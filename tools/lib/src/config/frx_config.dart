@@ -89,8 +89,10 @@ class FrxConfig {
   /// accept. [options] is the command's parser's options.
   ///
   /// The options themselves rather than their names, because whether a
-  /// default can be written at all is the option's to say: `build-runner` has
-  /// no `--no-` form, and `args` refuses one it was not declared with.
+  /// default can be written at all is the option's to say: `args` refuses a
+  /// `--no-` form a flag was not declared with. `build-runner` and `format`
+  /// both have one, so either default can be taken back on the command line
+  /// in either direction.
   ///
   /// Injected before a `--`, and only what precedes it is asked whether a
   /// flag was set: after `--` every argument is a positional, so a default

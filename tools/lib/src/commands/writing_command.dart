@@ -147,7 +147,9 @@ abstract class WritingCommand extends Command<int> with NameArg {
       argParser.addFlag(
         'build-runner',
         abbr: 'b',
-        negatable: false,
+        // Negatable so a command line can say no to a `.frxrc` that says yes:
+        // the editor decides the build before it runs a command, and without
+        // the negation `"buildRunner": true` overrode its "never".
         help: "Run build_runner in the artifact's package after writing.",
       );
     }

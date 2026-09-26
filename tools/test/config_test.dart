@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import 'package:args/args.dart';
 import 'package:test/test.dart';
 import 'package:tools/src/command_runner.dart';
@@ -36,7 +38,8 @@ void main() {
 
   group('FrxConfig.applyTo', () {
     // The real parsers, not a list of names: whether a default can be written
-    // at all depends on the option — `build-runner` has no `--no-` form.
+    // at all depends on the option — a flag with no `--no-` form cannot be
+    // defaulted off.
     ArgParser parserOf(String command) =>
         FrxRunner().commands[command]!.argParser;
     final options = parserOf('add-substate').options;
@@ -105,18 +108,37 @@ void main() {
       );
     });
 
-    test('a false default for a flag with no negation writes nothing', () {
-      // `--no-build-runner` is not an option `args` accepts, and off is where
-      // the flag already starts. Injecting it made every codegen command a
-      // usage error in a repo whose .frxrc said `"buildRunner": false`.
+    test('a false default is written as the negation, and parses', () {
       const c = FrxConfig(buildRunner: false, format: false);
       final out = c.applyTo(['add-substate', 'x'], 'add-substate', options);
-      expect(out, ['add-substate', 'x', '--no-format']);
+      expect(out, ['add-substate', 'x', '--no-build-runner', '--no-format']);
       expect(
-        () => parserOf('add-substate').parse(out.sublist(1)),
-        returnsNormally,
+        parserOf('add-substate').parse(out.sublist(1)).flag('build-runner'),
+        isFalse,
       );
     });
+
+    // `--build-runner` had no negation, so `"buildRunner": true` put a build
+    // into every run — the editor's "never" and "Skip" included — with no
+    // spelling on the command line that could take it back out.
+    for (final command in ['add-substate', 'batch']) {
+      test('an explicit choice beats the config both ways — $command', () {
+        final parser = parserOf(command);
+        bool chosen(FrxConfig c, String flag) => parser
+            .parse(c.applyTo([command, 'x', flag], command, parser.options))
+            .flag('build-runner');
+
+        expect(
+          chosen(const FrxConfig(buildRunner: true), '--no-build-runner'),
+          isFalse,
+        );
+        expect(chosen(const FrxConfig(buildRunner: false), '-b'), isTrue);
+        expect(
+          chosen(const FrxConfig(buildRunner: false), '--build-runner'),
+          isTrue,
+        );
+      });
+    }
   });
 
   group('.frxrc end to end', () {
@@ -145,6 +167,21 @@ void main() {
 
       final r = await runInProcess(fx, ['add-substate', 'demo', '--dry-run']);
       expect(r.exitCode, 0, reason: r.stderr);
+    });
+
+    test('--no-build-runner takes back a build .frxrc turned on', () async {
+      fx.file('.frxrc').writeAsStringSync('{"buildRunner": true}');
+
+      final r = await runInProcess(fx, [
+        'add-model',
+        'money',
+        '--no-build-runner',
+        '--no-format',
+        '--json',
+      ]);
+      expect(r.exitCode, 0, reason: r.stderr);
+      final build = (jsonDecode(r.stdout) as Map)['build'] as Map;
+      expect(build['ran'], isFalse);
     });
 
     // `batch` and `new` hand the commands they build back to the runner. A
@@ -190,8 +227,7 @@ void main() {
     });
 
     test('the wizard does not ask what .frxrc has already turned on', () async {
-      // A "no" could not be honoured: `build-runner` has no negation, so the
-      // default would be applied to the command the wizard built anyway.
+      // What the project has decided is not asked again.
       fx.file('.frxrc').writeAsStringSync('{"buildRunner": true}');
 
       // 1 substate, a name the fixture already has (so the command refuses
