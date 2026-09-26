@@ -150,6 +150,9 @@ abstract class ${pascal}State with _\$${pascal}State {
   }
 
   // --- fixture sources (already dart-formatted) ------------------------------
+  //
+  // Exactly as `dart format` writes them, which e2e_test checks: its round
+  // trips compare bytes, and a scaffolder formats the files it touches.
 
   static const _appState = r'''
 import 'package:async_redux/async_redux.dart';
@@ -228,9 +231,7 @@ class _AuthGuard extends AutoRouteGuard {
 
   final Store<AppState> _store;
 
-  static const _authArea = {
-    LogInRoute.name,
-  };
+  static const _authArea = {LogInRoute.name};
 
   @override
   void onNavigation(NavigationResolver resolver, StackRouter router) {

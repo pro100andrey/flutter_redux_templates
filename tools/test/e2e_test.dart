@@ -9,21 +9,29 @@ import 'support/fixture.dart';
 /// repo and assert that add→remove and rename→rename-back return the wired
 /// source files byte-for-byte. These exercise the full command path the
 /// refactor rewrites, so they are the primary regression net.
+///
+/// The one command suite that stays a subprocess throughout, on purpose: what
+/// it locks is the compiled entrypoint, `dart format` pass and exit code
+/// included, and every other suite runs the commands in-process.
 void main() {
-  late Fixture fx;
+  final fx = useFixture();
 
-  setUp(() {
-    fx = Fixture.create();
-    // Canonicalize the wiring files so a later `dart format` (run by the
-    // scaffolders) can't change unrelated lines and break byte comparisons.
-    Process.runSync('dart', [
+  test('the wiring files start out as dart format leaves them', () async {
+    // The byte comparisons below rest on this: the scaffolders run
+    // `dart format` over what they touch, so a wiring file that did not
+    // start formatted would come back from add→remove reformatted, and the
+    // round trip would fail on lines the commands never meant to change.
+    // Checked once here rather than formatted before every test.
+    final res = await Process.run('dart', [
       'format',
+      '--output=none',
+      '--set-exit-if-changed',
       fx.path('business/lib/redux/app_state.dart'),
       fx.path('business/lib/redux/selectors.dart'),
       fx.path('app/lib/navigation/app_router.dart'),
     ]);
+    expect(res.exitCode, 0, reason: '${res.stdout}${res.stderr}');
   });
-  tearDown(() => fx.dispose());
 
   test('add-substate → remove is byte-clean on AppState + selectors', () async {
     final appStateBefore = fx.read('business/lib/redux/app_state.dart');
@@ -183,7 +191,6 @@ void main() {
     // opposites. Renamed, but not broken for anyone already scripting it.
     Future<void> writesWith(List<String> flag) async {
       final fresh = Fixture.create();
-      addTearDown(fresh.dispose);
       expect((await runFrx(fresh, ['add-substate', 'cart'])).exitCode, 0);
       expect((await runFrx(fresh, ['remove', 'cart', ...flag])).exitCode, 0);
       expect(
