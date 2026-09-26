@@ -47,7 +47,15 @@ import { nesting, orderColumns } from './layout';
 import type { AppGraph, GraphNode } from './queries';
 // The picture's types live in `page/picture.d.ts`, which the page script reads
 // too: one contract, checked on both sides of the webview boundary.
-import type { Picture, PictureEdge, PictureNode, Relation, Side } from './page/picture';
+import type {
+  Drawable,
+  EditorMessage,
+  Picture,
+  PictureEdge,
+  PictureNode,
+  Relation,
+  Side,
+} from './page/picture';
 import { OWNED_KINDS, actionLabel, ownedBySubstate, selectionAt } from './tree';
 
 export type { Picture, PictureNode } from './page/picture';
@@ -58,10 +66,18 @@ const ACTOR_KINDS: ReadonlySet<NodeKind> = new Set(['page', 'service', 'persisto
 let panel: vscode.WebviewPanel | null = null;
 
 /**
- * The store the open panel draws from, the subscription that redraws it, and
- * the graph it last drew — so a graph drawn once is not drawn again.
+ * The store the open panel draws from, and the subscription that redraws it.
+ * Replaced when the session is (see [followSession]): a store belongs to one
+ * project session and closes with it.
  */
-let source: { store: GraphStore; sub: vscode.Disposable; drawn: AppGraph | null | undefined } | null = null;
+let source: { store: GraphStore; sub: vscode.Disposable } | null = null;
+
+/**
+ * What the open page holds: nothing yet, the sentence a first failed read
+ * leaves, or a picture — kept as the JSON it was drawn from, which is how an
+ * unchanged graph is recognised and not sent again.
+ */
+let page: { kind: 'empty' } | { kind: 'unreadable' } | { kind: 'picture'; json: string } = { kind: 'empty' };
 
 /**
  * Open (or reveal) the FRX Map on the session's graph, and keep it drawn.
@@ -82,20 +98,39 @@ export async function showMap(context: vscode.ExtensionContext, store: GraphStor
   follow(context, view, store);
   view.reveal();
   // What is known now is drawn now; a read still in flight draws itself when
-  // it lands, through `follow`.
+  // it lands, through `follow`. A newest read that failed is read again here
+  // (see `GraphStore.current`): fixing what broke it is often why the Map is
+  // being opened.
   if (store.latest !== undefined) draw(context, view, store.latest);
-  explain(await store.current());
+  await explain(view, store, store.current());
+}
+
+/**
+ * Point the open Map at the live session's graph — called whenever the
+ * session is replaced.
+ *
+ * The store it followed belongs to the closed session, whose reads are
+ * aborted and which nothing refreshes: left on it, ↻ answered "could not read
+ * the app graph" and the picture stayed on the old project for good. With no
+ * project left the panel keeps its last picture and follows nothing, and ↻
+ * says there is no project.
+ */
+export function followSession(context: vscode.ExtensionContext, store: GraphStore | null): void {
+  if (!panel) return;
+  if (!store) {
+    source?.sub.dispose();
+    source = null;
+    return;
+  }
+  follow(context, panel, store);
+  if (store.latest !== undefined) draw(context, panel, store.latest);
 }
 
 /** Redraw [view] whenever [store] changes, dropping the store it followed before. */
 function follow(context: vscode.ExtensionContext, view: vscode.WebviewPanel, store: GraphStore): void {
   if (source?.store === store) return;
   source?.sub.dispose();
-  source = {
-    store,
-    sub: store.onDidChange((graph) => draw(context, view, graph)),
-    drawn: undefined,
-  };
+  source = { store, sub: store.onDidChange((graph) => draw(context, view, graph)) };
 }
 
 /**
@@ -107,28 +142,61 @@ function follow(context: vscode.ExtensionContext, view: vscode.WebviewPanel, sto
  * why instead. Saying so out loud is [explain]'s, for a read someone asked for:
  * the store also reads on every change on disk, and a failure nobody asked
  * about is not worth a popup.
+ *
+ * **Drawn in place.** The page is loaded once, with its first picture, and
+ * every later one is posted to it and drawn into the page as it stands (see
+ * `render` in the page script). Loaded afresh for each change — which the
+ * store makes on every save — the page flashed, and lost its scroll and every
+ * open list, whether or not the graph had changed at all. So an unchanged
+ * picture is not sent, and a hidden panel is sent nothing: it is drawn from
+ * the store's newest graph when it is shown again, since a page nobody can
+ * see lays itself out at no size.
  */
 function draw(context: vscode.ExtensionContext, view: vscode.WebviewPanel, graph: AppGraph | null): void {
   // The panel can be closed while a read runs — seconds on the `dart run`
   // fallback — and drawing into a disposed one throws.
-  if (panel !== view || !source || source.drawn === graph) return;
-  source.drawn = graph;
+  if (panel !== view || !source) return;
   if (!graph) {
-    if (!view.webview.html) view.webview.html = unreadableHtml();
+    if (page.kind === 'empty') {
+      view.webview.html = unreadableHtml();
+      page = { kind: 'unreadable' };
+    }
     return;
   }
-  const asset = (name: string) =>
-    view.webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', 'map', name)).toString();
-  view.webview.html = buildHtml(picture(graph, source.store.root), {
-    css: asset('map.css'),
-    js: asset('map.js'),
-    cspSource: view.webview.cspSource,
-  });
+  if (page.kind === 'picture' && !view.visible) return;
+  const drawn = picture(graph, source.store.root);
+  const json = JSON.stringify(drawable(drawn));
+  if (page.kind === 'picture') {
+    if (page.json === json) return;
+    const message: EditorMessage = { type: 'picture', picture: drawable(drawn) };
+    void view.webview.postMessage(message);
+  } else {
+    const asset = (name: string) =>
+      view.webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', 'map', name)).toString();
+    view.webview.html = buildHtml(drawn, {
+      css: asset('map.css'),
+      js: asset('map.js'),
+      cspSource: view.webview.cspSource,
+    });
+  }
+  page = { kind: 'picture', json };
 }
 
-/** Say that a read asked for — an open, a ↻ — came back empty-handed. */
-function explain(graph: AppGraph | null): void {
-  if (graph) return;
+/**
+ * Say that a read asked for — an open, a ↻ — came back empty-handed.
+ *
+ * Unless the one who asked is gone by the time it lands: the panel closed, the
+ * session replaced, or a newer read started, which answers for itself. A
+ * failing read on the `dart run` fallback takes seconds, and its popup used to
+ * arrive for a Map that was no longer there.
+ */
+async function explain(
+  view: vscode.WebviewPanel,
+  store: GraphStore,
+  read: Promise<AppGraph | null>,
+): Promise<void> {
+  const graph = await read;
+  if (graph || panel !== view || source?.store !== store || !store.isNewest(read)) return;
   frx.output().show(true);
   vscode.window.showErrorMessage(
     'FRX: the Map could not read the app graph (`frx graph` failed) — see the FRX output.',
@@ -148,11 +216,18 @@ function openPanel(context: vscode.ExtensionContext): vscode.WebviewPanel {
       localResourceRoots: [vscode.Uri.joinPath(context.extensionUri, 'media')],
     },
   );
+  page = { kind: 'empty' };
   created.onDidDispose(() => {
     if (panel !== created) return;
     panel = null;
     source?.sub.dispose();
     source = null;
+    page = { kind: 'empty' };
+  });
+  // Shown again: draw what changed while it was hidden.
+  created.onDidChangeViewState(() => {
+    const latest = source?.store.latest;
+    if (created.visible && latest !== undefined) draw(context, created, latest);
   });
   created.webview.onDidReceiveMessage((m) => {
     if (m?.type === 'open' && m.file) {
@@ -161,9 +236,12 @@ function openPanel(context: vscode.ExtensionContext): vscode.WebviewPanel {
         vscode.Uri.file(m.file),
         selectionAt({ line: m.line, column: m.column }),
       );
-    } else if (m?.type === 'refresh' && source) {
+    } else if (m?.type === 'refresh') {
       // Read again; the store tells the panel, and the tree, when it lands.
-      void source.store.refresh().then(explain);
+      // Following nothing means the workspace holds no project, which the
+      // preamble says the way every command does.
+      if (!source) return void project.resolveTarget(context, null);
+      void explain(created, source.store, source.store.refresh());
     }
   });
   return created;
@@ -472,6 +550,15 @@ export interface PageAssets {
 }
 
 /**
+ * [data] as the page is handed it, embedded or posted: `crossings` is what the
+ * ordering achieved, which the tests assert and the drawing has no use for.
+ */
+function drawable(data: Picture): Drawable {
+  const { crossings: _crossings, ...rest } = data;
+  return rest;
+}
+
+/**
  * Build the webview HTML: two columns of nodes with the relations drawn between,
  * and a pane beside them that says in words what the focused row's lines mean.
  *
@@ -486,10 +573,7 @@ export function buildHtml(
   nonce: string = crypto.randomBytes(16).toString('base64'),
 ): string {
   // Embed as JSON, with `<` neutralized so a value can never close the block.
-  // `crossings` stays out: it is what the ordering achieved, which the tests
-  // assert and the drawing has no use for.
-  const { crossings: _crossings, ...drawable } = data;
-  const json = JSON.stringify(drawable).replace(/</g, '\\u003c');
+  const json = JSON.stringify(drawable(data)).replace(/</g, '\\u003c');
 
   return `<!DOCTYPE html>
 <html>

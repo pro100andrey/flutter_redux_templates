@@ -17,15 +17,19 @@
 // type position, which — unlike an `import` statement — leaves the file a
 // script.
 
-type Picture = import('./picture').Picture;
+type Drawable = import('./picture').Drawable;
 type PictureNode = import('./picture').PictureNode;
 type PictureEdge = import('./picture').PictureEdge;
 type PageState = import('./picture').PageState;
+type EditorMessage = import('./picture').EditorMessage;
 type EdgeKind = import('../generated/graph').EdgeKind;
 
 const vscode = acquireVsCodeApi();
-/** The picture, handed over as a JSON block so a value can never be code. */
-const DATA: Picture = JSON.parse(document.getElementById('picture')!.textContent!);
+/**
+ * The picture being drawn: the one handed over in the `#picture` JSON block
+ * — so a value can never be code — until the editor sends a newer one.
+ */
+let data: Drawable = JSON.parse(document.getElementById('picture')!.textContent!);
 /**
  * What a relation does to state, by its kind: changes it, reads it, or neither.
  *
@@ -57,33 +61,47 @@ function pushInto<K, V>(into: Map<K, V[]>, key: K, value: V): void {
 const nodes = new Map<string, PictureNode>();
 /** A row's builder, by the nesting drawn. */
 const builderOf = new Map<string, string>();
-(function index(list: PictureNode[], builder: string | null): void {
+function index(list: PictureNode[], builder: string | null): void {
   for (const n of list) {
     nodes.set(n.id, n);
     if (builder) builderOf.set(n.id, builder);
     index(n.owned || [], null);
     index(n.built || [], n.id);
   }
-})(DATA.actors.concat(DATA.state), null);
+}
 
-// What the page remembers across a refresh: which rows are folded and
-// which is pinned. Rebuilding the page is how it refreshes, and losing the
-// fold you just made to see the refreshed picture would be the page
-// undoing your last action.
+// What the page remembers across a reload: which rows are folded and which
+// is pinned. A newer picture is drawn into the page as it stands, so these
+// outlive that by themselves; but the page is still loaded afresh — by the
+// webview, or when a Map whose first read failed gets its first picture —
+// and losing the fold you just made would be the page undoing your last
+// action.
 const remembered: PageState = vscode.getState() || {};
 const folded = new Set<string>(remembered.folded || []);
-let pinned: string | null =
-  remembered.pinned && nodes.has(remembered.pinned) ? remembered.pinned : null;
+/** Checked against each picture as it arrives — see render(). */
+let pinned: string | null = remembered.pinned ?? null;
 /**
  * Which column the last draw placed — 0 actors, 1 state, -1 neither yet.
- * Remembered with the folds: a refresh rebuilds the page, and the placement
- * a fold was allowed to keep (see place()) would otherwise be re-decided
- * from scratch on a refresh that changed nothing.
+ * Remembered with the folds: a reload starts the page over, and the
+ * placement a fold was allowed to keep (see place()) would otherwise be
+ * re-decided from scratch on a reload that changed nothing.
  */
 let placed: number = remembered.placed ?? -1;
 function remember(): void {
   vscode.setState({ folded: [...folded], pinned, placed });
 }
+/**
+ * Whether the reader has already been shown the row — then its fold is
+ * theirs, and a row seen for the first time with many regions starts
+ * folded. On a page that comes back with remembered folds every row counts
+ * as seen: what was remembered is the reader's choice, in full.
+ */
+let seen: (id: string) => boolean = remembered.folded ? () => true : () => false;
+/**
+ * The rows whose actions and selectors are listed rather than counted.
+ * Held here, not on the row, so a newer picture keeps them open.
+ */
+const expanded = new Set<string>();
 
 function open(n: PictureNode | null | undefined): void {
   if (n && n.file) vscode.postMessage({ type: 'open', file: n.file, line: n.line, column: n.column });
@@ -116,7 +134,7 @@ function nodeEl(n: PictureNode): HTMLElement {
     const actions = n.owned.filter((o) => o.kind === 'action').length;
     const selectors = n.owned.length - actions;
     const list = document.createElement('ul');
-    list.hidden = true;
+    list.hidden = !expanded.has(n.id);
     for (const o of n.owned) {
       const li = document.createElement('li');
       li.textContent = o.title;
@@ -124,9 +142,8 @@ function nodeEl(n: PictureNode): HTMLElement {
       li.addEventListener('click', () => open(o));
       list.appendChild(li);
     }
-    let shown = false;
     const label = () =>
-      (shown ? '▾ ' : '▸ ') +
+      (expanded.has(n.id) ? '▾ ' : '▸ ') +
       [actions ? actions + (actions === 1 ? ' action' : ' actions') : null,
        selectors ? selectors + (selectors === 1 ? ' selector' : ' selectors') : null]
         .filter(Boolean).join(' · ');
@@ -134,8 +151,9 @@ function nodeEl(n: PictureNode): HTMLElement {
     count.className = 'count';
     count.textContent = label();
     count.addEventListener('click', () => {
-      shown = !shown;
-      list.hidden = !shown;
+      if (expanded.has(n.id)) expanded.delete(n.id);
+      else expanded.add(n.id);
+      list.hidden = !expanded.has(n.id);
       count.textContent = label();
       draw();
     });
@@ -147,7 +165,7 @@ function nodeEl(n: PictureNode): HTMLElement {
   // with many regions starts folded — the overview is what a reader
   // arrives for — and the choice is remembered.
   if (n.built && n.built.length) {
-    if (!remembered.folded && n.built.length > FOLD_OVER) folded.add(n.id);
+    if (!seen(n.id) && n.built.length > FOLD_OVER) folded.add(n.id);
     const count = n.built.length;
     const toggle = document.createElement('div');
     toggle.className = 'regions';
@@ -183,6 +201,7 @@ function byId(id: string): HTMLElement {
 
 function fill(id: Column, list: PictureNode[]): void {
   const rows = document.querySelector<HTMLElement>('#' + id + ' .rows')!;
+  rows.replaceChildren();
   if (!list.length) {
     const e = document.createElement('div');
     e.className = 'node empty';
@@ -261,7 +280,7 @@ interface Line {
  */
 function lines(): Line[] {
   const byPair = new Map<string, Line>();
-  for (const e of DATA.edges) {
+  for (const e of data.edges) {
     const from = shownAs(e.from), to = shownAs(e.to);
     if (from === to) continue;
     const key = from < to ? from + '|' + to : to + '|' + from;
@@ -344,7 +363,7 @@ function idsUnder(n: PictureNode): string[] {
 function place(): void {
   const cols = (['actors', 'state'] as const).map((id) => ({
     rows: document.querySelector<HTMLElement>('#' + id + ' .rows')!,
-    nodes: DATA[id],
+    nodes: data[id],
   }));
   // Back to flow before measuring — the class *and* the height the last
   // placement set. The height stayed, so the column placed last time
@@ -390,7 +409,7 @@ function place(): void {
   for (const n of moving.nodes) {
     const ids = new Set(idsUnder(n));
     const ys: number[] = [];
-    for (const e of DATA.edges) {
+    for (const e of data.edges) {
       if (e.side !== 'across') continue;
       const far = ids.has(e.from) ? e.to : ids.has(e.to) ? e.from : null;
       if (far === null) continue;
@@ -515,7 +534,7 @@ function describe(id: string | null): void {
 
   const groups = new Map<string, Entry[]>();
   const add = (group: string, entry: Entry) => pushInto(groups, group, entry);
-  for (const e of DATA.edges) {
+  for (const e of data.edges) {
     const farId = e.from === id ? e.to : e.to === id ? e.from : null;
     if (farId === null) continue;
     // Every edge of the picture joins two drawn nodes; one that did not was
@@ -776,26 +795,24 @@ function draw(): void {
   applyFocus();
 }
 
-fill('actors', DATA.actors);
-fill('state', DATA.state);
-fit();
-draw();
-window.addEventListener('resize', draw);
-focusOnHover();
-
-// A diagram reads as exhaustive, so it says where its own edges stop.
-//
-// Grouped by the reason: the reasons are few and the edges many — seventeen
-// gaps here were two sentences, each said nine and eight times — so the
-// reason heads its group and the edges under it are one line apiece.
-if (DATA.gaps.length) {
+/**
+ * Say where the picture's own edges stop: a diagram reads as exhaustive.
+ *
+ * Grouped by the reason: the reasons are few and the edges many — seventeen
+ * gaps here were two sentences, each said nine and eight times — so the
+ * reason heads its group and the edges under it are one line apiece.
+ */
+function showGaps(): void {
+  const into = byId('gaps');
+  into.replaceChildren();
+  if (!data.gaps.length) return;
   const box = document.createElement('div');
   box.className = 'gaps';
   const h = document.createElement('h2');
-  h.textContent = '⚠ ' + DATA.gaps.length + ' unresolved edge(s)';
+  h.textContent = '⚠ ' + data.gaps.length + ' unresolved edge(s)';
   box.appendChild(h);
-  const byWhy = new Map<string, Picture['gaps']>();
-  for (const g of DATA.gaps) pushInto(byWhy, g.why, g);
+  const byWhy = new Map<string, Drawable['gaps']>();
+  for (const g of data.gaps) pushInto(byWhy, g.why, g);
   for (const [why, gaps] of byWhy) {
     const p = document.createElement('p');
     p.className = 'why';
@@ -816,7 +833,43 @@ if (DATA.gaps.length) {
       box.appendChild(row);
     }
   }
-  byId('gaps').appendChild(box);
+  into.appendChild(box);
 }
 
+/**
+ * Draw [next] into the page as it stands.
+ *
+ * How the page refreshes. It used to be reloaded whole for every change the
+ * editor saw — a new document, so the scroll went back to the top, every
+ * list of actions folded back to its count, and the page flashed while it
+ * loaded, on each save of a reducer body. Drawn in place, what the reader
+ * did to the picture stays: the scroll, the folds, the open lists and the
+ * pinned row, unless the row itself is gone.
+ */
+function render(next: Drawable): void {
+  data = next;
+  nodes.clear();
+  builderOf.clear();
+  boxes.clear();
+  index(data.actors.concat(data.state), null);
+  if (pinned !== null && !nodes.has(pinned)) {
+    pinned = null;
+    remember();
+  }
+  if (focused !== null && !nodes.has(focused)) focused = null;
+  fill('actors', data.actors);
+  fill('state', data.state);
+  fit();
+  draw();
+  showGaps();
+  const shown = new Set(nodes.keys());
+  seen = (id) => shown.has(id);
+}
+
+render(data);
+window.addEventListener('resize', draw);
+focusOnHover();
+window.addEventListener('message', (event: MessageEvent<EditorMessage>) => {
+  if (event.data?.type === 'picture') render(event.data.picture);
+});
 byId('refresh').addEventListener('click', () => vscode.postMessage({ type: 'refresh' }));

@@ -96,7 +96,14 @@ export interface Picture {
   crossings: number;
 }
 
-/** What the page remembers across a refresh, through the webview's state. */
+/**
+ * A picture as the page is handed it: without [Picture.crossings], which is
+ * what the ordering achieved — the tests assert it, the drawing has no use
+ * for it.
+ */
+export type Drawable = Omit<Picture, 'crossings'>;
+
+/** What the page remembers across a reload, through the webview's state. */
 export interface PageState {
   /** The rows whose regions are folded. */
   folded?: string[];
@@ -110,3 +117,6 @@ export interface PageState {
 export type PageMessage =
   | { type: 'open'; file: string; line?: number; column?: number }
   | { type: 'refresh' };
+
+/** What the editor sends the page: a newer picture, to draw in place. */
+export type EditorMessage = { type: 'picture'; picture: Drawable };

@@ -322,3 +322,69 @@ test('the refresh button asks the editor for a fresh picture', () => {
   document.getElementById('refresh').dispatchEvent(new window.MouseEvent('click'));
   assert.deepEqual(host.posted, [{ type: 'refresh' }]);
 });
+
+/** The editor posting [graph]'s picture to the page as it stands. */
+function post(window: any, graph: AppGraph): void {
+  const { crossings: _crossings, ...drawable } = picture(graph, '/repo');
+  window.dispatchEvent(new window.MessageEvent('message', { data: { type: 'picture', picture: drawable } }));
+}
+
+test('a newer picture is drawn in place: open lists, the pin and the folds stay', () => {
+  // The page used to be reloaded for every change the editor saw, and each
+  // reload folded every list back to its count.
+  const { window, document } = load(typical());
+  const click = (el: any) => el.dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+  click(document.querySelector('[data-id="substate:session"] .count'));
+  click(document.querySelector('[data-id="substate:session"]'));
+
+  const next = typical();
+  next.nodes.push(SUB('cart', 'CartState'));
+  post(window, next);
+
+  assert.ok(rows(document).includes('substate:cart'), 'the new row is drawn');
+  assert.strictEqual(rows(document).filter((id) => id === 'substate:session').length, 1, 'once');
+  const session = document.querySelector('[data-id="substate:session"]');
+  assert.ok(!session.querySelector('.owned ul').hidden, 'its list is still open');
+  assert.ok(session.classList.contains('pinned'), 'and it is still pinned');
+  assert.strictEqual(wires(document).length, 3);
+});
+
+test('a pinned row the newer picture no longer has is let go', () => {
+  const { window, document, host } = load(typical(), { pinned: 'substate:session', folded: [], placed: -1 });
+  const next = typical();
+  next.nodes = next.nodes.filter((n) => n.id !== 'substate:session' && n.substate !== 'session');
+  next.edges = next.edges.filter((e) => !e.to.includes('session'));
+  post(window, next);
+  assert.strictEqual(host.state.pinned, null);
+  assert.ok(!document.getElementById('board').classList.contains('focusing'));
+});
+
+test('a row seen unfolded stays unfolded; one new with many regions starts folded', () => {
+  const regions = (page: string) => ['R1', 'R2', 'R3', 'R4'].map((r) => CONSUMER(`${page}${r}`));
+  const builds = (page: string) =>
+    ['R1', 'R2', 'R3', 'R4'].map((r) => edge(`page:${page}`, `consumer:${page}${r}`, 'builds'));
+  const first = graphOf({ nodes: [PAGE('home', '/home'), ...regions('home')], edges: builds('home') });
+  const { window, document } = load(first);
+  document
+    .querySelector('[data-id="page:home"] .regions')
+    .dispatchEvent(new window.MouseEvent('click', { bubbles: true }));
+
+  post(window, graphOf({
+    nodes: [...first.nodes, PAGE('shop', '/shop'), ...regions('shop')],
+    edges: [...first.edges, ...builds('shop')],
+  }));
+  assert.ok(!document.querySelector('[data-id="page:home"]').classList.contains('folded'), 'the reader’s choice');
+  assert.ok(document.querySelector('[data-id="page:shop"]').classList.contains('folded'), 'a new row’s default');
+});
+
+test('a newer picture replaces the gaps rather than adding to them', () => {
+  const gappy = graphOf({
+    nodes: [SUB('a', 'A')],
+    unresolved: [{ kind: 'dispatch-target', expr: 'One()', at: '/repo/a.dart', why: 'no file declares it', owner: 'x' }],
+  });
+  const { window, document } = load(gappy);
+  post(window, gappy);
+  assert.strictEqual(document.querySelectorAll('#gaps .gap').length, 1);
+  post(window, graphOf({ nodes: [SUB('a', 'A')] }));
+  assert.strictEqual(document.querySelectorAll('#gaps .gap').length, 0);
+});

@@ -17,7 +17,7 @@ import * as artifact from './src/commands/artifact';
 import * as create from './src/commands/create';
 import * as menu from './src/commands/menu';
 import { showFlow, showRoutes } from './src/flow_view';
-import { showMap } from './src/map';
+import { followSession, showMap } from './src/map';
 import * as paths from './src/paths';
 import * as plan from './src/plan_view';
 import * as queries from './src/queries';
@@ -93,7 +93,10 @@ export function activate(context: vscode.ExtensionContext): void {
   );
 
   const sync = (): void => {
+    const before = sessions.current;
     const live = sessions.sync();
+    // An open Map follows the session it was opened on; that one is closed now.
+    if (live !== before) followSession(context, live?.graph ?? null);
     vscode.commands.executeCommand('setContext', 'frx.isMonorepo', live !== null);
   };
   sync();
