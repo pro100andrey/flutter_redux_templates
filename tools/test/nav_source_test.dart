@@ -247,6 +247,32 @@ class ItemPageConnector extends StatelessWidget {
       },
     );
 
+    test('a page it builds but whose file is not there is refused', () {
+      // The connector would pass `onTapItem: vm.onTapItem` to a page that
+      // never gains the parameter — wirePage has no file to edit.
+      expect(
+        () =>
+            NavSource(
+              connector: _tmp('catalog_page_connector.dart', _connector),
+              page: TempTree('frx_nav_').file('catalog_page.dart'),
+            ).wireConnector(
+              callback: 'onTapItem',
+              routeType: 'ItemRoute',
+              method: 'push',
+              args: '',
+              params: const [],
+              pageClass: 'CatalogPage',
+            ),
+        throwsA(
+          isA<FrxRefusal>().having(
+            (r) => r.message,
+            'message',
+            contains('builds `CatalogPage(...)`'),
+          ),
+        ),
+      );
+    });
+
     test('with no page file there is nothing to half-wire', () {
       // The command skips the page when it is not there, so the connector
       // needs no argument for it either.

@@ -150,13 +150,17 @@ class RenameCommand extends WritingCommand {
         routes.connectorFor(oldA, repo) ??
         oldA.connectorFile(routes.connectorsDir);
     final newConnector = newA.connectorFile(oldConnector.parent);
+    // The page its connector imports, renamed in its folder likewise.
+    final oldPage =
+        routes.pageFor(oldA, repo) ?? oldA.pageFile(routes.pagesDir);
+    final newPage = newA.pageFile(oldPage.parent);
     // Only the files that are there. A tab shell has a connector and no ui
     // page — `add-tabs` writes an `AutoTabsRouter` host, not a screen — and a
     // move of a file that does not exist was previewed as though it would
     // happen, then refused at the apply.
     final moves = <Move>[
       for (final (from, to) in [
-        (oldA.pageFile(routes.pagesDir), newA.pageFile(routes.pagesDir)),
+        (oldPage, newPage),
         (oldConnector, newConnector),
       ])
         if (from.existsSync()) (from: from.path, to: to.path),

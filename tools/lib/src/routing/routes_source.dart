@@ -86,6 +86,30 @@ class RoutesSource extends FileSource {
     );
   }
 
+  /// The file holding [page]'s dumb widget, or null when there is none.
+  ///
+  /// The page-side twin of [connectorFor]: the file the connector imports
+  /// under the page's basename — `package:ui/pages/auth/log_in_page.dart` or a
+  /// relative path — when it declares [PageArtifact.pageClass], and else the
+  /// flat path `add-page` writes. Looked for only at the flat path, a page
+  /// moved into `pages/auth/` beside its moved connector was left behind by
+  /// `remove`, kept its old class under `rename`, and `add-nav` wired the
+  /// connector half of a hop into a page it never edited.
+  File? pageFor(PageArtifact page, FrxWorkspace repo) {
+    final flat = page.pageFile(pagesDir);
+    final connector = connectorFor(page, repo);
+    final imported = connector == null
+        ? null
+        : importedDeclaring(
+            from: connector,
+            source: sourceIndex.sourceOf(connector),
+            basename: p.basename(flat.path),
+            className: page.pageClass,
+            packages: repo.packageLibs(),
+          );
+    return imported ?? (flat.existsSync() ? flat : null);
+  }
+
   /// The file [source] — the text of [from] — imports under [basename] that
   /// declares [className], or null when none of its imports does.
   ///

@@ -84,7 +84,10 @@ class AddNavCommand extends WritingCommand {
           '  ${page.connectorFile(routes.connectorsDir).path}',
         );
     final fromConnector = connectorOf(from, 'from');
-    final fromPage = from.pageFile(repo.uiPages);
+    // The page the connector imports, a subfolder included; the flat path
+    // when there is none, which the hop then skips — and which the connector
+    // refuses to half-wire if it builds the page all the same.
+    final fromPage = routes.pageFor(from, repo) ?? from.pageFile(repo.uiPages);
     final toConnector = connectorOf(to, 'to');
 
     // The destination has to be a registered route: `GoAction.push` takes the

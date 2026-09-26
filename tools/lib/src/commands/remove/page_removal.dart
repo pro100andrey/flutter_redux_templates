@@ -24,7 +24,9 @@ Removal removePage(Casing name, RoutesSource routes, FrxWorkspace repo) {
   // path when there is none, so the report names where it was looked for.
   final connector =
       routes.connectorFor(a, repo) ?? a.connectorFile(routes.connectorsDir);
-  final files = [a.pageFile(routes.pagesDir), connector];
+  // The page its connector imports, likewise — moved beside it, say.
+  final page = routes.pageFor(a, repo) ?? a.pageFile(routes.pagesDir);
+  final files = [page, connector];
 
   final unwire = routes.unwirePage(
     routeType: a.routeType,

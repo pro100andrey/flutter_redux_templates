@@ -212,4 +212,101 @@ void main() {
     );
     expect(connector, isNot(contains("'../navigation/")));
   });
+
+  group('a page moved beside its connector', () {
+    // `ui/lib/pages/auth/account_page.dart`, imported by its connector through
+    // that path. The connector was followed through the router's import and
+    // the page was looked for only at the flat path.
+    const page = 'ui/lib/pages/auth/account_page.dart';
+    const connector = 'app/lib/connectors/auth/account_page_connector.dart';
+
+    /// Scaffolds `account` (and `profile`, a destination), then moves the
+    /// account page and its connector into `auth/`, the connector importing
+    /// the page as [via].
+    Future<void> scaffoldAndMove({
+      String via = 'package:ui/pages/auth/account_page.dart',
+    }) async {
+      for (final name in ['account', 'profile']) {
+        final r = await runInProcess(fx, ['add-page', name, '--no-format']);
+        expect(r.exitCode, 0, reason: r.stderr);
+      }
+      moveConnector('account');
+      final flat = fx.file('ui/lib/pages/account_page.dart');
+      fx.put(page, flat.readAsStringSync());
+      flat.deleteSync();
+      fx.put(
+        connector,
+        fx
+            .read(connector)
+            .replaceFirst("'package:ui/pages/account_page.dart'", "'$via'"),
+      );
+    }
+
+    test('add-nav wires the page where it is', () async {
+      await scaffoldAndMove();
+      final r = await runInProcess(fx, [
+        'add-nav',
+        'account',
+        'profile',
+        '--no-format',
+      ]);
+      expect(r.exitCode, 0, reason: r.stderr);
+      expect(fx.read(connector), contains('onTapProfile: vm.onTapProfile'));
+      expect(fx.read(page), contains('required this.onTapProfile'));
+    });
+
+    test(
+      'add-nav refuses when the page it builds is nowhere to find',
+      () async {
+        // Through a barrel, the page's file is not one frx can name: the
+        // connector would pass `onTapProfile` to a page that does not take it.
+        await scaffoldAndMove(via: 'package:ui/ui.dart');
+        final before = fx.read(connector);
+        final r = await runInProcess(fx, [
+          'add-nav',
+          'account',
+          'profile',
+          '--no-format',
+        ]);
+        expect(r.exitCode, 70, reason: r.stdout);
+        expect(r.stderr, contains('AccountPage'));
+        expect(fx.read(connector), before);
+      },
+    );
+
+    test('remove deletes it', () async {
+      await scaffoldAndMove();
+      final r = await runInProcess(fx, [
+        'remove',
+        'account',
+        '--kind',
+        'page',
+        '--apply',
+        '--no-format',
+      ]);
+      expect(r.exitCode, 0, reason: r.stderr);
+      expect(fx.file(page).existsSync(), isFalse);
+      expect(fx.file(connector).existsSync(), isFalse);
+    });
+
+    test('rename moves it within its folder', () async {
+      await scaffoldAndMove();
+      final r = await runInProcess(fx, [
+        'rename',
+        'account',
+        'dashboard',
+        '--apply',
+        '--no-format',
+      ]);
+      expect(r.exitCode, 0, reason: r.stderr);
+      expect(fx.file(page).existsSync(), isFalse);
+      final renamed = fx.file('ui/lib/pages/auth/dashboard_page.dart');
+      expect(renamed.existsSync(), isTrue);
+      expect(renamed.readAsStringSync(), contains('class DashboardPage '));
+      expect(
+        fx.read('app/lib/connectors/auth/dashboard_page_connector.dart'),
+        contains("'package:ui/pages/auth/dashboard_page.dart'"),
+      );
+    });
+  });
 }

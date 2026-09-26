@@ -145,6 +145,19 @@ class NavSource {
       unit,
       (made) => made.fullName == pageClass,
     );
+    if (made != null && !page.existsSync()) {
+      // The connector would hand the page a callback [wirePage] never gives
+      // it a parameter for — a page imported through a barrel, say, whose
+      // file frx cannot name. Half a hop, and a connector that no longer
+      // compiles.
+      throw FrxRefusal(
+        '${p.relative(connector.path)} builds `$pageClass(...)` but its file '
+        'is not where frx looks — the one the connector imports by name, or '
+        '${p.relative(page.path)} — so the page could not gain the `$callback` '
+        'the connector would pass. Import the page by its own file and run '
+        'this again.',
+      );
+    }
     if (made != null) {
       final keyword = made.constKeyword;
       if (keyword != null) {
