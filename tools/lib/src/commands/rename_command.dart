@@ -100,7 +100,7 @@ class RenameCommand extends WritingCommand {
       // the project's shape; these are the two ways a command has of saying
       // each.
       if (resolution.code == exitUsage) {
-        usageException(resolution.error!);
+        throw AmbiguousName(resolution.error!);
       }
       refuse(resolution.error!);
     }

@@ -12,6 +12,7 @@ import '../../util/refusal.dart';
 import '../../workspace/frx_workspace.dart';
 import '../../workspace/type_imports.dart';
 import '../substate_target.dart';
+import '../target_resolver.dart';
 import '../wiring.dart';
 import '../writing_command.dart';
 import 'leftovers.dart';
@@ -190,7 +191,7 @@ mixin FieldRemoval on WritingCommand {
       );
     }
     if (owners.length > 1) {
-      usageException(
+      throw AmbiguousName(
         '"$field" is a field of ${owners.length} substates '
         '(${owners.map((o) => o.snake).join(', ')}). '
         'Disambiguate with --state <substate>.',

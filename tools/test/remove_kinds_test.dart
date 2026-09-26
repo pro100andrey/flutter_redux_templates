@@ -225,7 +225,10 @@ void main() {
 
     final res = await runInProcess(fx, ['remove', 'Reset', '--apply']);
     expect(res.exitCode, 64, reason: res.stderr);
-    expect(res.stderr, contains('--state'));
+    // The reason is the last line — what the editor shows — and no usage
+    // text follows it: the command line was right, the name was not.
+    expect(res.stderr.trim().split('\n').last, contains('--state'));
+    expect(res.stderr, isNot(contains('frx help')));
     expect(
       fx
           .file('business/lib/redux/log_in/actions/reset_action.dart')

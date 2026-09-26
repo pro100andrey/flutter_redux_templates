@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:args/command_runner.dart';
+
 import '../model/artifact_kind.dart';
 import '../model/page_artifact.dart';
 import '../model/substate_artifact.dart';
@@ -9,6 +11,19 @@ import '../util/casing.dart';
 import '../util/exit_codes.dart';
 import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
+
+/// A name that reaches more than one artifact: a usage error, exit 64, whose
+/// message is the whole of what is printed.
+///
+/// A plain usage error appends the command's usage text, which is right when
+/// the command line was malformed and wrong here — the line was well formed,
+/// the name is the problem, and the reason is the one thing to read. The
+/// editor shows the last line of stderr, and for an ambiguous `rename` that
+/// was `Run "frx help" to see global options.` instead of which kinds the
+/// name matched.
+class AmbiguousName extends UsageException {
+  AmbiguousName(String message) : super(message, '');
+}
 
 /// The result of resolving a name to a [ArtifactKind]: either a [kind], or an
 /// [error] message paired with the exit [code] the command should return —

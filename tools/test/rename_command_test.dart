@@ -125,6 +125,19 @@ const kept = ConnectivityState();
     );
   });
 
+  test('a name that is both kinds ends stderr with the reason', () async {
+    // `log_in` is a substate and a page. The refusal went out as a plain
+    // usage error, the usage text after it, and the editor — which shows the
+    // last line of stderr — warned 'Run "frx help" to see global options.'
+    final res = await runInProcess(fx, ['rename', 'log_in', 'session']);
+    expect(res.exitCode, 64);
+    expect(
+      res.stderr.trim().split('\n').last,
+      contains('Disambiguate with --kind substate|page.'),
+    );
+    expect(res.stderr, isNot(contains('frx help')));
+  });
+
   test('a page renamed onto a registered route names that route', () async {
     // `HomePage` is the page `Home`, whose route is `HomeRoute`; the refusal
     // spelled the route from the typed name and named a `HomePageRoute` the

@@ -172,7 +172,7 @@ class RemoveCommand extends WritingCommand with SelectorRemoval, FieldRemoval {
     String? state,
   ) => switch (onDisk.resolve(files, name, state: state)) {
     Found(:final artifact) => artifact,
-    Blocked(:final reason) => usageException(reason),
+    Blocked(:final reason) => throw AmbiguousName(reason),
     Missing() => null,
   };
 
@@ -222,7 +222,7 @@ class RemoveCommand extends WritingCommand with SelectorRemoval, FieldRemoval {
     return switch (candidates) {
       [(.field, _)] || [] => refuse(_nothingToRemove(wiring, name, owners)),
       [final only] => only,
-      _ => usageException(
+      _ => throw AmbiguousName(
         '"${name.pascal}" matches ${candidates.length} kinds '
         '(${candidates.map((c) => c.$1.name).join(', ')}). '
         'Disambiguate with --kind '

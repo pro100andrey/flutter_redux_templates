@@ -111,8 +111,13 @@ class FrxRunner extends CommandRunner<int> {
       return await run(args) ?? 0;
     } on UsageException catch (e) {
       console.err.writeln(e.message);
-      console.err.writeln();
-      console.err.writeln(e.usage);
+      // None for a usage error about a name rather than the command line
+      // (`AmbiguousName`), whose reason must stay the last thing printed.
+      if (e.usage.isNotEmpty) {
+        console.err
+          ..writeln()
+          ..writeln(e.usage);
+      }
       return exitUsage;
     } on FrxRefusal catch (e) {
       // Commands throw FrxRefusal for user-facing "can't do this here" cases
