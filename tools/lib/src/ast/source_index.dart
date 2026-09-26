@@ -44,6 +44,7 @@ import 'dart:io';
 
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/diagnostic/diagnostic.dart';
 import 'package:path/path.dart' as p;
 
 import '../util/generated_files.dart';
@@ -235,7 +236,14 @@ class SourceIndex {
 
     final parsed = parseString(content: source, throwIfDiagnostics: false);
     _parseCounts.update(key, (n) => n + 1, ifAbsent: () => 1);
-    final error = parsed.errors.firstOrNull;
+    // Errors only. The parser also warns about doc-comment directives it
+    // cannot pair — a `{@template}` closed on another declaration, an
+    // `{@inheritDoc}` dartdoc does not know — and a file carrying one compiles
+    // and parses to an exact tree. Counted as broken, it was refused to every
+    // editor and listed by the audit as not parsing.
+    final error = parsed.errors
+        .where((e) => e.severity == Severity.error)
+        .firstOrNull;
     final at = error == null ? null : parsed.lineInfo.getLocation(error.offset);
     return _units[key] = _Entry(
       path: file.path,

@@ -86,6 +86,31 @@ void main() {
       expect(edit.unit, same(index.unitFor(f)));
       expect(edit.source, 'class A {}\n');
     });
+
+    group('a warning is not a syntax error', () {
+      // The parser also reports doc-comment directives it cannot pair — a
+      // `{@template}` whose `{@endtemplate}` is on another declaration, an
+      // `{@inheritDoc}` dartdoc does not know. Those are warnings about the
+      // prose; the tree is exact, and the file compiles.
+      const directives = {
+        'an unclosed template': '/// {@template app_state}\nclass A {}\n',
+        'an unknown directive': '/// {@inheritDoc}\nclass A {}\n',
+        'an unopened end tag': '/// {@endtemplate}\nclass A {}\n',
+      };
+      for (final MapEntry(key: what, value: source) in directives.entries) {
+        test('$what is handed to an editor', () {
+          expect(
+            index.snapshotToEdit(tree.put('a.dart', source)).source,
+            source,
+          );
+        });
+
+        test('$what is not listed as recovered', () {
+          index.unitFor(tree.put('a.dart', source));
+          expect(index.recovered, isEmpty);
+        });
+      }
+    });
   });
 
   group('the text pre-filter', () {
