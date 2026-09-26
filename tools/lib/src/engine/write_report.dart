@@ -67,15 +67,6 @@ BuildReport plannedBuild(BuildStep step) => (
   watchPid: null,
 );
 
-/// The build step as a carried-out result: what it was, and what became of it.
-BuildReport appliedBuild(BuildStep step, Built built) => (
-  package: step.packageRoot,
-  command: buildCommandLine(step),
-  ran: built.ran,
-  handedToWatch: built.handedToWatch,
-  watchPid: built.watchPid,
-);
-
 /// The operation [c] amounts to, by the name the machine write format emits.
 ///
 /// The one place a verb is decided, so a plan, a `--json` result and a batch's

@@ -115,12 +115,13 @@ class WritePlan {
   /// contract.
   final String? relativeTo;
 
-  /// What the command still has to do once its changes have landed and
-  /// settled, before its closing line and its codegen — `rename` prunes the
+  /// What the command still has to do once its changes have landed and been
+  /// formatted, before its closing line and its codegen — `rename` prunes the
   /// folders its moves emptied and re-sorts the imports it renamed.
   ///
-  /// Outside the transaction, like the formatter: it rolls nothing back, and
-  /// inside a batch it is handed to the batch to run after the batch settles.
+  /// Outside the transaction, like the formatter: it rolls nothing back. Run
+  /// by [settle], in its place in the order, for a single command and for a
+  /// batch alike — a batch collects every intent's and settles once.
   final Future<void> Function()? afterApply;
 
   /// What the command has to say that the reader must not miss: something
@@ -199,11 +200,20 @@ Future<int> runChangeset(
   final relativeTo = plan.relativeTo;
   final asJson = options.json;
   final build = plan.build;
-  // A batch stages every intent into one transaction; inside one, this
-  // command's narration, its `--json` line and its codegen all belong to the
-  // batch.
-  final transaction = currentTransaction;
-  final batch = transaction is BatchTransaction ? transaction : null;
+  // Inside a transaction someone else owns, everything after the write is
+  // the owner's — this command's report, its after-steps and its codegen —
+  // and the only owner that can take them is a batch. The same test [apply]
+  // makes, so the two cannot disagree about whether the write is staged or
+  // committed: a command that ran its after-steps inside a plain transaction
+  // would run them before anything was committed.
+  final owner = currentTransaction;
+  if (owner != null && owner is! BatchTransaction) {
+    throw StateError(
+      'A writing command ran inside a transaction that cannot take its '
+      'report, its after-steps and its codegen.',
+    );
+  }
+  final batch = owner as BatchTransaction?;
 
   if (!asJson) {
     console.out
@@ -289,55 +299,42 @@ Future<int> runChangeset(
     return 0;
   }
 
-  final done = await apply(
-    changes,
+  if (batch != null) {
+    // Staged, and everything after it handed over: the batch settles once
+    // for all its intents, and builds once per package.
+    final done = await apply(changes, format: options.format);
+    if (plan.afterApply case final after?) {
+      batch.afterApply.add(after);
+    }
+    if (build != null && done.written.isNotEmpty) {
+      batch.buildSteps.add(build(done.written));
+    }
+    return 0;
+  }
+
+  final transaction = _commit(changes);
+  final outcome = await settle(
+    transaction,
     format: options.format,
     refresh: refresh,
     report: !asJson,
+    afterApply: [?plan.afterApply],
+    beforeBuild: asJson
+        ? null
+        : () => console.out.writeln(
+            plan.closing ?? '✓ Wrote ${transaction.written.length} file(s).',
+          ),
+    builds: [
+      if (build != null && transaction.written.isNotEmpty)
+        build(transaction.written),
+    ],
+    buildRunner: options.buildRunner,
   );
 
-  if (plan.afterApply case final after?) {
-    if (batch != null) {
-      batch.afterApply.add(after);
-    } else {
-      await after();
-    }
-  }
-
-  if (!asJson) {
-    console.out.writeln(
-      plan.closing ?? '✓ Wrote ${done.written.length} file(s).',
-    );
-  }
-
-  if (build != null && done.written.isNotEmpty) {
-    final step = build(done.written);
-    if (batch != null) {
-      // Handed over, not run: codegen is outside the transaction and runs once
-      // after it, not once per intent.
-      batch.buildSteps.add(step);
-      return 0;
-    }
-
-    final built = await runBuild(
-      step,
-      enabled: options.buildRunner,
-      report: !asJson,
-    );
-    if (asJson) {
-      console.out.writeln(
-        report.render(applied: true, build: appliedBuild(step, built)),
-      );
-    }
-
-    return built.code;
-  }
-
   if (asJson) {
-    console.out.writeln(report.render(applied: true));
+    console.out.writeln(report.render(applied: true, build: outcome?.build));
   }
-
-  return 0;
+  return outcome?.code ?? 0;
 }
 
 /// What the collision guard says about [blocking]: a `✗` line per path, and
@@ -454,13 +451,7 @@ Future<Applied> apply(
     );
   }
 
-  final transaction = WriteTransaction();
-  try {
-    transaction.stage(plan);
-  } on Object catch (error, stack) {
-    throw ApplyFailure(error, stack, restoreErrors: transaction.rollback());
-  }
-
+  final transaction = _commit(plan);
   await settle(
     transaction,
     format: format,
@@ -471,23 +462,117 @@ Future<Applied> apply(
   return (written: transaction.written, removed: transaction.removed);
 }
 
-/// What has to happen once a transaction's writes have landed, whoever
-/// committed it: format what changed, then [refresh] what derives from it.
+/// [plan] carried out in a transaction of its own: the tree wholly changed,
+/// or put back and an [ApplyFailure] thrown.
+WriteTransaction _commit(Changeset plan) {
+  final transaction = WriteTransaction();
+  try {
+    transaction.stage(plan);
+  } on Object catch (error, stack) {
+    throw ApplyFailure(error, stack, restoreErrors: transaction.rollback());
+  }
+  return transaction;
+}
+
+/// What the codegen after a write came to: the report its result carries,
+/// and the exit code the run ends on.
+typedef BuildOutcome = ({BuildReport build, int code});
+
+/// Everything owed once a transaction's writes have landed, whoever committed
+/// them, in the one order that is safe: format what changed, [refresh] what
+/// derives from it, let the commands finish what they still owed
+/// ([afterApply] — `rename` prunes the folders its moves emptied), say
+/// [beforeBuild], and then the [builds].
 ///
-/// Two lines, and they are a pair in that order. [apply] runs them for a single
-/// changeset; `batch` runs them once for a whole transaction, because it stages
-/// every intent and commits at the end. Its copy carried the comment "in the
-/// order the single-command path uses" — a duplicate that knew it was one.
-/// Named, the order is not something a third caller has to notice and get
-/// right.
-Future<void> settle(
+/// One sequence for both committers. [apply] and the single-command tail
+/// commit one changeset; `batch` stages every intent and commits at the end.
+/// When each ordered the steps after this one itself, the after-steps and the
+/// codegen were two copies of one order kept in step by nobody — and the two
+/// asked "inside a transaction?" two different ways. The after-steps come
+/// before the build because a build reads the tree they tidy; the build comes
+/// last because it rolls nothing back and reports on everything before it.
+///
+/// [builds] run once per package, the first package's failure stopping the
+/// rest. Null when there were none.
+Future<BuildOutcome?> settle(
   WriteTransaction transaction, {
   required bool format,
   Refresh? refresh,
   bool report = true,
+  List<Future<void> Function()> afterApply = const [],
+  void Function()? beforeBuild,
+  List<BuildStep> builds = const [],
+  bool buildRunner = false,
 }) async {
   await formatFiles(transaction.written, enabled: format);
   refresh?.call(report: report);
+  for (final after in afterApply) {
+    await after();
+  }
+  beforeBuild?.call();
+  return _runBuilds(builds, enabled: buildRunner, report: report);
+}
+
+/// One step per package, the first asked for: two substates in `business`
+/// are one build, not two.
+List<BuildStep> _byPackage(List<BuildStep> steps) {
+  final byPackage = <String, BuildStep>{};
+  for (final step in steps) {
+    byPackage.putIfAbsent(step.packageRoot, () => step);
+  }
+  return byPackage.values.toList();
+}
+
+/// [steps] as a planned result, so a plan and its outcome are one shape.
+///
+/// `package` and `command` name the first package's step — the human report
+/// lists every one.
+BuildReport? plannedBuilds(List<BuildStep> steps) {
+  final first = _byPackage(steps).firstOrNull;
+  return first == null ? null : plannedBuild(first);
+}
+
+/// Runs each package's build once, stopping at the first that fails, and
+/// reports what they did with the exit code of the one that failed.
+Future<BuildOutcome?> _runBuilds(
+  List<BuildStep> steps, {
+  required bool enabled,
+  required bool report,
+}) async {
+  final byPackage = _byPackage(steps);
+  if (byPackage.isEmpty) {
+    return null;
+  }
+  // `ran` and `handedToWatch` are aggregated rather than taken from the first
+  // package, because they are the load-bearing fields: reporting the first
+  // package's outcome would say nothing was handed to a watch while another
+  // package's build had been. `package` and `command` name the first.
+  var ran = false;
+  var handedToWatch = false;
+  int? watchPid;
+  var code = 0;
+  for (final step in byPackage) {
+    final built = await runBuild(step, enabled: enabled, report: report);
+    ran |= built.ran;
+    handedToWatch |= built.handedToWatch;
+    watchPid ??= built.watchPid;
+    // A package built on one that failed would fail on its account, and bury
+    // the first failure under its own.
+    if (built.code != 0) {
+      code = built.code;
+      break;
+    }
+  }
+  return (
+    build: (
+      package: byPackage.first.packageRoot,
+      command: buildCommandLine(byPackage.first),
+      ran: ran,
+      handedToWatch: handedToWatch,
+      watchPid: watchPid,
+    ),
+    code: code,
+  );
 }
 
 /// A transaction whole commands join — what `batch` opens around its intents.
@@ -513,7 +598,7 @@ class BatchTransaction extends WriteTransaction {
   /// stands.
   final List<WriteReport> reports = [];
 
-  /// What the staged commands have still to do once the batch has settled —
-  /// see [WritePlan.afterApply].
+  /// What the staged commands still have to do, for [settle] to run once the
+  /// batch commits — see [WritePlan.afterApply].
   final List<Future<void> Function()> afterApply = [];
 }

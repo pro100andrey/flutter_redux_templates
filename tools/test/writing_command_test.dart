@@ -341,6 +341,67 @@ void main() {
     });
   });
 
+  group('after the write', () {
+    // The steps once a write has landed were ordered twice — once in the
+    // single-command tail, once in batch — and the two asked "am I inside a
+    // transaction?" differently.
+    test(
+      'format, refresh, the after-steps, then the build, in one place',
+      () async {
+        final order = <String>[];
+        final transaction = WriteTransaction()
+          ..stage(
+            Changeset([WriteFile(p.join(fx.root.path, 'gen.txt'), 'x\n')]),
+          );
+        final captured = CapturedConsole();
+        await withConsole(
+          captured,
+          () => settle(
+            transaction,
+            format: false,
+            refresh: ({required report}) => order.add('refresh'),
+            afterApply: [() async => order.add('after')],
+            beforeBuild: () => order.add('announce'),
+            builds: [
+              BuildStep.build(fx.root.path, nextHint: 'generate code'),
+            ],
+          ),
+        );
+        expect(order, ['refresh', 'after', 'announce']);
+        expect(captured.output, contains('Next: generate code'));
+      },
+    );
+
+    test('a command inside a transaction that cannot take its after-steps '
+        'is an error, not an early run', () async {
+      var ran = false;
+      final plan = WritePlan(
+        changes: Changeset([
+          WriteFile(p.join(fx.root.path, 'probe.txt'), 'x\n'),
+        ]),
+        header: 'Probe',
+        afterApply: () async => ran = true,
+      );
+      final transaction = WriteTransaction();
+      await expectLater(
+        withConsole(
+          CapturedConsole(),
+          () => withTransaction(
+            transaction,
+            () => runChangeset(
+              plan,
+              const WriteOptions(command: 'probe', format: false),
+              repoRoot: fx.root,
+            ),
+          ),
+        ),
+        throwsStateError,
+      );
+      expect(ran, isFalse, reason: 'it ran before its owner had committed');
+      transaction.rollback();
+    });
+  });
+
   group('inside a batch', () {
     test('the write stages into the enclosing transaction, undoably', () async {
       final transaction = BatchTransaction();

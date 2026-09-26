@@ -3,7 +3,6 @@ import 'dart:io';
 
 import 'package:args/command_runner.dart';
 
-import '../engine/build_step.dart';
 import '../engine/changeset.dart';
 import '../engine/write_path.dart';
 import '../engine/write_report.dart';
@@ -164,7 +163,7 @@ class BatchCommand extends Command<int> with NameArg {
       // against the untouched tree would be a different question: `add-nav`
       // refuses a destination that is not registered, so intent five's plan
       // does not exist until intents one to four have happened.
-      final planned = _plannedBuild(transaction);
+      final planned = plannedBuilds(transaction.buildSteps);
       _reportRollback(transaction.rollback());
       console.out.writeln(
         asJson
@@ -175,25 +174,21 @@ class BatchCommand extends Command<int> with NameArg {
       return 0;
     }
 
-    // Outside the transaction — the same pair `apply` runs for one changeset.
-    await settle(
+    // Outside the transaction, in the order a single command's write is
+    // settled in — the same function orders both.
+    final outcome = await settle(
       transaction,
       format: results.flag('format'),
       refresh: flowDocsRefresh(repo),
       report: !asJson,
-    );
-    for (final after in transaction.afterApply) {
-      await after();
-    }
-    final (:build, :code) = await _runBuilds(
-      transaction,
-      enabled: results.flag('build-runner'),
-      report: !asJson,
+      afterApply: transaction.afterApply,
+      builds: transaction.buildSteps,
+      buildRunner: results.flag('build-runner'),
     );
 
     console.out.writeln(
       asJson
-          ? report.render(applied: true, build: build)
+          ? report.render(applied: true, build: outcome?.build)
           : '${_humanPlan(intents, report, repo)}\n'
                 '✓ ${intents.length} intent(s), '
                 '${transaction.written.length} file(s) written.',
@@ -201,67 +196,7 @@ class BatchCommand extends Command<int> with NameArg {
     // The build's code, as a single command returns it: the batch is applied
     // either way, and what a script reads off the exit is whether the codegen
     // after it worked.
-    return code;
-  }
-
-  /// The build step as a planned result, so the two states are one shape.
-  BuildReport? _plannedBuild(BatchTransaction transaction) {
-    final step = _byPackage(transaction).values.firstOrNull;
-    return step == null ? null : plannedBuild(step);
-  }
-
-  /// One step per package: two substates in `business` are one build, not two.
-  Map<String, BuildStep> _byPackage(BatchTransaction transaction) {
-    final byPackage = <String, BuildStep>{};
-    for (final step in transaction.buildSteps) {
-      byPackage.putIfAbsent(step.packageRoot, () => step);
-    }
-    return byPackage;
-  }
-
-  /// Runs each package's build once, stopping at the first that fails, and
-  /// reports what they did with the exit code of the one that failed.
-  Future<({BuildReport? build, int code})> _runBuilds(
-    BatchTransaction transaction, {
-    required bool enabled,
-    required bool report,
-  }) async {
-    final byPackage = _byPackage(transaction);
-    if (byPackage.isEmpty) {
-      return (build: null, code: 0);
-    }
-    final steps = byPackage.values.toList();
-    // `ran` and `handedToWatch` are aggregated rather than taken from the first
-    // package, because they are the load-bearing fields: reporting the first
-    // package's outcome would say nothing was handed to a watch while another
-    // package's build had been. `package` and `command` name the first — the
-    // human report lists every one, and the README says so.
-    var ran = false;
-    var handedToWatch = false;
-    int? watchPid;
-    var code = 0;
-    for (final step in steps) {
-      final built = await runBuild(step, enabled: enabled, report: report);
-      ran |= built.ran;
-      handedToWatch |= built.handedToWatch;
-      watchPid ??= built.watchPid;
-      // A package built on one that failed would fail on its account, and bury
-      // the first failure under its own.
-      if (built.code != 0) {
-        code = built.code;
-        break;
-      }
-    }
-    return (
-      build: (
-        package: steps.first.packageRoot,
-        command: buildCommandLine(steps.first),
-        ran: ran,
-        handedToWatch: handedToWatch,
-        watchPid: watchPid,
-      ),
-      code: code,
-    );
+    return outcome?.code ?? 0;
   }
 
   /// The human plan: what each intent was, and what the batch touched.
