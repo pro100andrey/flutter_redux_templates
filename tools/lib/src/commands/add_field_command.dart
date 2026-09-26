@@ -40,7 +40,6 @@ class AddFieldCommand extends WritingCommand {
   @override
   List<String> get positionals => const ['substate', 'name:type'];
 
-  @override
   /// `--force` is declared below rather than taken from the base, because here
   /// it means "the field is already there — change it", which is a narrower
   /// thing than "overwrite the file".
