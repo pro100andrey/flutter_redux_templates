@@ -186,15 +186,23 @@ class UseCase {
   /// The `Connector` suffix is dropped: the reader is looking at a screen, not
   /// at a class list, and `ActiveFront ▸ onOpen` reads as a place on it.
   String get qualifiedLabel {
-    final owner = this.owner;
-    if (owner == null) {
-      return label;
-    }
-    final region = owner.endsWith('Connector')
-        ? owner.substring(0, owner.length - 'Connector'.length)
-        : owner;
-    return '$region ▸ $label';
+    final region = this.region;
+    return region == null ? label : '$region ▸ $label';
   }
+
+  /// The region [owner] names, as a reader looking at the screen calls it —
+  /// `ActiveFront` for `ActiveFrontConnector` — or null on the route
+  /// connector.
+  String? get region => switch (owner) {
+    final owner? => regionOf(owner),
+    null => null,
+  };
+
+  /// [connectorClass] without its `Connector` suffix.
+  static String regionOf(String connectorClass) =>
+      connectorClass.endsWith('Connector')
+      ? connectorClass.substring(0, connectorClass.length - 'Connector'.length)
+      : connectorClass;
 
   Map<String, Object?> toJson() => {
     'name': name,
@@ -341,6 +349,7 @@ class PageFlow {
     required this.pageClass,
     required this.useCases,
     required this.actions,
+    this.actionKeys = const {},
     this.inferred = const {},
     this.connectorFile,
     this.regionFiles = const {},
@@ -354,8 +363,29 @@ class PageFlow {
   final String pageClass;
   final List<UseCase> useCases;
 
-  /// Every action reached from [useCases], by class name.
+  /// Every action reached from [useCases], by the dispatch's spelling — see
+  /// [actionKeyOf] for the one exception.
   final Map<String, ActionInfo> actions;
+
+  /// The key in [actions] of a dispatch whose spelling another region's
+  /// dispatch already keys to a different action, by the use case's owner
+  /// and the dispatch's spelling. Empty on a page where a spelling means one
+  /// action throughout, which is nearly every page.
+  final Map<(String?, String), String> actionKeys;
+
+  /// The key in [actions] of what [step], dispatched by [useCase], does.
+  ///
+  /// A spelling is not an identity across regions: each resolves its
+  /// dispatches through its own imports, so a `SetEmailAction` in the log-in
+  /// region and one in the sign-up region may be two actions. Keyed by
+  /// spelling alone, the second region was drawn doing what the first one's
+  /// does, beside a graph that knew better.
+  String actionKeyOf(UseCase useCase, DispatchStep step) =>
+      actionKeys[(useCase.owner, step.target)] ?? step.target;
+
+  /// What [step], dispatched by [useCase], does — null for a navigation.
+  ActionInfo? actionOf(UseCase useCase, DispatchStep step) =>
+      actions[actionKeyOf(useCase, step)];
 
   /// The keys of [actions] matched by class name alone: no import frx
   /// follows said which file the class is, and exactly one substate
@@ -401,7 +431,22 @@ class PageFlow {
     'pageClass': pageClass,
     if (connectorFile != null) 'connectorFile': connectorFile,
     if (regions.isNotEmpty) 'regions': regions,
-    'useCases': [for (final u in useCases) u.toJson()],
+    // A step says which entry of `actions` it is only where its spelling
+    // does not: see [actionKeyOf].
+    'useCases': [
+      for (final u in useCases)
+        {
+          ...u.toJson(),
+          'steps': [
+            for (final s in u.steps)
+              {
+                ...s.toJson(),
+                if (actionKeyOf(u, s) case final key when key != s.target)
+                  'action': key,
+              },
+          ],
+        },
+    ],
     'actions': {
       for (final e in actions.entries)
         e.key: {

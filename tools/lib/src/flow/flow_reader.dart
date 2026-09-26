@@ -78,9 +78,18 @@ class FlowReader {
   }) {
     final useCases = <UseCase>[];
     final actions = <String, ActionInfo>{};
-    final byName = <String>{};
     final regionFiles = <String, String>{};
     final untraced = <UntracedDispatch>[];
+
+    // Each spelling once per file that dispatches it: one file's imports
+    // give one spelling one meaning, and two files' need not.
+    final resolved = <(String?, String)>{};
+    final keys = <(String?, String), String>{};
+
+    // An action reached by name from one region and through an import from
+    // another is read: the import settles it, whichever came first.
+    final byName = <String>{};
+    final read = <String>{};
 
     // Keyed by canonical path: a region reachable through two slots is one
     // region, and a cycle between two connectors is a stack overflow.
@@ -117,21 +126,29 @@ class FlowReader {
         );
       }
 
-      for (final useCase in vm.useCases) {
-        useCases.add(
-          owner == null
-              ? useCase
-              : UseCase(name: useCase.name, steps: useCase.steps, owner: owner),
-        );
+      for (final found in vm.useCases) {
+        final useCase = owner == null
+            ? found
+            : UseCase(name: found.name, steps: found.steps, owner: owner);
+        useCases.add(useCase);
         for (final step in useCase.steps) {
-          if (step.isNavigation || actions.containsKey(step.target)) {
+          final slot = (owner, step.target);
+          if (step.isNavigation || !resolved.add(slot)) {
             continue;
           }
           final (:info, :inferred) = _actionFor(step, all.actionFiles, file);
-          actions[step.target] = info;
-          if (inferred) {
-            byName.add(step.target);
+          // By spelling while a spelling means one action on the page. A
+          // second region whose `SetEmailAction` imports another file's has
+          // one of its own, named for the region, so each region's lane
+          // shows what its own dispatch does.
+          var key = step.target;
+          if (actions[key] case final other? when !_sameAction(other, info)) {
+            key =
+                '$key (${useCase.region ?? UseCase.regionOf(connectorClass)})';
+            keys[slot] = key;
           }
+          actions.putIfAbsent(key, () => info);
+          (inferred ? byName : read).add(key);
         }
       }
 
@@ -154,12 +171,19 @@ class FlowReader {
       pageClass: pageClass,
       useCases: useCases,
       actions: actions,
-      inferred: byName,
+      actionKeys: keys,
+      inferred: byName.difference(read),
       connectorFile: connectorFile.path,
       regionFiles: regionFiles,
       untraced: untraced,
     );
   }
+
+  /// Whether [a] and [b] are one action: one class in one file. Two bare
+  /// names — nothing frx could read — are one when they are spelled alike,
+  /// which is all either says.
+  static bool _sameAction(ActionInfo a, ActionInfo b) =>
+      a.file == b.file && a.className == b.className;
 
   /// The connector classes constructed inside [unit], by class name, in source
   /// order — each resolved to the file its import points at.

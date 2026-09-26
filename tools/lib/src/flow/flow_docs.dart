@@ -290,13 +290,14 @@ class FlowDocs {
       final targets = <String>[];
       final writes = <String>{};
       for (final step in useCase.steps) {
-        final guessed = flow.inferred.contains(step.target);
+        final key = flow.actionKeyOf(useCase, step);
+        final guessed = flow.inferred.contains(key);
         byName |= guessed;
         targets.add(
           '`${step.target}`${step.condition == null ? '' : ' ?'}'
           '${guessed ? ' ≈' : ''}',
         );
-        final w = flow.actions[step.target]?.writesLabel;
+        final w = flow.actions[key]?.writesLabel;
         if (w != null) {
           writes.add('`$w`');
         }

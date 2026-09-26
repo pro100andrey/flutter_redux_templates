@@ -451,6 +451,108 @@ class SignOutAction extends Action {
     });
   });
 
+  group('two regions dispatching same-named actions', () {
+    // Each region resolves through its own imports — the graph already
+    // did. The page's actions were keyed by spelling across regions, so the
+    // second region's `SetEmailAction` reused the first region's reading,
+    // and the flow drew the sign-up field writing the log-in email.
+    String region(String name, String substate) =>
+        '''
+import '$_business/$substate/actions/set_email_action.dart';
+
+class ${name}Connector extends StatelessWidget {}
+
+class _Factory extends VmFactory<AppState, ${name}Connector, _Vm> {
+  @override
+  _Vm fromStore() => _Vm(onEmail: (v) => dispatch(SetEmailAction()));
+}
+''';
+
+    _Read read() => _read({
+      '$_redux/log_in/actions/set_email_action.dart': _writing(
+        'SetEmailAction',
+        'logIn',
+        'email',
+      ),
+      '$_redux/registration/actions/set_email_action.dart': _writing(
+        'SetEmailAction',
+        'registration',
+        'email',
+      ),
+      'app/lib/connectors/login_region_connector.dart': region(
+        'LoginRegion',
+        'log_in',
+      ),
+      'app/lib/connectors/signup_region_connector.dart': region(
+        'SignupRegion',
+        'registration',
+      ),
+      'app/lib/connectors/home_page_connector.dart': '''
+import 'login_region_connector.dart';
+import 'signup_region_connector.dart';
+
+class HomePageConnector extends StatelessWidget {
+  @override
+  Widget build(BuildContext context) => HomePage(
+    login: const LoginRegionConnector(),
+    signup: const SignupRegionConnector(),
+  );
+}
+''',
+    });
+
+    test('each region reads its own', () {
+      final r = read();
+      final writes = {
+        for (final u in r.home.useCases)
+          u.qualifiedLabel: r.home.actionOf(u, u.steps.single)?.writesLabel,
+      };
+      expect(writes, {
+        'LoginRegion ▸ onEmail': 'logIn.email',
+        'SignupRegion ▸ onEmail': 'registration.email',
+      });
+      // And the graph, as before, agrees.
+      for (final substate in ['logIn', 'registration']) {
+        expect(
+          _edges(
+            r.graph,
+            from: 'page:home',
+            to: 'action:$substate.SetEmailAction',
+          ),
+          isNotEmpty,
+          reason: substate,
+        );
+      }
+    });
+
+    test('and every rendering draws them apart', () {
+      final r = read();
+      final json = r.home.toJson();
+      final actions = json['actions']! as Map<String, Object?>;
+      expect(actions.keys, [
+        'SetEmailAction',
+        'SetEmailAction (SignupRegion)',
+      ]);
+      final steps = [
+        for (final u in json['useCases']! as List<Object?>)
+          ((u! as Map)['steps'] as List).single as Map,
+      ];
+      expect(steps.first.containsKey('action'), isFalse);
+      expect(steps.last['action'], 'SetEmailAction (SignupRegion)');
+
+      final diagram = renderSequence(r.home);
+      expect(diagram, contains('copyWith(logIn.email)'));
+      expect(diagram, contains('copyWith(registration.email)'));
+      expect(
+        r.docs.pageDocument(r.home),
+        contains(
+          '| `SignupRegion ▸ onEmail` | `SetEmailAction` | '
+          '`registration.email` |',
+        ),
+      );
+    });
+  });
+
   group('a region built through an import prefix', () {
     test('is walked, and built', () {
       for (final build in [

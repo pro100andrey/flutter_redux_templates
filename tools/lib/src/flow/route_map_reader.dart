@@ -91,7 +91,8 @@ class RouteMapReader {
           continue;
         }
 
-        final action = flow.actions[step.target];
+        final key = flow.actionKeyOf(useCase, step);
+        final action = flow.actions[key];
         for (final nested in action?.dispatches ?? const <DispatchStep>[]) {
           if (!nested.isNavigation) {
             continue;
@@ -103,7 +104,7 @@ class RouteMapReader {
             nested,
             via: action!.className,
             fromAction: true,
-            inferred: flow.inferred.contains(step.target),
+            inferred: flow.inferred.contains(key),
           );
         }
       }
