@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:path/path.dart' as p;
 
@@ -189,8 +190,8 @@ class FlowDocs {
           ? '—'
           : '[${n.page}](${n.page}.md)';
       b.writeln(
-        '| `${n.pageClass}`${n.initial ? ' _(initial)_' : ''} '
-        '| `${n.path ?? '—'}` '
+        '| ${_code(n.pageClass)}${n.initial ? ' _(initial)_' : ''} '
+        '| ${_code(n.path ?? '—')} '
         '| ${n.public ? 'yes' : 'no'} '
         '| ${n.useCases} '
         '| $flow |',
@@ -294,16 +295,16 @@ class FlowDocs {
         final guessed = flow.inferred.contains(key);
         byName |= guessed;
         targets.add(
-          '`${step.target}`${step.condition == null ? '' : ' ?'}'
+          '${_code(step.target)}${step.condition == null ? '' : ' ?'}'
           '${guessed ? ' ≈' : ''}',
         );
         final w = flow.actions[key]?.writesLabel;
         if (w != null) {
-          writes.add('`$w`');
+          writes.add(_code(w));
         }
       }
       b.writeln(
-        '| `${useCase.qualifiedLabel}` '
+        '| ${_code(useCase.qualifiedLabel)} '
         '| ${targets.join(', ')} '
         '| ${writes.isEmpty ? '—' : writes.join(', ')} |',
       );
@@ -323,6 +324,29 @@ class FlowDocs {
     b.write(index);
     return b.toString();
   }
+
+  /// [text] as an inline code span that holds inside a table cell.
+  ///
+  /// An opaque dispatch's target is its whole source, and source has what a
+  /// table does not survive: GFM ends a cell at any unescaped `|`, inside a
+  /// code span or not, so each is escaped; a backtick would close a
+  /// one-backtick span, so the fence is one longer than the longest run
+  /// inside; and a line break would end the row, so it is kept on one line.
+  static String _code(String text) {
+    final flat = text.replaceAll(_lineBreak, ' ').replaceAll('|', r'\|');
+    var longest = 0;
+    for (final run in _backticks.allMatches(flat)) {
+      longest = max(longest, run[0]!.length);
+    }
+    if (longest == 0) {
+      return '`$flat`';
+    }
+    final fence = '`' * (longest + 1);
+    return '$fence $flat $fence';
+  }
+
+  static final _lineBreak = RegExp(r'\s*\n\s*');
+  static final _backticks = RegExp('`+');
 
   /// Repo-relative, with forward slashes — the export must read the same on
   /// every machine, or `check()` would report drift after a clone.

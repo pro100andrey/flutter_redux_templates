@@ -542,6 +542,32 @@ class _Factory extends VmFactory<AppState, SplashPageConnector, _Vm> {
       expect(docs.check(), isEmpty);
     });
 
+    test('a table cell holds its source whole, pipes and all', () {
+      // An opaque dispatch keeps its whole source as its target, and a `|`
+      // in it ended the cell early: the row split, and every column after
+      // it moved one to the right.
+      final ws = _workspace();
+      File(
+        p.join(ws.appConnectors.path, 'splash_page_connector.dart'),
+      ).writeAsStringSync('''
+class _Factory extends VmFactory<AppState, SplashPageConnector, _Vm> {
+  @override
+  _Vm fromStore() => _Vm(
+    onPick: () => dispatch(pick(fast || cached, r"`tick`")),
+  );
+}
+''');
+      final flow = RouteMapReader(ws).read().flows['splash']!;
+      final row = FlowDocs(ws)
+          .pageDocument(flow)
+          .split('\n')
+          .firstWhere((l) => l.startsWith('| `onPick`'));
+      // Three cells: four pipes that are not escaped.
+      expect(RegExp(r'(?<!\\)\|').allMatches(row), hasLength(4), reason: row);
+      expect(row, contains(r'fast \|\| cached'));
+      expect(row, contains('`` pick('), reason: 'a backtick inside the code');
+    });
+
     test('a second write is a no-op — the export is a pure function', () {
       final docs = FlowDocs(_workspace())..write();
       expect(docs.write(), isEmpty);
