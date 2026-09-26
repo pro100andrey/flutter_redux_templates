@@ -183,11 +183,10 @@ Edit _removeRun(String source, AstNode first, AstNode last) {
 /// getter under it, say. Each line is indented one level; an empty one stays
 /// empty, so a leading blank line sets a field apart from the methods above.
 ///
-/// Five editors each wrote `decl.end - 1` and a text that assumed the `}`
-/// opened its own line. In an empty body it does not — `mixin Selectors {}` —
-/// and under `--no-format` that wrote `{  X get x;\n}`. Where the `}` shares
-/// a line with what precedes it, the member opens a new line after that and
-/// the `}` gets one of its own.
+/// The `}` is not always on a line of its own — `mixin Selectors {}` — and
+/// text written as if it were lands as `{  X get x;\n}`, which `--no-format`
+/// then keeps. Where the `}` shares a line with what precedes it, the member
+/// opens a new line after that and the `}` gets one of its own.
 Edit appendMember(ClassBody body, String member) {
   final lines = member
       .split('\n')
@@ -301,9 +300,9 @@ Edit _importInsertion(CompilationUnit unit, String uri) {
 /// Where the first import of [unit] goes: after its `library` directive and
 /// ahead of any export or part, or at the top when it has no directives.
 ///
-/// Offset 0 was right only for the last of those. Above a `library;` it does
-/// not parse — the directive has to come first — and below a `part` it does
-/// not either. Exports may legally come before an import, but the lints this
+/// Offset 0 is right only for that last case: an import above `library;`
+/// does not parse — the directive has to come first — and nor does one below
+/// a `part`. Exports may legally precede an import, but the lints this
 /// repository runs keep them in a section after.
 Edit _firstImport(CompilationUnit unit, String uri) {
   final directives = unit.directives;
