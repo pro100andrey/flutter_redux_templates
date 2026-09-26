@@ -1,7 +1,6 @@
 import { stub } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
-import * as path from 'node:path';
 import frx = require('../src/frx');
 import queries = require('../src/queries');
 
@@ -105,13 +104,22 @@ test('which: match when kind present', async () => {
   assert.strictEqual(m.name, 'logIn');
 });
 
-test('createdFile: resolves a create/overwrite plan line by suffix', () => {
-  const stdout = 'create business/lib/redux/log_in/models/log_in_state.dart\ncreate other.dart';
+test('writtenFile: the first file a changeset created or overwrote, by suffix', () => {
+  const plan = {
+    command: 'add-substate',
+    applied: true,
+    changes: [
+      { op: 'edit' as const, path: '/repo/business/lib/redux/app_state.dart' },
+      { op: 'create' as const, path: '/repo/business/lib/redux/log_in/models/log_in_state.dart' },
+      { op: 'create' as const, path: '/repo/business/lib/redux/other_state.dart' },
+    ],
+  };
   assert.strictEqual(
-    queries.createdFile(stdout, '/repo', '_state.dart'),
-    path.resolve('/repo', 'business/lib/redux/log_in/models/log_in_state.dart'),
+    queries.writtenFile(plan, '_state.dart'),
+    '/repo/business/lib/redux/log_in/models/log_in_state.dart',
+    'an edited file is not one that was written',
   );
-  assert.strictEqual(queries.createdFile('nothing here', '/repo', '_state.dart'), null);
+  assert.strictEqual(queries.writtenFile(plan, '_page.dart'), null);
 });
 
 test('flowDoc: the document on success, undefined on a CLI without --doc, null on failure', async () => {

@@ -63,6 +63,15 @@ export const EXIT = {
 export const OVERWRITE_HINT = 'Use --force to overwrite.';
 
 /**
+ * The commands that take `-b` — build_runner in the package
+ * the command wrote to, after writing.
+ *
+ * The editor adds the flag to these and to no others; which
+ * package, and how, is the CLI's.
+ */
+export const BUILD_COMMANDS = ['add-substate', 'add-page', 'add-field', 'add-model', 'add-retrofit', 'add-theme-extension', 'add-tabs', 'batch', 'remove', 'rename'] as const;
+
+/**
  * The optional workspace members `add-package` creates.
  *
  * `dir` is the argument the command takes and the folder it

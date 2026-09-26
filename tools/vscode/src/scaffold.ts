@@ -1,8 +1,8 @@
 // The shared scaffolding engine. Every "create & wire" command (substate, page,
-// action, tabs, the single-file scaffolders) repeats the same pipeline — run frx,
-// offer an overwrite retry on a collision, surface failures, refresh — and then
-// generates the code the new files depend on. This module owns both steps so each
-// command is just "gather args → run → post".
+// action, tabs, the single-file scaffolders) repeats the same pipeline — decide
+// the build, run frx, offer an overwrite retry on a collision, surface failures,
+// refresh — and this module owns it, so each command is just "gather args → run
+// → open what was written".
 //
 // **Creation shows no plan.** The risk grading is a rule: destructive operations
 // always show one, creative ones never do. Creation is the most frequent
@@ -10,24 +10,34 @@
 // guards against is undone by one `frx remove`. Rename and removal keep theirs,
 // unconditionally — see commands/artifact.ts.
 //
-// The extension's mutable state (the watch controller, the after-change
-// refresh) is injected per call rather than imported, keeping the engine
+// **The CLI builds; the editor only asks it to.** Every writing command runs
+// with `--json`, so what it wrote comes back as the changeset — absolute paths,
+// the file to open read off it — and with `-b` where the CLI takes it, so
+// build_runner runs in the package the CLI wrote to, the way the CLI knows to
+// run it. Whether to ask is [buildFlag]'s one decision, made before the run.
+//
+// The extension's mutable state (the watch, the after-change refresh) arrives
+// per call on the `app` context rather than being imported, keeping the engine
 // decoupled from activation.
 import * as path from 'path';
 import * as vscode from 'vscode';
 
+import type { App } from './app';
 import * as config from './config';
 import * as frx from './frx';
 import type { Invocation, RunResult } from './frx';
+import * as queries from './queries';
+import type { WritePlan } from './queries';
 import * as ui from './ui';
-import type { FrxWatch } from './watch';
-import { EXIT, OVERWRITE_HINT } from './generated/contract';
+import { BUILD_COMMANDS, EXIT, OVERWRITE_HINT } from './generated/contract';
 
 export interface ScaffoldOptions {
+  /** Whose watch decides the build, and whose refresh follows the write. */
+  app: App;
   inv: Invocation;
+  /** The command and its arguments; `--json` and `-b` are this module's to add. */
   args: string[];
   cwd: string;
-  afterChange: () => void;
   title: string;
   /**
    * Prompt + progress title for the collision retry. Omitted by commands that
@@ -38,31 +48,119 @@ export interface ScaffoldOptions {
   overwriteTitle?: string;
 }
 
+/** What a writing command did: the changeset as applied, and how the build went. */
+export interface Written {
+  plan: WritePlan;
+  /**
+   * `generated`: build_runner ran and passed. `watch`: a running watch was left
+   * to regenerate. `failed`: it ran and failed — after the files were written,
+   * which stay. `none`: not asked for, or not a command that builds.
+   */
+  build: 'generated' | 'watch' | 'failed' | 'none';
+}
+
 /**
- * Run frx to create & wire an artifact, with the shared overwrite / failure
- * handling. On success runs `afterChange` and returns the RunResult so
- * the caller can do its post-step (open files, build_runner, message). Returns
- * null when the user declined the overwrite or the run failed (a message was
- * already shown).
+ * Run frx to create & wire an artifact, with the shared build / overwrite /
+ * failure handling. On success refreshes and returns what was written, for the
+ * caller's post-step (open a file, say what happened). Returns null when the
+ * user declined the overwrite or nothing was written (a message was already
+ * shown).
  */
-export async function runScaffold(opts: ScaffoldOptions): Promise<RunResult | null> {
-  const { inv, args, cwd, afterChange } = opts;
-  let res = await frx.runWithProgress(opts.title, inv, args, cwd);
+export async function runScaffold(opts: ScaffoldOptions): Promise<Written | null> {
+  const { app, inv, args, cwd } = opts;
+  const machine = [...args, '--json', ...(await buildFlag(app, args[0]))];
+  // Quiet: stdout is the changeset, which is read rather than shown; what it
+  // says is written to the channel below in the shape a person reads.
+  // build_runner's own log comes on stderr in machine mode, and that is shown.
+  let res = await frx.runWithProgress(opts.title, inv, machine, cwd, { quiet: true });
   if (isCollision(res) && opts.overwritePrompt !== undefined) {
     if (!(await ui.confirmOverwrite(opts.overwritePrompt))) return null;
-    res = await frx.runWithProgress(
-      opts.overwriteTitle ?? opts.title,
-      inv,
-      [...args, '--force'],
-      cwd,
-    );
+    res = await frx.runWithProgress(opts.overwriteTitle ?? opts.title, inv, [...machine, '--force'], cwd, {
+      quiet: true,
+    });
   }
-  if (res.code !== 0) {
-    ui.fail(res);
+
+  const plan = queries.parseWritePlan(res.stdout);
+  // A failed build exits non-zero after the changeset was applied, and the
+  // applied changeset is still printed: that is a write, with a build to report.
+  if (!plan?.applied) {
+    if (res.code !== 0) {
+      ui.fail(res);
+    } else {
+      frx.output().show(true);
+      vscode.window.showWarningMessage(
+        'FRX: frx ran, but its report of what it wrote could not be read — see the FRX output.',
+      );
+    }
     return null;
   }
-  afterChange();
-  return res;
+
+  app.refresh();
+  const out = frx.output();
+  for (const c of plan.changes) out.appendLine(`  ${c.op}  ${path.relative(cwd, c.path)}`);
+  return { plan, build: buildOutcome(plan, res, app) };
+}
+
+/**
+ * `-b` for [command], or nothing — the one decision about build_runner, made
+ * before the command runs.
+ *
+ * Never for a command that cannot take it (`BUILD_COMMANDS`, off the CLI's own
+ * parsers), never while the watch is running — it regenerates on its own — and
+ * otherwise as `frx.runBuildRunner` says. In `ask` mode that means asking now,
+ * before anything is written, so the answer rides on the one run: the
+ * scaffolders used to ask afterwards and run a build of their own, `add-field`
+ * built without asking, and `rename` took `ask` to mean never.
+ */
+export async function buildFlag(app: App, command: string): Promise<string[]> {
+  if (!(BUILD_COMMANDS as readonly string[]).includes(command)) return [];
+  if (app.watch?.running) return [];
+  switch (config.runBuildRunner()) {
+    case 'never':
+      return [];
+    case 'always':
+      return ['-b'];
+    case 'ask': {
+      const pick = await vscode.window.showInformationMessage(
+        `FRX: run build_runner after ${command}?`,
+        'Run build_runner',
+        'Skip',
+      );
+      return pick === 'Run build_runner' ? ['-b'] : [];
+    }
+  }
+}
+
+/** What became of the build, from the changeset's own account of it. */
+function buildOutcome(plan: WritePlan, res: RunResult, app: App): Written['build'] {
+  // The CLI finds a watch by scanning processes; the editor also knows its own.
+  if (plan.build?.handedToWatch || (!plan.build?.ran && app.watch?.running)) return 'watch';
+  if (!plan.build?.ran) return 'none';
+  return res.code === 0 ? 'generated' : 'failed';
+}
+
+/**
+ * Say what was done — `did` is the sentence, `created substate "profile"` —
+ * and what became of the code it needs generated.
+ */
+export function sayDone(did: string, written: Written): void {
+  switch (written.build) {
+    case 'generated':
+      vscode.window.showInformationMessage(`FRX: ${did} — code generated.`);
+      return;
+    case 'watch':
+      vscode.window.showInformationMessage(`FRX: ${did}. Watch will regenerate the code.`);
+      return;
+    case 'none':
+      vscode.window.showInformationMessage(`FRX: ${did}.`);
+      return;
+    case 'failed':
+      void vscode.window
+        .showWarningMessage(`FRX: ${did}, but build_runner failed — see the FRX output.`, 'Show output')
+        .then((pick) => {
+          if (pick) frx.output().show(true);
+        });
+  }
 }
 
 /**
@@ -79,69 +177,4 @@ export async function runScaffold(opts: ScaffoldOptions): Promise<RunResult | nu
  */
 export function isCollision(res: RunResult): boolean {
   return res.code === EXIT.failure && res.stderr.includes(OVERWRITE_HINT);
-}
-
-export interface BuildRunnerOptions {
-  packageRoot: string | null;
-  kind: string;
-  name: string;
-  watch: FrxWatch | null;
-  afterChange: () => void;
-}
-
-/**
- * Generate the code the new files depend on (freezed part, auto_route class).
- * When `build_runner watch` is running it regenerates on its own, so we skip
- * the prompt entirely. Otherwise honour the `frx.runBuildRunner` mode.
- */
-export async function maybeRunBuildRunner({
-  packageRoot,
-  kind,
-  name,
-  watch,
-  afterChange,
-}: BuildRunnerOptions): Promise<void> {
-  if (watch?.running) {
-    vscode.window.showInformationMessage(`FRX: created ${kind} "${name}". Watch will regenerate the code.`);
-    return;
-  }
-
-  const mode = config.runBuildRunner();
-  if (mode === 'never') {
-    vscode.window.showInformationMessage(`FRX: created ${kind} "${name}".`);
-    return;
-  }
-  if (mode === 'ask') {
-    const pick = await vscode.window.showInformationMessage(
-      `FRX: created ${kind} "${name}". Run build_runner now?`,
-      'Run build_runner',
-    );
-    if (pick !== 'Run build_runner') return;
-  }
-
-  if (!packageRoot) {
-    vscode.window.showWarningMessage('FRX: could not locate the package to run build_runner in. Run it manually.');
-    return;
-  }
-
-  // Resolve `dart` the same way we resolve `frx` — don't assume it's on PATH
-  // (the Dock-launched-VSCode case). If it isn't reachable, say so.
-  const dartCmd = await frx.resolveDartCmd();
-  if (!dartCmd) {
-    vscode.window.showWarningMessage(
-      'FRX: `dart` is not on PATH, so build_runner can\'t run here. ' +
-        'Run `dart run build_runner build` manually, or open a terminal where dart is available.',
-    );
-    return;
-  }
-
-  const res = await frx.runWithProgress(
-    `FRX: build_runner in ${path.basename(packageRoot)}…`,
-    { cmd: dartCmd, baseArgs: [], label: dartCmd },
-    ['run', 'build_runner', 'build'],
-    packageRoot,
-  );
-  if (res.code !== 0) return ui.fail(res);
-  vscode.window.showInformationMessage(`FRX: "${name}" ready (code generated).`);
-  afterChange(); // codegen cleared the "missing part" findings
 }

@@ -424,9 +424,10 @@ export interface RunOptions {
    * hundred kilobytes of JSON, read on every change, and the channel is where
    * a person looks to see what frx said — not to scroll past the picture's
    * serialised form to find it. Asked for by the caller, never inferred from
-   * the arguments: a writing command also takes `--json`, and its stdout
-   * carries build_runner's own output — the one place a failed build is
-   * explained, and where "Show output" sends the user. Stderr is always shown
+   * the arguments. A writing command's `--json` stdout is its changeset alone
+   * — in machine mode the CLI sends build_runner's log to stderr, the one
+   * place a failed build is explained — so the scaffolders ask for it too and
+   * write what changed to the channel themselves. Stderr is always shown
    * whole.
    */
   quiet?: boolean;

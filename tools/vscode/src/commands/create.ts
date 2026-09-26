@@ -7,9 +7,6 @@ import * as vscode from 'vscode';
 import { KINDS, LAYOUT, PACKAGES, type Kind, type PackageDir } from '../generated/contract';
 
 import type { App } from '../app';
-import * as config from '../config';
-import * as frx from '../frx';
-import * as paths from '../paths';
 import * as queries from '../queries';
 import * as scaffold from '../scaffold';
 import * as ui from '../ui';
@@ -66,26 +63,20 @@ export async function addSubstate(app: App): Promise<void> {
   if (kindPick === undefined) return;
 
   const base = ['add-substate', name, '--kind', kindPick.label, '--root', targetDir];
-  const res = await scaffold.runScaffold({
+  const written = await scaffold.runScaffold({
+    app,
     inv,
     args: base,
     cwd: targetDir,
-    afterChange: app.refresh,
     overwritePrompt: `Substate "${name}" already exists. Overwrite its files?`,
     title: `FRX: creating ${name}…`,
     overwriteTitle: `FRX: overwriting ${name}…`,
   });
-  if (!res) return;
+  if (!written) return;
 
-  const stateFile = queries.createdStateFile(res.stdout, targetDir);
-  await ui.open(stateFile);
-  await scaffold.maybeRunBuildRunner({
-    packageRoot: stateFile && paths.findPackageRoot(stateFile),
-    kind: 'substate',
-    name,
-    watch: app.watch,
-    afterChange: app.refresh,
-  });
+  // The state model is the substate file you edit next.
+  await ui.open(queries.writtenFile(written.plan, LAYOUT.stateSuffix));
+  scaffold.sayDone(`created substate "${name}"`, written);
 }
 
 export async function addPage(app: App): Promise<void> {
@@ -107,31 +98,20 @@ export async function addPage(app: App): Promise<void> {
 
   const base = ['add-page', name, '--root', targetDir];
   if (accessPick.label === 'Public') base.push('--public');
-  const res = await scaffold.runScaffold({
+  const written = await scaffold.runScaffold({
+    app,
     inv,
     args: base,
     cwd: targetDir,
-    afterChange: app.refresh,
     overwritePrompt: `Page "${name}" already exists. Overwrite its files?`,
     title: `FRX: creating page ${name}…`,
     overwriteTitle: `FRX: overwriting page ${name}…`,
   });
-  if (!res) return;
+  if (!written) return;
 
   // The page (ui) is the dumb widget you flesh out first; open it.
-  const pageFile = queries.createdFile(res.stdout, targetDir, LAYOUT.pageSuffix);
-  await ui.open(pageFile);
-
-  // auto_route generates the route class in the app package; find it via the
-  // connector frx just wrote.
-  const connectorFile = queries.createdFile(res.stdout, targetDir, LAYOUT.connectorSuffix);
-  await scaffold.maybeRunBuildRunner({
-    packageRoot: connectorFile && paths.findPackageRoot(connectorFile),
-    kind: 'page',
-    name,
-    watch: app.watch,
-    afterChange: app.refresh,
-  });
+  await ui.open(queries.writtenFile(written.plan, LAYOUT.pageSuffix));
+  scaffold.sayDone(`created page "${name}"`, written);
 }
 
 /**
@@ -163,16 +143,16 @@ export async function addNav(app: App): Promise<void> {
   if (kindPick === undefined) return;
 
   const args = ['add-nav', from, to, '--kind', kindPick.label, '--root', targetDir];
-  const res = await scaffold.runScaffold({
+  const written = await scaffold.runScaffold({
+    app,
     inv,
     args,
     cwd: targetDir,
-    afterChange: app.refresh,
     // add-nav edits existing files and is idempotent — it reports "already
     // has" and stops — so there is no overwrite to prompt for.
     title: `FRX: wiring ${from} → ${to}…`,
   });
-  if (!res) return;
+  if (!written) return;
   vscode.window.showInformationMessage(
     `FRX: ${from} → ${to} wired. Hook the callback to whatever the user taps.`,
   );
@@ -209,19 +189,19 @@ export async function addAction(app: App, presetState?: string): Promise<void> {
 
   const base = ['add-action', name, '--state', state.trim(), '--kind', kindPick.label, '--root', targetDir];
   for (const m of mixinPicks) base.push('--mixin', m);
-  const res = await scaffold.runScaffold({
+  const written = await scaffold.runScaffold({
+    app,
     inv,
     args: base,
     cwd: targetDir,
-    afterChange: app.refresh,
     overwritePrompt: `Action "${name}" already exists. Overwrite?`,
     title: `FRX: action ${name}…`,
     overwriteTitle: `FRX: overwriting ${name}…`,
   });
-  if (!res) return;
+  if (!written) return;
 
-  await ui.open(queries.createdFile(res.stdout, targetDir, '_action.dart'));
-  vscode.window.showInformationMessage(`FRX: created action ${name}.`);
+  await ui.open(queries.writtenFile(written.plan, '_action.dart'));
+  scaffold.sayDone(`created action ${name}`, written);
 }
 
 /** A "scaffold a setter action too?" row. */
@@ -285,20 +265,19 @@ export async function addField(app: App, presetState?: string): Promise<void> {
   if (setter === undefined) return;
   if (setter.action) base.push('--action');
 
-  // A new field breaks compilation until freezed regenerates, so build unless
-  // the watch is doing it or the user opted out entirely.
-  const shouldBuild = !app.watch?.running && config.runBuildRunner() !== 'never';
-  if (shouldBuild) base.push('-b');
-
-  const res = await frx.runWithProgress(`FRX: add field to ${state}…`, inv, base, targetDir);
-  if (res.code !== 0) return ui.fail(res);
-  app.refresh();
-  await ui.open(queries.createdFile(res.stdout, targetDir, '_action.dart'));
-  vscode.window.showInformationMessage(
-    app.watch?.running
-      ? `FRX: added field to "${state}". Watch will regenerate the code.`
-      : `FRX: added field to "${state}".`,
-  );
+  // A new field breaks compilation until freezed regenerates — the build is
+  // asked for the way every scaffolder's is, before the run.
+  const written = await scaffold.runScaffold({
+    app,
+    inv,
+    args: base,
+    cwd: targetDir,
+    title: `FRX: add field to ${state}…`,
+  });
+  if (!written) return;
+  // The setter, when one was asked for; the state file is only edited.
+  await ui.open(queries.writtenFile(written.plan, '_action.dart'));
+  scaffold.sayDone(`added field to "${state}"`, written);
 }
 
 /**
@@ -330,10 +309,15 @@ export async function addSelector(app: App, presetState?: string): Promise<void>
   const base = ['add-selector', state.trim(), name, '--root', targetDir];
   if (type.trim()) base.push('--type', type.trim());
 
-  const res = await frx.runWithProgress(`FRX: add selector to ${state}…`, inv, base, targetDir);
-  if (res.code !== 0) return ui.fail(res);
-  app.refresh();
-  vscode.window.showInformationMessage(`FRX: added selector "${name}" to ${state}.`);
+  const written = await scaffold.runScaffold({
+    app,
+    inv,
+    args: base,
+    cwd: targetDir,
+    title: `FRX: add selector to ${state}…`,
+  });
+  if (!written) return;
+  scaffold.sayDone(`added selector "${name}" to ${state}`, written);
 }
 
 /** Scaffold a tab flow: shell name + a comma-separated list of tab pages. */
@@ -362,27 +346,20 @@ export async function addTabs(app: App): Promise<void> {
 
   const base = ['add-tabs', name, '--root', targetDir];
   for (const t of parseTabs(tabsRaw)) base.push('--tab', t);
-  const res = await scaffold.runScaffold({
+  const written = await scaffold.runScaffold({
+    app,
     inv,
     args: base,
     cwd: targetDir,
-    afterChange: app.refresh,
     overwritePrompt: `Some files for "${name}" already exist. Overwrite?`,
     title: `FRX: tabs ${name}…`,
     overwriteTitle: `FRX: overwriting ${name}…`,
   });
-  if (!res) return;
+  if (!written) return;
 
-  // Open the first tab page to flesh out; run build_runner in the app package.
-  await ui.open(queries.createdFile(res.stdout, targetDir, LAYOUT.pageSuffix));
-  const connectorFile = queries.createdFile(res.stdout, targetDir, LAYOUT.connectorSuffix);
-  await scaffold.maybeRunBuildRunner({
-    packageRoot: connectorFile && paths.findPackageRoot(connectorFile),
-    kind: 'tabs',
-    name,
-    watch: app.watch,
-    afterChange: app.refresh,
-  });
+  // The first tab page is the one to flesh out.
+  await ui.open(queries.writtenFile(written.plan, LAYOUT.pageSuffix));
+  scaffold.sayDone(`created tabs "${name}"`, written);
 }
 
 /**
@@ -404,8 +381,6 @@ interface ScaffoldSpec {
   values?: boolean;
   /** Prompt for `--kind`, then the `--dir` folder (widgets). */
   widget?: boolean;
-  /** Its output needs codegen. */
-  buildRunner?: boolean;
 }
 
 /**
@@ -437,11 +412,11 @@ const WIDGET_KINDS: KindPick[] = KINDS.widget.map((value) => ({ value, ...WIDGET
 const SIMPLE_SCAFFOLDS = {
   widget: { cmd: 'add-widget', widget: true, open: '.dart' },
   connector: { cmd: 'add-connector', open: LAYOUT.widgetConnectorSuffix },
-  model: { cmd: 'add-model', serializable: true, buildRunner: true, open: '.dart' },
+  model: { cmd: 'add-model', serializable: true, open: '.dart' },
   enum: { cmd: 'add-enum', values: true, open: '.dart' },
   service: { cmd: 'add-service', open: '.dart' },
-  retrofit: { cmd: 'add-retrofit', buildRunner: true, open: '.dart' },
-  themeExtension: { cmd: 'add-theme-extension', buildRunner: true, open: '.dart' },
+  retrofit: { cmd: 'add-retrofit', open: '.dart' },
+  themeExtension: { cmd: 'add-theme-extension', open: '.dart' },
 } satisfies Record<string, ScaffoldSpec>;
 
 /** Which single-file scaffolder to run — the key of [SIMPLE_SCAFFOLDS]. */
@@ -506,26 +481,21 @@ export async function addPackage(app: App): Promise<void> {
   });
   if (pick === undefined) return;
 
-  const res = await scaffold.runScaffold({
+  const written = await scaffold.runScaffold({
+    app,
     inv,
     args: ['add-package', pick.pkg, '--root', targetDir],
     cwd: targetDir,
-    afterChange: app.refresh,
     title: `FRX: add-package ${pick.pkg}…`,
   });
-  if (!res) return;
+  if (!written) return;
 
-  // The CLI answers "already a member" with an empty plan and exit 0, so a
-  // truthy result is not the same as a package having been created. Saying
-  // "added — run pub get" there sends the user to re-resolve a workspace that
-  // did not change.
-  //
-  // Read off the plan rather than off the CLI's prose: `<pkg>/pubspec.yaml` is
-  // the file that makes a directory a member, and every writing command prints
-  // what it wrote in the same `create <path>` shape. A reworded sentence would
-  // have turned a string match silently false.
-  const created = queries.createdFile(res.stdout, targetDir, `${pick.pkg}/pubspec.yaml`);
-  if (!created) {
+  // The CLI answers "already a member" with an empty changeset and exit 0, so
+  // a result is not the same as a package having been created. Saying "added —
+  // run pub get" there sends the user to re-resolve a workspace that did not
+  // change. Read off the changeset rather than off the CLI's prose, which a
+  // rewording would have turned silently false.
+  if (written.plan.changes.length === 0) {
     vscode.window.showInformationMessage(
       `FRX: ${pick.pkg} is already a workspace member — nothing to do.`,
     );
@@ -589,30 +559,19 @@ async function runSimpleScaffold(app: App, spec: ScaffoldSpec): Promise<void> {
     if (pick === undefined) return;
     if (pick.serializable) base.push('--serializable');
   }
-  // afterChange re-audits: a model/retrofit/theme creates a missing-part doctor
-  // finding until codegen runs.
-  const res = await scaffold.runScaffold({
+  // The refresh after it re-audits: a model/retrofit/theme creates a
+  // missing-part doctor finding until codegen runs.
+  const written = await scaffold.runScaffold({
+    app,
     inv,
     args: base,
     cwd: targetDir,
-    afterChange: app.refresh,
     overwritePrompt: `"${name}" already exists. Overwrite?`,
     title: `FRX: ${spec.cmd} ${name}…`,
     overwriteTitle: `FRX: overwriting ${name}…`,
   });
-  if (!res) return;
+  if (!written) return;
 
-  const created = queries.createdFile(res.stdout, targetDir, spec.open);
-  await ui.open(created);
-  if (spec.buildRunner) {
-    await scaffold.maybeRunBuildRunner({
-      packageRoot: created && paths.findPackageRoot(created),
-      kind: spec.cmd,
-      name,
-      watch: app.watch,
-      afterChange: app.refresh,
-    });
-  } else {
-    vscode.window.showInformationMessage(`FRX: created ${name}.`);
-  }
+  await ui.open(queries.writtenFile(written.plan, spec.open));
+  scaffold.sayDone(`created ${name}`, written);
 }

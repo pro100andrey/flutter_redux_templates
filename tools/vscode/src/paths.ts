@@ -1,8 +1,9 @@
-// Locating the monorepo root and the package a file belongs to — the two
-// filesystem walks the extension needs to answer "is this our structure?"
-// (gates the watch/tree/diagnostics) and "which package do I run build_runner
-// in?". Split out of the CLI adapter because these are workspace/path concerns,
-// not frx-invocation ones.
+// Locating the project — the filesystem walk the extension needs to answer "is
+// this our structure?" (gates the watch/tree/diagnostics) and "which project is
+// this command about?". Split out of the CLI adapter because these are
+// workspace/path concerns, not frx-invocation ones. Which package build_runner
+// runs in is the CLI's question now: the writing commands take `-b`.
+
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
@@ -190,15 +191,4 @@ export function projectRootFor(fromPath: string): string | null {
 function contains(outer: string, inner: string): boolean {
   const rel = path.relative(outer, inner);
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-}
-
-/** Nearest ancestor of `fromPath` containing a pubspec.yaml (the package root). */
-export function findPackageRoot(fromPath: string): string | null {
-  let dir = fs.existsSync(fromPath) && fs.statSync(fromPath).isDirectory() ? fromPath : path.dirname(fromPath);
-  while (true) {
-    if (fs.existsSync(path.join(dir, 'pubspec.yaml'))) return dir;
-    const parent = path.dirname(dir);
-    if (parent === dir) return null;
-    dir = parent;
-  }
 }

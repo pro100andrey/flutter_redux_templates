@@ -20,11 +20,11 @@
 import * as vscode from 'vscode';
 
 import type { App } from '../app';
-import * as config from '../config';
 import * as cursor from '../cursor';
 import * as frx from '../frx';
 import * as plan from '../plan_view';
 import * as queries from '../queries';
+import { buildFlag } from '../scaffold';
 import * as ui from '../ui';
 import { ARTIFACT_KINDS } from '../ui';
 import type { ArtifactKind } from '../ui';
@@ -158,10 +158,9 @@ export async function removeArtifact(app: App, arg?: ArtifactArg): Promise<void>
   if (!go) return;
 
   // Apply. The CLI's -b runs the correct build_runner for the kind (a page
-  // removal needs clean+build, which the CLI handles); skip it while the watch
-  // regenerates or when disabled.
-  const applyArgs = [...base, '--apply', '--json'];
-  if (await shouldRunBuildForRemoval(app)) applyArgs.push('-b');
+  // removal needs clean+build, which the CLI handles); whether to ask for it is
+  // decided the way every writing command decides it.
+  const applyArgs = [...base, '--apply', '--json', ...(await buildFlag(app, 'remove'))];
 
   const res = await frx.runWithProgress(`FRX: removing ${name}…`, inv, applyArgs, targetDir);
   if (res.code !== 0) return ui.fail(res);
@@ -238,12 +237,8 @@ export async function renameArtifact(app: App, arg?: ArtifactArg): Promise<void>
     return;
   }
 
-  // Apply. Regenerate non-interactively only when the watch is off AND the
-  // setting is "always"; otherwise the stale part shows up in doctor.
-  const applyArgs = [...base, '--apply', '--json'];
-  if (!app.watch?.running && config.runBuildRunner() === 'always') {
-    applyArgs.push('-b');
-  }
+  // Apply, with -b decided the way every writing command decides it.
+  const applyArgs = [...base, '--apply', '--json', ...(await buildFlag(app, 'rename'))];
 
   const res = await frx.runWithProgress(`FRX: renaming ${oldName} → ${newName}…`, inv, applyArgs, targetDir);
   if (res.code !== 0) return ui.fail(res);
@@ -277,17 +272,4 @@ function reportApplied(stdout: string, shown: queries.WritePlan, did: string): v
     .then((pick) => {
       if (pick) frx.output().show(true);
     });
-}
-
-/** Whether to append `-b` to a removal, honouring watch state + the setting. */
-async function shouldRunBuildForRemoval(app: App): Promise<boolean> {
-  if (app.watch?.running) return false;
-  const mode = config.runBuildRunner();
-  if (mode === 'never') return false;
-  if (mode === 'always') return true;
-  const pick = await vscode.window.showInformationMessage(
-    'FRX: run build_runner to finish the removal?',
-    'Run build_runner',
-  );
-  return pick === 'Run build_runner';
 }

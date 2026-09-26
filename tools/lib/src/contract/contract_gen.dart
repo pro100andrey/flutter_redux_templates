@@ -76,6 +76,7 @@ class ContractGen {
     _kinds(),
     _fixes(),
     _exit(),
+    _builds(),
     _packages(),
     _layout(),
     _graph(),
@@ -165,6 +166,31 @@ export const EXIT = {
  * answered by `--force`.
  */
 export const OVERWRITE_HINT = '${_escape(kOverwriteHint)}';
+''';
+
+  /// The commands that take `-b`, read off each parser the way [kinds] reads
+  /// `--kind`.
+  ///
+  /// The editor used to decide for itself which scaffolds needed codegen, and
+  /// ran `dart run build_runner build` in a package it guessed from a path in
+  /// the human report. Which package to build, and how — a removed page wants
+  /// a clean first — is the CLI's to know; the editor now only asks for the
+  /// build, on exactly the commands that can run one.
+  static Iterable<String> buildingCommands() => [
+    for (final command in FrxRunner().visibleCommands)
+      if (command.argParser.options.containsKey('build-runner')) command.name,
+  ];
+
+  static String _builds() =>
+      '''
+/**
+ * The commands that take `-b` — build_runner in the package
+ * the command wrote to, after writing.
+ *
+ * The editor adds the flag to these and to no others; which
+ * package, and how, is the CLI's.
+ */
+export const BUILD_COMMANDS = [${_quoted(buildingCommands())}] as const;
 ''';
 
   /// The optional workspace members `add-package` knows how to create.

@@ -3,8 +3,8 @@
 // paths.findWorkspaceRoot). The enabled/disabled choice is persisted per-workspace
 // in workspaceState, so a watch left ON auto-resumes on the next VSCode reload.
 //
-// While the watch is running, codegen regenerates on save, so the callers skip
-// their "run build_runner now?" prompts (see scaffold.maybeRunBuildRunner).
+// While the watch is running, codegen regenerates on save, so the writing
+// commands neither ask for nor pass `-b` (see scaffold.buildFlag).
 import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';

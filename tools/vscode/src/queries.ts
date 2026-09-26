@@ -5,9 +5,7 @@
 // exactly one place. The tree, the map, the doctor diagnostics, the F2 rename
 // and the substate pickers all read through these helpers instead of each
 // re-spawning frx and re-parsing its output.
-import * as path from 'path';
-
-import { EXIT, LAYOUT } from './generated/contract';
+import { EXIT } from './generated/contract';
 import type { ChangeOp, EdgeKind, FixId, NodeKind } from './generated/contract';
 import * as frx from './frx';
 import type { Invocation } from './frx';
@@ -35,13 +33,18 @@ export interface PlanChange {
  * A writing command's machine result: the changeset, plus whether it happened.
  *
  * One shape in two states — `applied: false` is a plan, `true` is what was done.
- * The extension only ever reads the planned state, since it previews before
- * applying.
+ * A rename or a removal reads the plan first and shows it; a scaffolder reads
+ * only what was done, for the file to open.
  */
 export interface WritePlan {
   command: string;
   applied: boolean;
   changes: PlanChange[];
+  /**
+   * The build_runner step, on a command that has one — whether it ran here,
+   * or was handed to a running watch (see `write_report.dart`).
+   */
+  build?: { package: string; command: string; ran: boolean; handedToWatch: boolean };
 }
 
 /**
@@ -63,6 +66,21 @@ export function parseWritePlan(stdout: string): WritePlan | null {
   } catch {
     return null;
   }
+}
+
+/**
+ * The first file [plan] created or overwrote whose path ends with `suffix`, or
+ * null — absolute, as the format states every path.
+ *
+ * What a scaffolder opens afterwards. It used to be regexed out of the human
+ * report and resolved against the directory the command ran in, which is why
+ * the CLI had to keep printing that report's paths relative to the cwd.
+ */
+export function writtenFile(plan: WritePlan, suffix: string): string | null {
+  const hit = plan.changes.find(
+    (c) => (c.op === 'create' || c.op === 'overwrite') && c.path.endsWith(suffix),
+  );
+  return hit?.path ?? null;
 }
 
 /** A row of `frx list-substates --json`. */
@@ -385,20 +403,4 @@ export async function listWidgetDirs(inv: Invocation, root: string): Promise<Wid
   const data = await _json(inv, ['list-widget-dirs'], root);
   if (!Array.isArray(data?.dirs)) return null;
   return { dirs: data.dirs, home: data.home ?? {} };
-}
-
-/**
- * A file frx reported creating/overwriting whose path ends with `suffix`,
- * parsed from its plan and resolved against `baseDir` (the run's cwd). Returns
- * null if the plan mentions no such file.
- */
-export function createdFile(stdout: string, baseDir: string, suffix: string): string | null {
-  const esc = suffix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const m = stdout.match(new RegExp(`^\\s*(?:create|overwrite)\\s+(\\S.*${esc})\\s*$`, 'm'));
-  return m ? path.resolve(baseDir, m[1].trim()) : null;
-}
-
-/** The `_state.dart` file frx just wrote (the substate file you edit next). */
-export function createdStateFile(stdout: string, baseDir: string): string | null {
-  return createdFile(stdout, baseDir, LAYOUT.stateSuffix);
 }
