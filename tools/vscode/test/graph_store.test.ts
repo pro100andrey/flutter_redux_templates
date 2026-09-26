@@ -64,3 +64,27 @@ test('no frx is a graph of null, said to whoever listens', async () => {
   await tick();
   assert.deepStrictEqual(seen, [null]);
 });
+
+test('a failed read is read again when asked, and one in flight is not doubled', async () => {
+  // A window opened with a wrong `frx.path` read null first, and that null was
+  // what the Map and every picker got for the rest of the session.
+  const reads = scripted();
+  const store = new GraphStore({} as any, '/repo');
+  const first = store.current();
+  const waiting = store.current();
+  await tick();
+  assert.strictEqual(reads.length, 1, 'the read in flight serves both askers');
+  reads[0](null);
+  assert.strictEqual(await first, null);
+  assert.strictEqual(await waiting, null);
+
+  const again = store.current();
+  await tick();
+  assert.strictEqual(reads.length, 2, 'the failure is not kept as the answer');
+  reads[1](graph('fixed'));
+  assert.strictEqual((await again)?.nodes[0].name, 'fixed');
+
+  void store.current();
+  await tick();
+  assert.strictEqual(reads.length, 2, 'a read that landed is kept');
+});

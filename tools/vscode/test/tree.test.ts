@@ -291,3 +291,15 @@ test('a route carries the page\'s own name, which the CLI resolves, not the Rout
   assert.strictEqual(route.frxName, 'logIn');
   assert.strictEqual(route.frxKind, 'page');
 });
+
+test('the tree does not answer a failed read with another read', async () => {
+  // `current()` reads again after a failure; the tree redraws on the store's
+  // own event, so asking it here would loop for as long as frx is unreadable.
+  const { p, store, reads } = provider(null);
+  await of(p, 0);
+  assert.strictEqual(reads(), 1);
+  await store.refresh();
+  await of(p, 0);
+  await of(p, 1);
+  assert.strictEqual(reads(), 2, 'only the refresh read');
+});

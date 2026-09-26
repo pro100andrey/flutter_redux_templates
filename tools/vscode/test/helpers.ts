@@ -212,6 +212,7 @@ export const vscode: VscodeStub = {
     onDidDeleteFiles: () => disposable,
     onDidCreateFiles: () => disposable,
     onDidRenameFiles: () => disposable,
+    onDidChangeConfiguration: () => disposable,
     openTextDocument: async () => ({}),
     fs: {
       createDirectory: async () => undefined,

@@ -170,3 +170,25 @@ test('a closed session leaves nothing on screen', async () => {
 
   assert.deepStrictEqual(vscode._statusBar, []);
 });
+
+test('pointing frx.path somewhere new reads the graph again', async () => {
+  // A read that failed for want of a runnable frx has no source file whose
+  // change would retry it.
+  offline();
+  captureWatchers();
+  let changed: (e: any) => void = () => {};
+  stub(vscode.workspace, 'onDidChangeConfiguration', (h: (e: any) => void) => ((changed = h), { dispose() {} }));
+  const session = new ProjectSession(context(), project());
+  await session.refresh();
+  let refreshes = 0;
+  session.graph.refresh = async () => (refreshes++, null);
+  const tick = () => new Promise((r) => setImmediate(r));
+
+  changed({ affectsConfiguration: (key: string) => key === 'frx.runBuildRunner' });
+  await tick();
+  assert.strictEqual(refreshes, 0, 'a setting frx runs regardless of');
+  changed({ affectsConfiguration: (key: string) => key === 'frx.path' });
+  await tick();
+  assert.strictEqual(refreshes, 1);
+  session.dispose();
+});

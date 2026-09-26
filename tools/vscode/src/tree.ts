@@ -125,9 +125,17 @@ export class FrxTreeProvider implements vscode.TreeDataProvider<FrxTreeItem> {
     return [];
   }
 
-  /** The store's newest graph, with its lookups — computed once per graph. */
+  /**
+   * The store's newest graph, with its lookups — computed once per graph.
+   *
+   * What the newest read said once one has landed, failed or not, rather than
+   * `current()`, which reads again after a failure. The store's own event is
+   * what makes VSCode ask the tree again, so answering a failed read's event
+   * with another read would answer that read's event with a third, for as long
+   * as frx stays unreadable.
+   */
   private async _read(): Promise<Read | null> {
-    const graph = await this._store.current();
+    const graph = this._store.latest !== undefined ? this._store.latest : await this._store.current();
     if (!graph) return null;
     if (this._last?.graph !== graph) this._last = { graph, read: read(graph) };
     return this._last.read;

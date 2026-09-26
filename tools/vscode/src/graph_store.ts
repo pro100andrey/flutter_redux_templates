@@ -17,6 +17,8 @@ export class GraphStore implements vscode.Disposable {
   /** The newest read, in flight or settled; null until the first. */
   private _read: Promise<AppGraph | null> | null = null;
   private _latest: AppGraph | null | undefined;
+  /** Whether the newest read has landed empty-handed — see [current]. */
+  private _failed = false;
   private readonly _changed = new vscode.EventEmitter<AppGraph | null>();
 
   /**
@@ -44,9 +46,23 @@ export class GraphStore implements vscode.Disposable {
     return this._latest;
   }
 
-  /** The newest read — reading now if nothing has yet. Never rejects. */
+  /**
+   * The newest read — reading now if nothing has yet, or if the newest one
+   * failed. Never rejects.
+   *
+   * A failure is not an answer worth keeping. It is what a window opened with
+   * a wrong `frx.path`, or before the CLI was installed, reads first; kept, it
+   * was what the Map and every picker got for the rest of the session however
+   * the cause was fixed, since nothing on disk changes to refresh it. A read
+   * still in flight is waited for rather than doubled, failing or not.
+   */
   current(): Promise<AppGraph | null> {
-    return this._read ?? this.refresh();
+    return this._read && !this._failed ? this._read : this.refresh();
+  }
+
+  /** Whether [read] is still the newest — no read has started since. */
+  isNewest(read: Promise<AppGraph | null>): boolean {
+    return this._read === read;
   }
 
   /**
@@ -56,8 +72,10 @@ export class GraphStore implements vscode.Disposable {
   refresh(): Promise<AppGraph | null> {
     const read = this._load();
     this._read = read;
+    this._failed = false;
     void read.then((graph) => {
       if (this._read !== read) return;
+      this._failed = graph === null;
       this._latest = graph;
       this._changed.fire(graph);
     });

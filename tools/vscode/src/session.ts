@@ -127,6 +127,13 @@ export class ProjectSession implements Session {
         FrxCodeActionProvider.metadata,
       ),
       ...this._watchSources(),
+      // A read that failed for want of a runnable frx is not retried by
+      // anything on disk: pointing `frx.path` at the binary changes a setting,
+      // not a source file. So the setting is watched too — the tree's
+      // "(frx unavailable)" row and the audit come back without a ⟳.
+      vscode.workspace.onDidChangeConfiguration((e) => {
+        if (e.affectsConfiguration('frx.path')) void this.refresh();
+      }),
     );
 
     // Reap before resuming, and in that order: a watch left behind by a crashed
