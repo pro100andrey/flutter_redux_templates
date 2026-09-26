@@ -9,6 +9,7 @@ import '../ast/source_index.dart';
 import '../redux/app_state_source.dart';
 import '../refusal.dart';
 import '../workspace/frx_workspace.dart';
+import '../workspace/workspace_uri.dart';
 import 'action_reader.dart';
 import 'connector_visitor.dart';
 import 'dispatch_visitor.dart';
@@ -375,30 +376,24 @@ class FlowReader {
     }
   }
 
-  /// `package:<pkg>/<path>` → `<root>/<pkg>/lib/<path>`; anything without a
-  /// scheme is resolved against [from].
+  /// The project file [uri], written in a file in [from], names — or null for
+  /// a `dart:` library or a package that is not the project's.
+  ///
+  /// A `package:` URI by the package's name, which is its pubspec's and not
+  /// its folder's: `business/` may hold `package:acme_business`.
   File? _resolveImport(String uri, Directory from) {
-    if (!uri.startsWith('package:')) {
-      if (uri.contains(':')) {
-        return null; // dart:, http: — not ours
-      }
-
-      return File(p.normalize(p.join(from.path, uri)));
-    }
-    final rest = uri.substring('package:'.length);
-    final slash = rest.indexOf('/');
-    if (slash < 0) {
-      return null;
-    }
-    return File(
-      p.join(
-        workspace.root.path,
-        rest.substring(0, slash),
-        'lib',
-        rest.substring(slash + 1),
-      ),
+    final target = workspaceTarget(
+      uri,
+      // Only the directory of the importing file is read.
+      from: p.join(from.path, '_'),
+      packages: _packages,
     );
+    return target == null ? null : File(target);
   }
+
+  /// Package name → `lib/`, read once: every import of every file the walk
+  /// reaches is resolved against it.
+  late final Map<String, String> _packages = workspace.packageLibs();
 }
 
 /// Finds the `_Vm(...)` construction and treats each named argument as one

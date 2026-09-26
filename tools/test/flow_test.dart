@@ -807,6 +807,32 @@ void main() {
       final flow = _read();
       expect(flow.actions.keys, isNot(contains('GoAction.push')));
     });
+
+    test('follows a package: import by the package, not the folder', () {
+      // The folder is `business` and the package is whatever its pubspec
+      // says. Read as `<root>/<package>/lib`, a renamed package pointed every
+      // import at a folder that is not there, and each action it reached was
+      // drawn as one that writes nothing.
+      final ws = _workspace();
+      File(
+        p.join(ws.root.path, 'business', 'pubspec.yaml'),
+      ).writeAsStringSync('name: acme_business\n');
+      ws.connector.writeAsStringSync(
+        ws.connector.readAsStringSync().replaceAll(
+          'package:business/',
+          'package:acme_business/',
+        ),
+      );
+
+      final flow = FlowReader(FrxWorkspace.locate(startDir: ws.root.path)).read(
+        connectorFile: ws.connector,
+        page: 'registration',
+        connectorClass: 'RegistrationPageConnector',
+        pageClass: 'RegistrationPage',
+      );
+      expect(flow.actions['RegistrationAction']!.file, isNotNull);
+      expect(flow.actions['SetEmailAction']!.writesLabel, 'registration.email');
+    });
   });
 
   group('the dispatches an action makes', () {
