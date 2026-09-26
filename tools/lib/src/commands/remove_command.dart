@@ -1,6 +1,5 @@
 import 'package:args/args.dart';
 
-import '../ast/source_index.dart';
 import '../model/removable_artifact.dart';
 import '../util/casing.dart';
 import '../workspace/frx_workspace.dart';
@@ -104,11 +103,7 @@ class RemoveCommand extends WritingCommand
 
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async =>
-      // One snapshot for the whole plan. Auto-detection asks every state file
-      // whether it declares the name, then the failure path asks again; and
-      // the resolvers list `redux/` and `ui/lib` for each kind they try.
-      // Outside a scope each of those lookups reads and parses on its own.
-      inSourceIndex(() => withLeftovers(_plan(repo, results), repo));
+      withLeftovers(_plan(repo, results), repo);
 
   WritePlan _plan(FrxWorkspace repo, ArgResults results) {
     final forced = results['kind'] as String?;

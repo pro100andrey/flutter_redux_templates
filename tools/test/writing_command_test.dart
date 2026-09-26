@@ -5,6 +5,7 @@ import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:tools/src/ast/source_index.dart';
 import 'package:tools/src/command_runner.dart';
 import 'package:tools/src/commands/add_model_command.dart';
 import 'package:tools/src/commands/writing_command.dart';
@@ -187,6 +188,14 @@ void main() {
       );
     });
 
+    test('is made against one snapshot of the sources', () async {
+      // Outside a scope `sourceIndex` is a fresh index per lookup, so a plan
+      // that asked twice parsed twice. Each command wrapped itself, or not.
+      final probe = _Snapshots();
+      expect((await run(probe, [])).exitCode, 0);
+      expect(probe.oneIndex, isTrue);
+    });
+
     test('a real command plans from the results it is handed', () async {
       // The name helpers read `argResults`, which only a runner sets, so no
       // real command's plan could be asked for this way.
@@ -358,6 +367,20 @@ class _Destructive extends _Probe {
 
   @override
   WriteFlags get flags => const WriteFlags.destructive(applies: 'the probe');
+}
+
+/// Records whether its plan saw one source index throughout.
+class _Snapshots extends _Probe {
+  bool? oneIndex;
+
+  @override
+  String get name => 'snapshots';
+
+  @override
+  Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
+    oneIndex = identical(sourceIndex, sourceIndex);
+    return WritePlan(changes: Changeset(), header: 'Snapshots');
+  }
 }
 
 /// Refuses, to pin the one way of saying so.

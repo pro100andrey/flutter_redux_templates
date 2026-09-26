@@ -22,6 +22,7 @@ library;
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 
+import '../ast/source_index.dart';
 import '../engine/build_step.dart';
 import '../engine/write_path.dart';
 import '../scaffold/package_scaffold.dart';
@@ -237,7 +238,13 @@ abstract class WritingCommand extends Command<int> with NameArg {
     // monorepo root" outside one.
     requireArgs(results);
     final repo = FrxWorkspace.locate(startDir: results['root'] as String?);
-    final plan = await planFor(repo, results);
+    // One snapshot of the sources for the whole plan. Outside a scope every
+    // lookup reads and parses on its own, and a plan asks the same file more
+    // than once: `add-substate` parsed `store.dart` and `app_state.dart` twice
+    // apiece, and `add-field` walked `models/lib` once per import it looked
+    // up. Around the plan and no further: a listing is a snapshot, and
+    // applying the plan is a write.
+    final plan = await inSourceIndex(() => planFor(repo, results));
     return runChangeset(
       plan.copyWith(
         build:

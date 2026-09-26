@@ -36,7 +36,7 @@ mixin SelectorRemoval on WritingCommand {
     FrxWorkspace repo,
     String raw, {
     required String? state,
-  }) => inSourceIndex(() {
+  }) {
     if (raw.isEmpty) {
       refuse('Which selector? Pass `SelectTheme.isWaiting`.');
     }
@@ -112,7 +112,7 @@ mixin SelectorRemoval on WritingCommand {
         narrateLeftInPlace('Still reads ".$getter"', outside);
       },
     );
-  });
+  }
 
   /// Files outside `business` whose source names `.<getter>`.
   ///

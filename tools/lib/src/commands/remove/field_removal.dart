@@ -42,10 +42,7 @@ mixin FieldRemoval on WritingCommand {
     Casing name,
     FrxWorkspace repo, {
     required String? state,
-  }) => inSourceIndex(() {
-    // One snapshot for the whole plan. Without a scope every lookup builds its
-    // own index, and this plan reads the same state file five times and parses
-    // it three: the owner search, the declaration, and the edit.
+  }) {
     final field = name.camel;
     final owner = state == null
         ? _fieldOwner(repo, field)
@@ -173,7 +170,7 @@ mixin FieldRemoval on WritingCommand {
         nextHint: 'regenerate the freezed part without the field',
       ),
     );
-  });
+  }
 
   /// The slice's action files that still name [field], [except] the setter this
   /// removal already deletes.

@@ -3,7 +3,6 @@ import 'dart:io';
 import 'package:args/args.dart';
 import 'package:path/path.dart' as p;
 
-import '../ast/source_index.dart';
 import '../engine/build_step.dart';
 import '../engine/changeset.dart';
 import '../model/substate_artifact.dart';
@@ -89,16 +88,7 @@ class AddFieldCommand extends WritingCommand {
   }
 
   @override
-  Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async =>
-      inSourceIndex(() => _plan(repo, results));
-
-  /// One snapshot for the whole plan.
-  ///
-  /// The same type is asked about three times — the state file, the facade and
-  /// the setter each import it independently — and answering "which model file
-  /// supplies `ResultSuccess`" reads `models/lib`. Outside a scope every lookup
-  /// builds its own index, so that directory was walked once per question.
-  WritePlan _plan(FrxWorkspace repo, ArgResults results) {
+  Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
     final substate = requireCasing(results, 0);
     final (field, type) = requireSpec(
       results,
