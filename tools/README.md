@@ -108,7 +108,7 @@ column. `frx --help` lists the commands, and `frx <command> --help` every flag.
 | `--force` / `-f` | scaffolders | Overwrite existing files (`add-field -f` instead retypes a field that exists) |
 | `--apply` / `-a` | `remove` / `rename` | Carry out a destructive op (previewed by default). `--force` is still accepted, undocumented, for scripts written before the rename |
 | `--format` | everything that writes | Run `dart format` on the changed files (default **on**; `--no-format` to skip) |
-| `--build-runner` / `-b` | codegen artifacts, `add-field`, `rename`, `remove`, `batch` | Run `build_runner` right after — or hand it to a running watch |
+| `--build-runner` / `-b` | codegen artifacts, `add-field`, `rename`, `remove`, `batch` | Run `build_runner` right after — or hand it to a running watch. `--no-build-runner` says no, whatever `.frxrc` says |
 | `--diff` | `rename`, `remove`, `add-field`, `add-selector`, `add-nav`, `update-skills` | Print a unified diff of the change |
 | `--no-selector` | `add-field`, `add-action -k waiting` | Skip the `Select<Pascal>` getter (on by default — a field a connector cannot read, or a waiting action a page cannot ask about, is half-wired) |
 | `--json` | everything that reads, everything that writes | Machine-readable output — findings for a read, the changeset for a write (see [Machine-readable output](#machine-readable-output)) |
@@ -118,14 +118,17 @@ Exit codes: `0` ok · `64` usage error · `70` "can't do this here" (not in a
 project, collision, not wired, rolled back) · `1` a check found what it looks
 for — `doctor` errors, `graph --fail-on-orphans`, `flow --md --check`,
 `upgrade --check`, and `which` when nothing wired answers. A `70` reads the same
-from every command — `✗ …` on stderr. The arguments are checked before the
-project is looked for, so a missing name is `64` even outside one.
+from every command — `✗ …` on stderr. Every command checks its arguments before
+it looks for the project, so a missing name is `64` even outside one. A name
+`remove` or `rename` finds more than one artifact for is `64` as well, with the
+reason as the last line and no usage text after it.
 
 **A write applies completely or not at all.** Wiring a navigation hop is five
 edits across two packages, four of which alone leave code that does not compile,
 so a partial write is the defining risk rather than a corner case. Every command
 that changes files hands one changeset to one applier, which records how to undo
-each step as it goes; a failure anywhere unwinds it and exits `70`. Deleted files
+each step as it goes; a failure anywhere unwinds it and exits `70` (an unwind
+that itself fails lists what it left in the tree, and exits `70` too). Deleted files
 and folders are restored — content is captured immediately before removal, which
 is what makes the delete-before-write order (a forced re-creation clears the
 folder it is about to repopulate) recoverable rather than merely ordered. So a
@@ -134,8 +137,12 @@ exit code means the whole changeset landed**.
 
 A file already there is a collision, refused before anything is written. `Use
 --force to overwrite.` follows only on the commands whose `--force` overwrites —
-the editor offers an overwrite on that line and no other. A move onto an
-existing file, or of one that is gone, is refused whatever the flags.
+the editor offers an overwrite on that line and no other; a command with no
+`--force` says `Move it away or remove it first.` instead. A move onto an
+existing file, or of one that is gone, is refused whatever the flags. A preview
+(`--dry-run`, or `remove`/`rename` without `--apply`) is refused the same way,
+exit `70`: the human one shows its plan first with each blocked line marked `✗`,
+and a `--json` one prints nothing on stdout.
 
 What the transaction does *not* cover: `dart format`, the `docs/flows` refresh
 and `build_runner` run **after** it and roll nothing back. Undoing a correct edit
@@ -143,7 +150,9 @@ because a formatter failed is the worse outcome, so each leaves the change in
 place and says what went wrong on stderr. A format or refresh that fails is a
 warning, and the exit stays `0`. A build asked for with `-b` that fails exits
 with build_runner's code, and one whose `dart` cannot start exits `70` — both
-over a changeset that did land, which the message says. On Windows `dart` is
+over a changeset that did land: the report is printed as usual (`--json`
+included), and a `✗` line says the files are written and the build is what did
+not happen, with the command to run. On Windows `dart` is
 found the way the editor extension finds it: a Flutter-only install puts a
 `dart.bat` on `PATH` that a process cannot start directly, so frx looks for
 `dart.exe`, then the SDK Flutter caches beside the batch file.
@@ -176,9 +185,11 @@ result *is* the plan plus a marker.
     { "op": "edit", "path": "/repo/app/lib/navigation/app_router.dart",
       "diff": "…" }
   ],
+  "warnings": [],
   "build": {
     "package": "/repo/app", "command": "cd app && dart run build_runner build",
-    "ran": false, "handedToWatch": true, "watchPid": 41231
+    "ran": false, "handedToWatch": true, "watchPid": 41231,
+    "failed": false, "error": null
   }
 }
 ```
@@ -196,18 +207,26 @@ result *is* the plan plus a marker.
   removal rendered as an all-minus diff is the whole-file payload under another
   name. In the planned state the diff is the only way to see a change that has
   not happened yet.
+- **`warnings`** is always present, empty when there is nothing to say: what
+  the human report prints as `⚠` lines — a `--public` page whose guard frx
+  could not find, an `add-field` step it skipped or left undone, the
+  files a `remove` leaves naming what it takes away. A batch's are every
+  intent's, in order.
 - **`build`** appears when the command's artifact needs codegen, always with the
-  same five fields. `ran`, `handedToWatch` and `watchPid` describe an **event**,
-  and a plan has had none: in the planned state they read `false`, `false` and
-  `null` because nothing was applied — *not* as a prediction that no watch is
-  running. `watchPid` is present-and-null rather than omitted, so the field set
-  never depends on what happens to be running.
+  same seven fields. `ran`, `handedToWatch`, `watchPid`, `failed` and `error`
+  describe an **event**, and a plan has had none: in the planned state they
+  read `false`, `false`, `null`, `false` and `null` because nothing was applied
+  — *not* as a prediction that no watch is running. `watchPid` is
+  present-and-null rather than omitted, so the field set never depends on what
+  happens to be running.
 - **The exit code carries the whole truth, with one stated exception.** Zero
   means the entire changeset landed; non-zero means none of it did, and the
   reason is on stderr. A consumer that only needs to know whether it worked
   never parses anything. The exception is the build after the write: a `-b`
-  build that fails exits non-zero over a changeset that landed, and the result
-  says so — `"applied": true`, `build.ran: true`.
+  build that fails, or whose `dart` cannot start, exits non-zero over a
+  changeset that landed — build_runner's code, or `70` — and the object is
+  printed all the same: `"applied": true`, `build.failed: true`, `build.error`
+  saying which. `build.ran` is `false` when `dart` never started.
 
 **Compatibility is additive-only, with no version number.** Fields are never
 removed or repurposed; new ones may appear at any time, and **a consumer must
@@ -341,6 +360,11 @@ One command creates the folder **and wires it in** — no hand-editing:
 
 `-b` runs `build_runner` right after (or let the watch regenerate on save).
 
+Every action mixes in a getter per slice, so a slice cannot be named like a
+member an action already has: `value` (the payload every setter takes), a
+public member of async_redux's `ReduxAction` or `VmFactory` (`store`), or one a
+project action declares (`locale`) is refused with its owner named.
+
 ### Page & tabs
 
 ```bash
@@ -356,7 +380,11 @@ connector (`app/lib/connectors/…`), and the `AutoRoute(…)` entry in
 [`AppRouter`](../app/lib/navigation/app_router.dart). `--public` also adds the
 route to the guard's `_authArea`. A typed `Page` suffix is dropped rather than
 doubled — `settings_page` is `SettingsRoute`, and `add-tabs … -t BasketPage`
-lists the `BasketRoute` it registers.
+lists the `BasketRoute` it registers. Names are compared after that, so a
+usage error (`64`) refuses what would compile and break: two `-p` that are one
+field (`user_id`, `userId`), a `-p vm` or `-p context` (the names the connector's
+builder and the page's `build` bind), a tab given twice, or a tab named like
+its shell.
 
 A tab child's `path` is relative to its shell, so `frx` reports the composed one
 — `AutoRoute(page: ProfileRoute.page, path: 'profile')` under `/account` lists
@@ -375,9 +403,12 @@ a registration into one of those and the screen stays visible to all of them.
 they are not listed and `remove` will not touch them.
 
 A connector that is not where `add-page` put it is found through the router's
-import of it. Move one into `connectors/auth/` and `remove`, `rename`,
-`list-routes`, `flow` and `add-nav` all follow that import, as `doctor` does;
-`add-nav` writes its imports relative to where the connector now sits.
+import of it — a file that declares the connector's class, not just one of its
+name — and its page is the file the connector imports that declares the page's
+class, or `ui/lib/pages/` when none does. Move both into `auth/` and `remove`,
+`rename` and `add-nav` follow them there, as `list-routes`, `flow` and `doctor`
+follow the connector; `add-nav` writes its imports relative to where the
+connector now sits.
 `list-routes --json` gives `"connector": null` for a route whose connector is
 not on disk, rather than a path to nothing.
 
@@ -417,7 +448,9 @@ declared `/item/:id` yields `void Function(int) onTapItem` and
 When the connector builds its page in a form frx does not recognise — through
 an import prefix (`ui.CatalogPage(...)`), as a tear-off — the hop is refused
 whole, naming the connector: adding the page's parameter without the argument
-that fills it would leave the connector not compiling behind a success.
+that fills it would leave the connector not compiling behind a success. So is
+the converse, a page whose file frx cannot find (imported through a barrel,
+say).
 
 What the page *does* with the callback is left alone — which button calls it is
 the one part of this frx cannot know.
@@ -546,6 +579,9 @@ frx add-retrofit users -b                        # Retrofit @RestApi client
 frx add-theme-extension spacing -b               # ThemeExtension (ui)
 ```
 
+`add-model` and `add-enum` write into `models`, and in a project created
+without it they refuse, naming `frx add-package models`.
+
 **A service is two halves, and the split is the point.** A service is what pushes
 *into* the app — a platform stream, a socket, a timer — as opposed to an action,
 which fires because the app asked. `add-service` writes both halves into
@@ -576,7 +612,8 @@ frx list-widget-dirs                               # folders already in use
 ```
 
 One file per widget, in `ui/lib/<dir>/`, named with every word of the name —
-`x_axis_label` writes `x_axis_label.dart` and `XAxisLabel`.
+`x_axis_label` writes `x_axis_label.dart` and `XAxisLabel`, and `XAxisLabel`
+reads back as the same three words.
 
 `-k` picks what the widget takes in and which primitive it wraps:
 
@@ -600,12 +637,19 @@ something other than widgets — `theme`, `models`, `generated`, `l10n`, `pages`
 — are refused.
 
 **A connector builds a widget that exists**, so `add-widget` comes first.
-`add-connector` finds the widget of that name in whichever `ui/lib/<dir>/` holds
-it — the kind's suffix included, so `add-connector pin` builds `PinFormField` —
-then imports it and constructs it in `builder:`. Not `const`, and with a `TODO`
-where the arguments go: every kind takes one, and which `_Vm` field feeds it is
-yours to say. No widget of that name, or two, is refused with the candidates or
-the `add-widget` line to run.
+`add-connector` finds the widget in whichever `ui/lib/<dir>/` holds it, by the
+class its file declares or by the file's name in any casing — the kind's suffix
+included, so `add-connector pin` builds `PinFormField` — then imports it and
+constructs that class in `builder:`. Not `const`,
+and with a `TODO` where the arguments go: every kind takes one, and which `_Vm`
+field feeds it is yours to say. No widget of that name is refused with the
+`add-widget` line to run. A name several widgets answer to exits `64` listing
+one `frx add-connector <folder>/<file>` per candidate; that path, with or
+without `ui/lib/` and `.dart`, names the widget outright:
+
+```bash
+frx add-connector containers/auth_from_container   # → AuthFormContainerConnector
+```
 
 ### A feature at a time — `frx batch`
 
@@ -629,9 +673,10 @@ frx batch feature.json --json     # the combined plan in the machine write forma
 
 Each intent is a command you would have typed, as data: its `command` (full
 name or the short one the shell takes — `as`, `ap`), its positional `args`, and
-its `options` (`true` → `--flag`, `false` → `--no-flag`, a string or number →
-`--flag value`, a list → the flag repeated). `.frxrc` defaults apply to each
-intent as they would to the command typed.
+its `options` (`true` → `--flag`, `false` → `--no-flag`, or nothing for a flag
+that has no negation — `"public": false` is `--public` left off — a string or
+number → `--flag value`, a list → the flag repeated). `.frxrc` defaults apply to
+each intent as they would to the command typed.
 
 **One rollback boundary where eight invocations are eight boundaries.** That is
 what a batch is for — not fewer keystrokes. A failure at the fifth intent leaves
@@ -657,23 +702,27 @@ narrowing after release is a break.
 `--json`, `--build-runner` or `--format` is refused — in its `options` or spelled
 into its `args`, since either reaches the command. Those flags decide *when or
 whether* the batch writes, so a per-intent one would make the batch partly a
-rehearsal.
+rehearsal. An intent asking for `--help` is refused too, pointing at `frx
+<command> --help`.
 
-Codegen runs **once** after the batch, outside the transaction, at most once per
-package. A package whose build fails stops the run there and the batch exits
-with its code, as a single command would — the transaction stays applied. The
-human report names every package it built; the machine result's
-`build` object names the **first** — its `ran` and `handedToWatch` are aggregated
-across all of them, because those two are what a consumer acts on and reporting
-only the first package's outcome could say nothing was handed to a watch while
-another package's build had been.
+Codegen runs **once** after the batch, outside the transaction, once per package
+it wrote, each package after the ones its pubspec depends on. A build that fails
+does not stop the others — a package left unbuilt behind a failing one is one
+more thing to find out alone — and the batch exits with the first failure's
+code, the transaction staying applied. The human report ends with a line per
+package; the machine result's `build` object names the **first** — its `ran`,
+`handedToWatch` and `failed` are aggregated across all of them, because those
+are what a consumer acts on and reporting only the first package's outcome
+could say nothing was handed to a watch while another package's build had been.
 
 **The dry run is the batch applied and unwound.** It has to be: `add-action`
 refuses a substate that is not there, so intent five's plan does not exist until
 intents one to four have happened. So a dry run really does touch the tree, inside
 the transaction, and restores it — the same rollback the failure path uses, with
 formatting and codegen skipped. Worth knowing rather than glossing: a dry run
-killed mid-flight is the one case where the tree is left changed.
+killed mid-flight leaves the tree changed, and so does an unwind that cannot
+restore a file — which says so rather than `nothing kept`, lists what is still
+in the tree, and exits `70`.
 
 **It is deliberately not the changeset format.** A changeset describes file
 operations; a batch declares intents. Feeding a changeset back in would mean
@@ -691,9 +740,11 @@ Pick an artifact, answer a few prompts; the wizard echoes the equivalent
 flag-driven command first, so it doubles as a tutor. What it asks is read off
 the command it builds — the `--kind` menus, a widget's folder after its kind
 (the kind's usual home offered first), a model's `--serializable` — and the line
-it runs gets `.frxrc` like one you typed. With `"buildRunner": true` there it
-does not ask about codegen: the flag has no negation, so a "no" could not be
-honoured.
+it runs gets `.frxrc` like one you typed. A default you accept is left off that
+line, so `.frxrc`'s `substateKind` still applies; a folder is checked by
+`add-widget`'s own rule, asking again with the reason; and with `"buildRunner":
+true` there it does not ask about codegen — the project has answered, and a
+typed `--no-build-runner` is how to overrule it.
 
 ---
 
@@ -711,7 +762,9 @@ frx add-field my_profile email:String? --action -b     # also scaffold SetEmailA
 The field is spliced into the `@freezed` factory via AST. A non-nullable type
 requires `--default` (a state is constructed with no args). `IList`/`IMap`/`ISet`
 types auto-import `fast_immutable_collections`. `--action` scaffolds a
-`Set<Field>Action` (never clobbers an existing one).
+`Set<Field>Action` (never clobbers an existing one) whose payload is `value`, as
+every setter's is. What it skips or leaves undone is a `⚠` line, and a `--json`
+warning.
 
 ### Add a computed selector
 
@@ -774,18 +827,21 @@ files are not equally repairable afterwards: the facade may be edited by hand,
 the state file may not.
 
 A selector, the inverse of `add-selector`, is addressed as `graph` and `doctor`
-print it — `SelectTheme.mode` — or as `mode --state theme`. The files that still
-read it are named in the preview, marked as what will not compile, since
-nothing rewrites them.
+print it — `selector:SelectTheme.mode`, `SelectTheme.mode` — or as `mode --state
+theme`.
 
 `--kind` is otherwise only needed when a name matches more than one kind;
 `--state` also disambiguates an action name used under more than one substate.
 Two refusals are deliberate: a page's connector cannot be removed on its own (it
 would leave the route pointing at nothing — remove the page), and an ambiguous
-name is never guessed at. What `remove` does **not** do is chase call sites: a
-deleted action that something still dispatches is a compile error you find with
-the audit — for a field, the slice's own actions that still assign it are at
-least named in the plan. A theme extension and a retrofit client have no kind
+name is never guessed at (`64`, naming the `--kind` or `--state` that picks
+one). What `remove` does **not** do is rewrite the code that used the artifact
+— that is somebody's code — but it names it: every file left importing a
+deleted file, naming a class that goes, or reading a member or a slot that goes
+(through the slot, a facade built on the spot as `SelectLogIn(state).email`, a
+local in the slice's own actions, or an accessor derived from a removed getter,
+like a table's `byId`) is a `⚠` warning in the preview and in `--json`, marked
+as what will not compile. A theme extension and a retrofit client have no kind
 yet.
 
 Both preview by default and only touch disk with `--apply`. `rename` moves the
@@ -793,8 +849,10 @@ files, rewrites the classes, and updates every wiring reference (`AppState`,
 selectors, `AutoRoute`, imports, auth guard). Identifiers move off the parse
 tree, so a name inside a persistence key survives untouched; the strings that
 *do* move are the three a rename owns — a page's derived route path, the
-placeholder its scaffold wrote, and the change log's label. Add `--diff` to see
-the exact change:
+placeholder its scaffold wrote, and the change log's label. It reads only the
+packages that can see the artifact — the ones declaring it and every package
+whose pubspec depends on one of them — so an `http_client` endpoint `'/home'` is
+not a page's route path to rewrite. Add `--diff` to see the exact change:
 
 ```bash
 frx rename my_profile account --diff             # unified diff of every rewrite
@@ -815,7 +873,7 @@ frx which HomeRoute --json        # → {"kind":"page","name":"home","suffix":"R
 frx which SelectForgotPassword    # → substate  forgot_password (from the Select prefix)
 
 frx doctor                        # audit: wiring drift, orphans, missing generated parts
-frx doctor --fix                  # repair: codegen (or hand it to a live watch), empty orphan
+frx doctor --fix                  # repair: codegen (or hand it to a live watch), dead substate
                                   # folders, docs/flows, .claude/skills — no preview
 frx doctor --json                 # {findings:[{severity,message,file,fix,rule,line?,column?}]}
 ```
@@ -835,10 +893,11 @@ field it holds.
 
 | Finding | Fixable |
 | --- | --- |
-| A substate in `AppState` with no state file, or no generated part | `build_runner` |
-| A substate folder not wired into `AppState` | `orphan` |
-| A substate folder whose state file is gone and which holds **no file at all** | `orphan` |
-| The same, still holding files — what a removed substate left behind | — |
+| A substate in `AppState` with no state file — an emptied folder `AppState` still composes included | — |
+| A substate's state file with no generated part | `build_runner` |
+| A folder with a state file `AppState` composes neither by field name nor by type — wire it back, or `frx remove <x> --kind substate` | — |
+| A folder `AppState` does not compose, with no state file and **nothing in it** but build_runner output, or nothing at all | `orphan` |
+| The same, still holding files somebody wrote — what a removed substate left behind | — |
 | A route with no connector, or a `@RoutePage` connector not registered | — |
 | A `part` whose generated file is absent, in any of the codegen packages (`business`, `http_client`, `ui`, `app`, `models`) | `build_runner` |
 | `docs/flows/` drifted from the sources (only when the folder exists) | `flow-docs` |
@@ -869,9 +928,17 @@ the folder became unreportable and undeletable at once. The two carcass rows
 close that hole, riding the scan that already walks those directories — a bare
 `find -type d -empty` cannot say *which* empty folder is an artifact.
 
-**A fix only when there is nothing to lose.** An empty one is removed; one that
-still holds a file is reported with the file named and left alone — deleting
-what somebody left there is their decision. The fixable one is the audit's only
+**A fix only when there is nothing to lose.** `--fix` removes a folder only
+when `AppState` reaches it neither by field name nor by state type, and it
+holds nothing, or only build_runner output no source will regenerate. One that
+still holds a file somebody wrote is reported with the file named and left
+alone — deleting what somebody left there is their decision — and so is one
+holding a state file, dead or merely unwired: `frx remove` deletes it with a
+preview. A folder `AppState` still composes is live wiring whatever is left in
+it; its missing state file is the error above, with no fix. Each remedy runs on
+its own, so one that refuses skips neither the rest nor the re-check, and a
+part whose build went to a live watch re-checks as pending — a warning — since
+the watch has not rebuilt it yet. The fixable one is the audit's only
 finding with **no file to anchor on**, so it reaches you through the report and
 `--fix`, not through a lightbulb. Git tracks no empty directory, so it never
 reaches CI; it is still a fact about the file tree, so it stays in `--json`.
@@ -1072,9 +1139,20 @@ Actions and selectors are qualified with the owning substate, because a class
 name is not unique — this template ships three `SetEmailAction`s — and carry it
 as a `substate` field too, so a consumer can group without parsing ids. A
 selector's owner is the `Select<Pascal>` type it is declared on, not what its
-body reads. Every node carries its file, so every node is something you can
-open. (`frx flow --json` keeps bare names: it resolves them through one
-connector's imports, where they *are* unambiguous.)
+body reads. A node carries its file, so it is something you can open — all but
+a framework slice like `substate:wait` and a placeholder for something frx saw
+referenced but could not find (`"resolved": false`, with its gap in
+`unresolved`).
+
+`frx flow --json` keeps bare names: a page resolves each region's dispatches
+through that region's own imports, where they *are* unambiguous, and a spelling
+that means a different action in another region gets a key of its own —
+`SetEmailAction (SignupRegion)`, named on the step as `action`. An edge frx
+deduced rather than read says so, `"inferred": true`, in the graph and on the
+route map alike: a `pop` drawn back to its only pusher, a dispatch matched to an
+action by class name alone because no import said which file, and the hop such
+an action makes. `flow` marks the same match — `inferred` on the action in
+`--json`, `matched by name` in the diagram, `≈` in the doc table.
 
 **Two sections say what frx could not read, and they matter more than the
 edges.** Parse-only means frx sometimes cannot follow a reference, and a missing
@@ -1230,11 +1308,13 @@ frx watch --print                          # show the command without running it
 ```
 
 **Stopping it.** Ctrl-C lets build_runner finish the cycle it is in and exit; a
-second Ctrl-C stops waiting for it. A `SIGTERM` or a closed terminal stops it
-once, however often it arrives — a second `SIGINT` would turn build_runner's
-drain into a hard exit — and a drain that takes longer than ten seconds is
-killed. On Windows the whole process tree goes with it, the build script under
-the launcher included.
+second Ctrl-C kills the watch and exits `130` — the way out of a wedged one,
+during a stop as before it. A `SIGTERM` or a closed terminal stops it once,
+however often it arrives — a second `SIGINT` would turn build_runner's drain
+into a hard exit, so one after a Ctrl-C only waits out the drain that Ctrl-C
+started — and a drain that takes longer than ten seconds is killed. On Windows
+the whole process tree goes with it, the build script under the launcher
+included.
 
 **Every other command stands down around a running watch.** A second
 build_runner asks the incumbent to exit ("Exiting as requested by another
@@ -1302,10 +1382,13 @@ Drop a `.frxrc` JSON at the repo root to set the house style once:
 
 Each value is applied only when the command accepts that flag and you didn't
 pass it — **an explicit CLI flag always wins** — and to every command frx runs,
-each intent of a `batch` and the line `new` builds included. `false` writes the
-flag's negation where it has one (`"format": false` is `--no-format`) and
-nothing where it has none, so `"buildRunner": false` simply leaves `-b` off. A
-malformed `.frxrc` is warned about and ignored (it can never break the CLI).
+each intent of a `batch` and the line `new` builds included. Either spelling
+counts as passing it, so `--no-build-runner` beats `"buildRunner": true` as `-b`
+beats `false`. `false` writes the flag's negation (`"format": false` is
+`--no-format`, `"buildRunner": false` is `--no-build-runner`). With `--root`
+given more than once, `.frxrc` is read from the last, the one the command
+uses. A malformed `.frxrc` is warned about and ignored (it can never break the
+CLI).
 
 `placement` is the exception to that: it is not a flag but a per-rule opt-out for
 the audit's [placement findings](#placement-findings), read straight by `doctor`.

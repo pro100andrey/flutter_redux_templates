@@ -437,11 +437,11 @@ frx doctor          # audit: wiring drift, orphans, ungenerated code, stale
                     # docs/flows, misplaced declarations, the empty folder a
                     # removed substate leaves behind, a watch that outlived
                     # its IDE
-frx doctor --fix    # auto-repair: run codegen, remove orphan substates and
-                    # empty artifact folders, regenerate docs/flows
+frx doctor --fix    # auto-repair: run codegen, remove substate folders
+                    # nothing composes and nobody wrote in, regenerate docs/flows
 frx remove my_profile --apply   # delete any artifact and unwire it (kind auto-detected)
 frx remove value --kind field --state my_profile --apply
-                    # a field is the one kind that is asked for rather than
+                    # a field, like a selector, is asked for rather than
                     # detected; it goes with its Select getter and its setter
 ```
 
