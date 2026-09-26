@@ -530,6 +530,54 @@ void main() {
     );
   }, testOn: 'posix');
 
+  test('every package is built, a dependency first, and a failure stops '
+      'none of the others', () async {
+    // The intents write app first and business second; app depends on
+    // business, so business builds first — and app failing still leaves
+    // business built, and says which one failed.
+    fx.put('app/pubspec.yaml', '''
+name: app
+dependencies:
+  business:
+    path: ../business
+''');
+    final bin = Directory.systemTemp.createTempSync('frx_batch_dart_');
+    addTearDown(() => bin.deleteSync(recursive: true));
+    final log = File(p.join(bin.path, 'builds.log'));
+    final dart = File(p.join(bin.path, 'dart'))
+      ..writeAsStringSync(
+        '#!/bin/sh\n'
+        '[ "\$1" = run ] || exit 0\n'
+        'basename "\$(pwd)" >> ${log.path}\n'
+        '[ "\$(basename "\$(pwd)")" = app ] && exit 3\n'
+        'exit 0\n',
+      );
+    Process.runSync('chmod', ['+x', dart.path]);
+
+    final r = await withDartTool(
+      DartTool(dart.path),
+      () => batch([
+        declare([
+          {
+            'command': 'add-page',
+            'args': ['checkout'],
+          },
+          {
+            'command': 'add-substate',
+            'args': ['cart'],
+          },
+        ]),
+        '--build-runner',
+        '--no-format',
+      ]),
+    );
+
+    expect(r.exitCode, 3, reason: r.stderr);
+    expect(log.readAsLinesSync(), ['business', 'app']);
+    expect(r.stdout, contains('✓ built business'));
+    expect(r.stdout, contains('✗ build failed in app (exit 3)'));
+  }, testOn: 'posix');
+
   test('codegen runs once for the batch, not once per intent', () async {
     // Two intents whose artifacts need generating in the same package. Without
     // `--build-runner` the hint is printed, which is what tells us how many

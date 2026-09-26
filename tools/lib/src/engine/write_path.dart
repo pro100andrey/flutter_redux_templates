@@ -12,6 +12,7 @@ library;
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:yaml/yaml.dart';
 
 import '../util/console.dart';
 import '../util/exit_codes.dart';
@@ -527,14 +528,65 @@ Future<BuildOutcome?> settle(
   return _runBuilds(builds, enabled: buildRunner, report: report);
 }
 
-/// One step per package, the first asked for: two substates in `business`
-/// are one build, not two.
+/// One step per package — two substates in `business` are one build, not
+/// two — with each package after the ones it depends on.
+///
+/// A package's codegen reads the packages it depends on, so `app` built
+/// before `business` reads a `business` whose generated parts are not there
+/// yet. The order the steps were asked in is the order a batch's author
+/// thought of them in, and says nothing about that; the pubspecs' `path:`
+/// dependencies do. Packages that do not depend on each other keep that
+/// order.
 List<BuildStep> _byPackage(List<BuildStep> steps) {
   final byPackage = <String, BuildStep>{};
   for (final step in steps) {
-    byPackage.putIfAbsent(step.packageRoot, () => step);
+    byPackage.putIfAbsent(
+      p.normalize(p.absolute(step.packageRoot)),
+      () => step,
+    );
   }
-  return byPackage.values.toList();
+  final ordered = <String>[];
+  final entered = <String>{};
+  void visit(String root) {
+    // Entered once: a cycle between pubspecs is pub's to report, not a
+    // reason to recurse for ever.
+    if (!entered.add(root)) {
+      return;
+    }
+    for (final dependency in _pathDependenciesOf(root)) {
+      if (byPackage.containsKey(dependency)) {
+        visit(dependency);
+      }
+    }
+    ordered.add(root);
+  }
+
+  byPackage.keys.forEach(visit);
+  return [for (final root in ordered) byPackage[root]!];
+}
+
+/// The package roots [root]'s pubspec depends on by `path:`, normalised.
+Iterable<String> _pathDependenciesOf(String root) sync* {
+  final Object? doc;
+  try {
+    doc = loadYaml(File(p.join(root, 'pubspec.yaml')).readAsStringSync());
+  } on Object {
+    // No pubspec, or one frx cannot read: nothing to order by, and the build
+    // that follows says what is wrong with it better than this could.
+    return;
+  }
+  if (doc is! YamlMap) {
+    return;
+  }
+  for (final section in const ['dependencies', 'dev_dependencies']) {
+    if (doc[section] case final YamlMap entries) {
+      for (final spec in entries.values) {
+        if (spec case {'path': final String path}) {
+          yield p.normalize(p.join(root, path));
+        }
+      }
+    }
+  }
 }
 
 /// [steps] as a planned result, so a plan and its outcome are one shape.
@@ -546,8 +598,15 @@ BuildReport? plannedBuilds(List<BuildStep> steps) {
   return first == null ? null : plannedBuild(first);
 }
 
-/// Runs each package's build once, stopping at the first that fails, and
-/// reports what they did with the exit code of the one that failed.
+/// Runs every package's build once, in dependency order, and reports what
+/// they did with the exit code of the first that failed.
+///
+/// A failure does not stop the rest. The write landed either way, and a
+/// package whose build was never attempted is one more thing to find out
+/// alone: `business` left unbuilt behind a failing `app` was a missing
+/// `cart_state.freezed.dart` that nothing mentioned. With more than one
+/// package, each one's outcome is said, so a failure in one is not read as
+/// all.
 ///
 /// A failure is said here, on stderr in both modes, because this is where
 /// the one fact a failed build's own message cannot know is known: the write
@@ -570,16 +629,19 @@ Future<BuildOutcome?> _runBuilds(
   int? watchPid;
   var code = 0;
   String? error;
+  final outcomes = <String>[];
   for (final step in byPackage) {
     final built = await runBuild(step, enabled: enabled, report: report);
     ran |= built.ran;
     handedToWatch |= built.handedToWatch;
     watchPid ??= built.watchPid;
-    // A package built on one that failed would fail on its account, and bury
-    // the first failure under its own.
+    final package = p.basename(step.packageRoot);
     if (built.error case final failed?) {
-      code = built.code;
-      error = failed;
+      if (error == null) {
+        code = built.code;
+        error = failed;
+      }
+      outcomes.add('✗ build failed in $package (exit ${built.code})');
       console.err
         ..writeln('✗ $failed.')
         ..writeln(
@@ -588,8 +650,14 @@ Future<BuildOutcome?> _runBuilds(
           ', run:',
         )
         ..writeln('    ${buildCommandLine(step)}');
-      break;
+    } else if (built.ran) {
+      outcomes.add('✓ built $package');
     }
+  }
+  if (report && enabled && byPackage.length > 1 && outcomes.isNotEmpty) {
+    console.out
+      ..writeln()
+      ..writeln(outcomes.join('\n'));
   }
   return (
     build: (
