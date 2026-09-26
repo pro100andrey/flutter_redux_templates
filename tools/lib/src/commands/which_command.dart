@@ -5,6 +5,7 @@ import 'package:args/command_runner.dart';
 import '../model/naming_convention.dart';
 import '../model/target_resolver.dart';
 import '../util/console.dart';
+import 'frx_command.dart';
 import 'options.dart';
 
 /// Resolves an identifier (a generated class, route, field or folder name) back
@@ -15,7 +16,7 @@ import 'options.dart';
 /// page, the canonical base name to hand `frx rename`, and which suffix/prefix
 /// was stripped (so it can strip the same one from the new name). Keeping the
 /// convention knowledge here means the extension stays a thin shell.
-class WhichCommand extends Command<int> {
+class WhichCommand extends Command<int> with NameArg {
   WhichCommand() {
     argParser
       ..addFlag(
@@ -49,6 +50,11 @@ class WhichCommand extends Command<int> {
 
   @override
   String get invocation => 'frx which <identifier>';
+
+  /// Declared so completion knows what the argument is — a name looked up,
+  /// which may be any artifact.
+  @override
+  List<String> get positionals => const ['identifier'];
 
   @override
   List<String> get aliases => ['w'];

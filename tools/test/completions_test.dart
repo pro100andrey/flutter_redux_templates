@@ -123,6 +123,65 @@ void main() {
       expect(names, contains('log_in'));
       expect(names, isNot(contains('home'))); // a route is not a substate
     });
+
+    // What a positional completes to is read off the command's declared
+    // positionals, so it is the argument's meaning — not the command's name —
+    // that decides. Keyed on names, `add-action <name>` was offered the
+    // substates, and `add-nav`, `flow` and `add-package` were offered nothing.
+    group('each positional by what it names', () {
+      test('a name the command is about to write offers nothing', () async {
+        expect(await complete(['add-action', '']), isEmpty);
+        expect(await complete(['add-selector', 'log_in', '']), isEmpty);
+        expect(await complete(['add-field', 'log_in', '']), isEmpty);
+        expect(await complete(['rename', 'log_in', '']), isEmpty);
+      });
+
+      test('a page is a route', () async {
+        for (final words in [
+          ['add-nav', ''],
+          ['add-nav', 'log_in', ''],
+          ['flow', ''],
+        ]) {
+          final names = await complete(words);
+          expect(names, contains('home'), reason: words.join(' '));
+          expect(names, isNot(contains('connectivity')), reason: '$words');
+        }
+      });
+
+      test('a substate is a substate, first of two', () async {
+        final names = await complete(['add-selector', '']);
+        expect(names, contains('connectivity'));
+        expect(names, isNot(contains('home')));
+      });
+
+      test("add-package's kind is a package it can put back", () async {
+        expect(
+          await complete(['add-package', '']),
+          containsAll(['models', 'http_client', 'storage']),
+        );
+      });
+
+      test('a name looked up rather than written is any artifact', () async {
+        expect(
+          await complete(['which', '']),
+          containsAll(['connectivity', 'home']),
+        );
+      });
+
+      test("an option's value is not a positional", () async {
+        // `--default 0` is one option; the word after it is still the
+        // substate, and the word after `-s` is the value of --state.
+        expect(
+          await complete(['add-field', '--default', '0', '']),
+          contains('connectivity'),
+        );
+        expect(await complete(['add-field', '--default', '']), isEmpty);
+        expect(
+          await complete(['add-action', 'ping', '-s', '']),
+          contains('connectivity'),
+        );
+      });
+    });
   });
 }
 
