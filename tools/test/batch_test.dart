@@ -5,6 +5,7 @@ import 'dart:typed_data';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/command_runner.dart';
+import 'package:tools/src/commands/batch_declaration.dart';
 import 'package:tools/src/engine/dart_process.dart';
 import 'package:tools/src/util/console.dart';
 
@@ -442,6 +443,75 @@ void main() {
         expect(r.stderr, contains('belongs to the batch'), reason: smuggled);
         expect(tree(), before, reason: smuggled);
       }
+    });
+
+    test('an intent asking for help, however it is spelled', () async {
+      // args prints the usage with print(), past the captured console and into
+      // a --json consumer's one object, and returns null — which the batch
+      // counted as the intent succeeding, having written nothing.
+      final before = tree();
+      for (final intent in [
+        {
+          'command': 'add-page',
+          'args': ['checkout'],
+          'options': {'help': true},
+        },
+        {
+          'command': 'add-page',
+          'args': ['checkout', '-h'],
+        },
+        {
+          'command': 'add-page',
+          'args': ['checkout', '--help'],
+        },
+      ]) {
+        final r = await batch([
+          declare([intent]),
+          '--json',
+        ]);
+        expect(r.exitCode, 64, reason: '$intent');
+        expect(r.stderr, contains('help'), reason: '$intent');
+        expect(r.stdout, isEmpty, reason: '$intent');
+        expect(tree(), before, reason: '$intent');
+      }
+    });
+  });
+
+  group('an intent option set to false', () {
+    test('is left off for a flag that cannot be negated', () async {
+      // `--no-public` is not a flag args knows, so the whole batch was a
+      // usage error for an option that says what leaving it off says.
+      final r = await batch([
+        declare([
+          {
+            'command': 'add-page',
+            'args': ['checkout'],
+            'options': {'public': false},
+          },
+        ]),
+        '--no-format',
+      ]);
+      expect(r.exitCode, 0, reason: r.stderr);
+      expect(
+        fx.read('app/lib/navigation/app_router.dart'),
+        isNot(contains('CheckoutRoute.name')),
+      );
+    });
+
+    test('is the negation for a flag that has one', () {
+      final intents = parseBatchDeclaration(
+        jsonEncode({
+          'intents': [
+            {
+              'command': 'add-field',
+              'args': ['log_in', 'nickname:String?'],
+              'options': {'selector': false},
+            },
+          ],
+        }),
+        commands: FrxRunner().commands,
+      );
+      expect(intents.single.argv, contains('--no-selector'));
     });
   });
 

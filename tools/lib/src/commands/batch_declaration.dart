@@ -14,6 +14,7 @@ library;
 
 import 'dart:convert';
 
+import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 
 import 'frx_command.dart';
@@ -84,6 +85,7 @@ List<Intent> parseBatchDeclaration(
     }
     final command = commands[typed]?.name ?? typed;
     _refuse(where, command);
+    final flags = commands[command]?.argParser.options ?? const {};
 
     final args = <String>[];
     switch (entry['args']) {
@@ -108,7 +110,9 @@ List<Intent> parseBatchDeclaration(
         break;
       case final Map<String, Object?> raw:
         for (final option in raw.entries) {
-          options.addAll(_flag(where, option.key, option.value));
+          options.addAll(
+            _flag(where, option.key, option.value, flags[option.key]),
+          );
         }
       default:
         throw FormatException('$where: "options" must be an object.');
@@ -120,6 +124,7 @@ List<Intent> parseBatchDeclaration(
     // in that way made an intent silently a rehearsal — the batch reported
     // success and wrote nothing.
     _refuseBatchFlags(where, argv);
+    _refuseHelp(where, argv);
     intents.add(Intent(argv));
   }
   return intents;
@@ -172,16 +177,48 @@ void _refuseBatchFlags(String where, List<String> argv) {
   }
 }
 
+/// Refuses an intent that asks for its command's usage.
+///
+/// `args` answers `--help` by printing the usage with `print()` and running
+/// nothing: past the console the batch captures, into the one object a
+/// `--json` consumer parses, and back as a null the batch counted as the
+/// intent succeeding. A declaration wires artifacts; the usage is
+/// `frx <command> --help`'s to show.
+void _refuseHelp(String where, List<String> argv) {
+  for (final arg in argv) {
+    if (arg == '--') {
+      return;
+    }
+    if (arg == '-h' || arg == '--help' || arg == '--no-help') {
+      throw FormatException(
+        '$where asks for help, which runs nothing — read it with '
+        '`frx ${argv.first} --help` and declare the intent itself.',
+      );
+    }
+  }
+}
+
 /// One `options` entry as argv. A bool is a flag, a list is repeated.
-List<String> _flag(String where, String key, Object? value) => switch (value) {
-  true => ['--$key'],
-  false => ['--no-$key'],
-  final String s => ['--$key', s],
-  final num n => ['--$key', '$n'],
-  final List<Object?> many => [
-    for (final v in many) ...['--$key', '$v'],
-  ],
-  _ => throw FormatException(
-    '$where: "$key" must be a string, a number, a boolean or a list.',
-  ),
-};
+///
+/// `false` is the flag's negation where [option] has one, and nothing where
+/// it does not: a flag that cannot be negated is off until it is given, so
+/// "false" says what leaving it out says, and `--no-public` is a flag `args`
+/// refuses — the whole batch with it.
+List<String> _flag(String where, String key, Object? value, Option? option) =>
+    switch (value) {
+      true => ['--$key'],
+      false
+          when option != null &&
+              option.isFlag &&
+              !(option.negatable ?? false) =>
+        const [],
+      false => ['--no-$key'],
+      final String s => ['--$key', s],
+      final num n => ['--$key', '$n'],
+      final List<Object?> many => [
+        for (final v in many) ...['--$key', '$v'],
+      ],
+      _ => throw FormatException(
+        '$where: "$key" must be a string, a number, a boolean or a list.',
+      ),
+    };
