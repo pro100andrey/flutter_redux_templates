@@ -1,9 +1,9 @@
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:test/test.dart';
+import 'package:tools/src/ast/ast_edit.dart';
 import 'package:tools/src/ast/field_rename.dart';
 import 'package:tools/src/ast/relocation.dart';
 import 'package:tools/src/ast/rename_edits.dart';
-import 'package:tools/src/redux/ast_edit.dart';
 
 /// Renaming a file's contents off the parse tree. See [RenameEdits] for what it
 /// replaced; these are the cases that decide whether it is right.

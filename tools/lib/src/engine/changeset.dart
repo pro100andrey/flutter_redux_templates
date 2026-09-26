@@ -28,7 +28,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-import '../redux/ast_edit.dart' show EditOutcome;
+import '../ast/ast_edit.dart' show EditOutcome;
 import 'build_step.dart';
 import 'diff.dart';
 import 'write_report.dart';

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 
+import '../ast/ast_edit.dart';
 import '../ast/construction.dart';
 import '../ast/declarations.dart';
 import '../ast/directives.dart';
@@ -10,7 +11,6 @@ import '../ast/file_source.dart';
 import '../ast/function_bodies.dart';
 import '../model/page_artifact.dart';
 import '../redux/app_state_source.dart' show AppStateSource;
-import '../redux/ast_edit.dart';
 import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 import '../workspace/workspace_uri.dart';

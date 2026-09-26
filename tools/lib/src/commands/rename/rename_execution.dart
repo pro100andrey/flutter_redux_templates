@@ -4,12 +4,12 @@ import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:args/args.dart';
 import 'package:path/path.dart' as p;
 
+import '../../ast/ast_edit.dart';
 import '../../engine/build_step.dart';
 import '../../engine/changeset.dart';
 import '../../engine/dart_process.dart';
 import '../../engine/write_path.dart';
 import '../../engine/write_report.dart';
-import '../../redux/ast_edit.dart';
 import '../../util/console.dart';
 import '../../workspace/frx_workspace.dart';
 import 'rename_plan.dart';

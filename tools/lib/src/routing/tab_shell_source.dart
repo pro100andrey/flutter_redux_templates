@@ -1,9 +1,9 @@
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
+import '../ast/ast_edit.dart';
 import '../ast/construction.dart';
 import '../ast/file_source.dart';
-import '../redux/ast_edit.dart';
 
 /// A tab shell's connector — the `AutoTabsScaffold` `add-tabs` writes, whose
 /// `routes:` and whose bottom bar's `items:` list the tabs index for index.

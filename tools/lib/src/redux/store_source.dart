@@ -5,9 +5,9 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:path/path.dart' as p;
 
+import '../ast/ast_edit.dart';
 import '../ast/file_source.dart';
 import '../workspace/frx_workspace.dart';
-import 'ast_edit.dart';
 
 /// One line of the persistor's change log: the field it compares, and the name
 /// it prints when that field moved.

@@ -43,7 +43,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:path/path.dart' as p;
 
-import '../redux/ast_edit.dart';
+import 'ast_edit.dart';
 import 'directives.dart';
 import 'library_resolver.dart';
 import 'source_index.dart';

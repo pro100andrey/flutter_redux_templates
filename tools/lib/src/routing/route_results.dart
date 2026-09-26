@@ -1,4 +1,4 @@
-import '../redux/edit_outcome.dart';
+import '../ast/edit_outcome.dart';
 
 /// The outcome of wiring a page into `AppRouter`.
 class RouteWireResult implements EditOutcome {

@@ -3,8 +3,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
+import '../ast/ast_edit.dart';
 import '../ast/source_index.dart';
-import '../redux/ast_edit.dart';
 import '../workspace/frx_workspace.dart';
 import 'importable_package.dart';
 

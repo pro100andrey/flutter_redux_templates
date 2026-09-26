@@ -26,7 +26,7 @@
 /// without a repository. [ImportProbes] is the pair read backwards.
 library;
 
-import '../redux/ast_edit.dart';
+import '../ast/ast_edit.dart';
 import '../workspace/frx_workspace.dart';
 import 'project_type_imports.dart';
 

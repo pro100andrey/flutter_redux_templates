@@ -1,12 +1,12 @@
 import 'package:analyzer/dart/ast/ast.dart';
 
+import '../ast/ast_edit.dart';
 import '../ast/declarations.dart';
 import '../ast/file_source.dart';
 import '../ast/source_index.dart' show SourceIndex;
 import '../util/identifier_text.dart';
 import '../util/refusal.dart';
 import 'app_state_source.dart' show AppStateSource;
-import 'ast_edit.dart';
 
 /// Reads and edits a substate's `@freezed` state model — inserting a new field
 /// into its redirecting factory constructor, the same AST-splice approach

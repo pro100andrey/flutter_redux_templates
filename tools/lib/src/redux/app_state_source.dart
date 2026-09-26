@@ -3,13 +3,13 @@ import 'dart:io';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 
+import '../ast/ast_edit.dart';
 import '../ast/construction.dart';
 import '../ast/declarations.dart';
 import '../ast/directives.dart';
 import '../ast/file_source.dart';
 import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
-import 'ast_edit.dart';
 
 /// One substate composed into the root `AppState`.
 class Substate {

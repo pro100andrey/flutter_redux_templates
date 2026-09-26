@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:tools/src/ast/ast_edit.dart';
 import 'package:tools/src/commands/wiring.dart';
-import 'package:tools/src/redux/ast_edit.dart';
 import 'package:tools/src/util/console.dart';
 
 /// An [EditOutcome] with no source module behind it. The point of naming the

@@ -2,7 +2,7 @@ import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:test/test.dart';
-import 'package:tools/src/redux/ast_edit.dart';
+import 'package:tools/src/ast/ast_edit.dart';
 
 import 'support/parses.dart';
 

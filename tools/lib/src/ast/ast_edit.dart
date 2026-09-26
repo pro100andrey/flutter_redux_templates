@@ -9,9 +9,9 @@ import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 
-import '../ast/directives.dart';
-import 'app_state_source.dart' show AppStateSource;
-import 'selectors_source.dart' show SelectorsSource;
+import '../redux/app_state_source.dart' show AppStateSource;
+import '../redux/selectors_source.dart' show SelectorsSource;
+import 'directives.dart';
 
 export 'edit_outcome.dart';
 

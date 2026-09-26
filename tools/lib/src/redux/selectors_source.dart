@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 
+import '../ast/ast_edit.dart';
 import '../ast/declarations.dart';
 import '../ast/directives.dart';
 import '../ast/file_source.dart';
@@ -11,7 +12,6 @@ import '../model/selector_shape.dart';
 import '../scaffold/type_imports.dart';
 import '../util/identifier_text.dart';
 import '../util/refusal.dart';
-import 'ast_edit.dart';
 import 'selector_accessors.dart';
 
 /// The outcome of adding a getter to a `Select<Pascal>` extension type.

@@ -23,7 +23,7 @@ library;
 
 import 'package:analyzer/dart/ast/ast.dart';
 
-import 'ast_edit.dart';
+import '../ast/ast_edit.dart';
 
 /// The non-getter methods of [ext] written from [getter] — the ones that
 /// index it.

@@ -2,7 +2,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
-import '../redux/ast_edit.dart';
+import 'ast_edit.dart';
 
 /// Renaming a substate's `AppState` field — `connectivity`, `theme` — in the
 /// places that name *the slot*, and nowhere else.
