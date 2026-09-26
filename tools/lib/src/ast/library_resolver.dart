@@ -44,7 +44,7 @@ class LibraryResolver {
       if (slash <= 0) {
         return null;
       }
-      final lib = _packageLib(rest.substring(0, slash));
+      final lib = packageLib(rest.substring(0, slash));
       return lib == null ? null : File(p.join(lib, rest.substring(slash + 1)));
     }
 
@@ -70,14 +70,19 @@ class LibraryResolver {
     if (!_readSdk) {
       _readSdk = true;
       _embedded =
-          _embeddedLibraries(_packageLib('sky_engine')) ?? _sdkLibraries();
+          _embeddedLibraries(packageLib('sky_engine')) ?? _sdkLibraries();
     }
     final path = _embedded?[uri];
     return path == null ? null : File(path);
   }
 
-  /// The `lib/` directory of [package], from the nearest `package_config.json`.
-  String? _packageLib(String package) {
+  /// The `lib/` directory of [package], from the nearest `package_config.json`
+  /// above [dir], or null when that config does not list it.
+  ///
+  /// Public for the tests that read a dependency's own source to check frx's
+  /// transcription of it, so they parse the config the way frx does rather
+  /// than a second way.
+  String? packageLib(String package) {
     if (!_readPackages) {
       _readPackages = true;
       _packages = _readPackageConfig(dir);

@@ -189,7 +189,7 @@ void main() {
       // `containsAll` was the other half of the problem: one-directional, so
       // additions to the package were invisible by construction. This is set
       // equality against what is on disk.
-      final lib = packageLibOf('async_redux', repoRoot: _repoRoot());
+      final lib = packageLibOf('async_redux');
       if (lib == null) {
         markTestSkipped('async_redux not resolved here — nothing to compare');
         return;
@@ -233,7 +233,7 @@ void main() {
       // it means a mixin that gains or loses a base cannot leave frx emitting a
       // `with` clause in the wrong order, which is a compile error in the
       // generated file.
-      final lib = packageLibOf('async_redux', repoRoot: _repoRoot());
+      final lib = packageLibOf('async_redux');
       if (lib == null) {
         markTestSkipped('async_redux not resolved here — nothing to compare');
         return;
@@ -267,7 +267,7 @@ void main() {
       // side would leave frx writing a `TODO` about a knob that no longer
       // exists — and a wrong name in a comment is still valid Dart, so
       // nothing downstream would notice. `knobs` makes those names data.
-      final lib = packageLibOf('async_redux', repoRoot: _repoRoot());
+      final lib = packageLibOf('async_redux');
       if (lib == null) {
         markTestSkipped('async_redux not resolved here — nothing to compare');
         return;
@@ -316,7 +316,7 @@ void main() {
       // A scaffolded action stayed fresh for 60ms with a comment promising a
       // minute, so `Fresh` silently did nothing — and every test passed,
       // because a wrong number is still valid Dart.
-      final lib = packageLibOf('async_redux', repoRoot: _repoRoot());
+      final lib = packageLibOf('async_redux');
       if (lib == null) {
         markTestSkipped('async_redux not resolved here — nothing to compare');
         return;
@@ -369,7 +369,7 @@ void main() {
       //
       // Derived for the reason the other three are: transcribed, it goes stale
       // the first time the package changes, and nothing fails.
-      final lib = packageLibOf('async_redux', repoRoot: _repoRoot());
+      final lib = packageLibOf('async_redux');
       if (lib == null) {
         markTestSkipped('async_redux not resolved here — nothing to compare');
         return;
@@ -437,7 +437,7 @@ void main() {
       // the package. Deriving it is the difference between "frx agrees with
       // itself" — which `conflictsWith agrees with conflictIn` already checks —
       // and "frx agrees with async_redux", which nothing checked.
-      final lib = packageLibOf('async_redux', repoRoot: _repoRoot());
+      final lib = packageLibOf('async_redux');
       if (lib == null) {
         markTestSkipped('async_redux not resolved here — nothing to compare');
         return;
@@ -577,12 +577,6 @@ String? _methodBody(String mixinSource, String name) {
   }
   return mixinSource.substring(decl.end);
 }
-
-/// The monorepo root, where the Flutter packages are resolved.
-///
-/// The tests run from `tools/`, whose own `.dart_tool` has never heard of
-/// async_redux — see `package_source.dart`.
-Directory _repoRoot() => Directory.current;
 
 void _mixinCatalogueTests() {
   group('mixin catalogue', () {
