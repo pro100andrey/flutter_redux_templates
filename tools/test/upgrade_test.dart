@@ -1,11 +1,15 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:args/command_runner.dart';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:tools/src/commands/upgrade_command.dart';
 import 'package:tools/src/upgrade/executable_swap.dart';
 import 'package:tools/src/upgrade/upgrade.dart';
+import 'package:tools/src/util/console.dart';
+import 'package:tools/src/util/exit_codes.dart';
 
 import 'support/temp_tree.dart';
 
@@ -400,6 +404,26 @@ void main() {
     expect(result.status, UpgradeStatus.refused);
     expect(result.message, contains('dart run'));
     expect(sdk.readAsStringSync(), 'the dart sdk');
+  });
+
+  test('a refusal is said the way every other refusal is', () async {
+    // `✗ <message>` and exit 70, as the central handler renders a refusal —
+    // not the `frx:` prefix nothing else in the CLI uses any more.
+    latest('v0.4.0');
+    final sdk = tree.put(p.join('bin', 'dart'), 'the dart sdk');
+    final captured = CapturedConsole();
+    final code = await withConsole(
+      captured,
+      () =>
+          (CommandRunner<int>('frx', '')
+                ..addCommand(UpgradeCommand(upgrader: upgrader('0.3.0', sdk))))
+              .run(['upgrade', '--check']),
+    );
+
+    expect(code, exitFailure);
+    expect(captured.errors, startsWith('✗ '));
+    expect(captured.errors, contains('dart run'));
+    expect(captured.errors, isNot(contains('frx: ')));
   });
 
   test(

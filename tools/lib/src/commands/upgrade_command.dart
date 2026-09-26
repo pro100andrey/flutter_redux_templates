@@ -115,7 +115,9 @@ class UpgradeCommand extends Command<int> {
       case .upgraded:
         console.out.writeln('frx ${result.from} → ${result.to}');
       case .refused:
-        console.err.writeln('frx: ${result.message}');
+        // The mark the central handler gives every other refusal, with the
+        // exit code that goes with it.
+        console.err.writeln('✗ ${result.message}');
     }
   }
 }
