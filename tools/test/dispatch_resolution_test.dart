@@ -15,6 +15,9 @@ import 'support/temp_tree.dart';
 
 const _redux = 'business/lib/redux';
 
+/// `redux/` as the app imports it.
+const _business = 'package:business/redux';
+
 const _appState = r'''
 @freezed
 abstract class AppState with _$AppState {
@@ -46,11 +49,12 @@ class $name extends Action {
 }
 ''';
 
-/// The home page's connector, importing [imports] and exposing [fields] —
-/// `name: expression` pairs — on its view-model.
+/// The home page's connector, importing [imports] — each a URI, optionally
+/// followed by ` as prefix` — and exposing [fields], `name: expression`
+/// pairs, on its view-model.
 String _home(List<String> imports, Map<String, String> fields) =>
     '''
-${[for (final i in imports) "import '$i';"].join('\n')}
+${[for (final i in imports) _import(i)].join('\n')}
 
 class _Factory extends VmFactory<AppState, HomePageConnector, _Vm> {
   @override
@@ -59,6 +63,11 @@ ${[for (final MapEntry(:key, :value) in fields.entries) '    $key: $value,'].joi
   );
 }
 ''';
+
+String _import(String spec) => switch (spec.split(' as ')) {
+  [final uri, final prefix] => "import '$uri' as $prefix;",
+  _ => "import '$spec';",
+};
 
 typedef _Read = ({AppGraph graph, RouteMap map, PageFlow home});
 
@@ -222,6 +231,101 @@ class _Panel { void a() => dispatch(SignOutAction()); }
           ),
         }),
       );
+    });
+  });
+
+  group('two same-named actions imported under prefixes', () {
+    // The prefix is what picks the import. Dropped, both dispatches went
+    // through one map keyed by bare class name — the last import won — and
+    // the log-in field was drawn writing the registration's email, as fact.
+    _Read read() => _read({
+      '$_redux/log_in/actions/set_email_action.dart': _writing(
+        'SetEmailAction',
+        'logIn',
+        'email',
+      ),
+      '$_redux/registration/actions/set_email_action.dart': _writing(
+        'SetEmailAction',
+        'registration',
+        'email',
+      ),
+      'app/lib/connectors/home_page_connector.dart': _home(
+        [
+          '$_business/log_in/actions/set_email_action.dart as login',
+          '$_business/registration/actions/set_email_action.dart as reg',
+        ],
+        {
+          'onLogIn': '(v) => dispatch(login.SetEmailAction())',
+          'onRegister': '(v) => dispatch(reg.SetEmailAction())',
+          'onReset': '() => dispatch(const reg.SetEmailAction())',
+        },
+      ),
+    });
+
+    test('each reaches the action its own prefix imports', () {
+      final r = read();
+      expect(
+        r.home.actions['login.SetEmailAction']!.writesLabel,
+        'logIn.email',
+      );
+      expect(
+        r.home.actions['reg.SetEmailAction']!.writesLabel,
+        'registration.email',
+      );
+      expect(
+        [for (final u in r.home.useCases) u.steps.single.target],
+        ['login.SetEmailAction', 'reg.SetEmailAction', 'reg.SetEmailAction'],
+      );
+    });
+
+    test('and the graph agrees, without guessing', () {
+      final r = read();
+      for (final (via, substate) in [
+        ('onLogIn', 'logIn'),
+        ('onRegister', 'registration'),
+        ('onReset', 'registration'),
+      ]) {
+        final edge = _edges(
+          r.graph,
+          from: 'page:home',
+        ).where((e) => e.via == via).single;
+        expect(edge.to, 'action:$substate.SetEmailAction', reason: via);
+        expect(edge.inferred, isFalse, reason: via);
+      }
+    });
+  });
+
+  group('a named constructor written with `new`', () {
+    test('constructs its class, not one called after the constructor', () {
+      // Unresolved, `new SetTokenAction.clear()` has the shape of a prefixed
+      // type, `new a.SetTokenAction()`: read that way, the class was `clear`.
+      final r = _read({
+        '$_redux/session/actions/set_token_action.dart': '''
+class SetTokenAction extends Action {
+  SetTokenAction.clear();
+  @override
+  AppState reduce() => state.copyWith.session(token: null);
+}
+''',
+        'app/lib/connectors/home_page_connector.dart': _home(
+          ['package:business/redux/session/actions/set_token_action.dart'],
+          {'onClear': '() => dispatchSync(new SetTokenAction.clear())'},
+        ),
+      });
+      final step = r.home.useCases.single.steps.single;
+      expect(step.target, 'SetTokenAction.clear');
+      expect(step.className, 'SetTokenAction');
+      expect(step.constructor, 'clear');
+      expect(
+        _edges(
+          r.graph,
+          from: 'page:home',
+          to: 'action:session.SetTokenAction',
+        ),
+        isNotEmpty,
+      );
+      expect(r.graph.node('action:clear'), isNull);
+      expect(r.graph.orphans, isEmpty);
     });
   });
 }

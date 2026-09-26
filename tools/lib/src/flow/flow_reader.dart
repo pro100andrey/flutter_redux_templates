@@ -173,8 +173,8 @@ class FlowReader {
     }
 
     return {
-      for (final (cls, file) in _importedClasses(unit, from, '_connector.dart'))
-        if (built.contains(cls)) cls: file,
+      for (final c in _importedClasses(unit, from, '_connector.dart'))
+        if (built.contains(c.name)) c.name: c.file,
     };
   }
 
@@ -211,7 +211,7 @@ class FlowReader {
         ? null
         : actionIndex.resolve(
             className,
-            imported: imports[className],
+            imported: imports[step.importedName],
             dispatcher: file,
           );
     return resolved?.action.info ?? ActionInfo(className: step.target);
@@ -271,14 +271,14 @@ class FlowReader {
   /// [file], whose tree is [unit]. A
   /// `package:business/redux/x/actions/y_action.dart` import maps to
   /// `<root>/business/lib/redux/x/actions/y_action.dart`.
+  ///
+  /// Keyed by the name the file uses — `login.SetEmailAction` for a class
+  /// imported `as login` — which is what [DispatchStep.importedName] looks it
+  /// up by.
   Map<String, File> _actionFilesOf(File file, CompilationUnit unit) =>
       _scoped.actionFiles[p.canonicalize(file.path)] ??= {
-        for (final (cls, file) in _importedClasses(
-          unit,
-          file.parent,
-          '_action.dart',
-        ))
-          cls: file,
+        for (final c in _importedClasses(unit, file.parent, '_action.dart'))
+          c.prefix == null ? c.name : '${c.prefix}.${c.name}': c.file,
       };
 
   /// Every file an import of [unit] resolves to on disk, by canonical path.
@@ -313,26 +313,32 @@ class FlowReader {
   /// import of each would, and read by suffix alone every action dispatched
   /// that way was one no import declares — an orphan, with the barrel three
   /// lines up. So an import that does not end in [suffix] is followed through
-  /// its `export`s, transitively, honouring `show` and `hide`; each file once,
-  /// so two barrels exporting each other terminate.
-  Iterable<(String, File)> _importedClasses(
+  /// its `export`s, transitively, honouring `show` and `hide`; each file once
+  /// per import, so two barrels exporting each other terminate.
+  ///
+  /// **With the import's prefix.** A class imported `as login` is named
+  /// `login.SetEmailAction` in the file and not `SetEmailAction`, and a
+  /// second one of that name imported `as reg` is a different class.
+  Iterable<({String? prefix, String name, File file})> _importedClasses(
     CompilationUnit unit,
     Directory from,
     String suffix,
   ) sync* {
-    final seen = <String>{};
     for (final directive in unit.directives.whereType<ImportDirective>()) {
       final uri = directive.uri.stringValue;
       if (uri == null) {
         continue;
       }
-      yield* _classesThrough(
+      final prefix = directive.prefix?.name;
+      for (final (name, file) in _classesThrough(
         uri,
         from,
         suffix,
         _Combinators.of(directive),
-        seen,
-      );
+        {},
+      )) {
+        yield (prefix: prefix, name: name, file: file);
+      }
     }
   }
 

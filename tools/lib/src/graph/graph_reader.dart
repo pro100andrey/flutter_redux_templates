@@ -269,7 +269,7 @@ class _GraphRead {
       }
       final to = _dispatchTarget(
         step,
-        imports[step.className],
+        imports[step.importedName],
         at,
         owner: from,
       );
@@ -522,7 +522,7 @@ class _GraphRead {
         }
         final known = actions.resolve(
           className,
-          imported: read.actionFiles[className],
+          imported: read.actionFiles[step.importedName],
           dispatcher: consumer.file,
         );
         if (known != null) {

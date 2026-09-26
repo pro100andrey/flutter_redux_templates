@@ -46,6 +46,7 @@ class DispatchStep {
     required this.target,
     this.className,
     this.constructor,
+    this.prefix,
     this.route,
     this.routeArgs,
     this.awaited = false,
@@ -77,6 +78,20 @@ class DispatchStep {
   /// The named constructor or static factory called on [className] —
   /// `forOperator`, `push` — or null for the unnamed constructor.
   final String? constructor;
+
+  /// The import prefix [className] was named through — `login` for
+  /// `login.SetEmailAction()` — or null when it was named bare.
+  final String? prefix;
+
+  /// [className] as the dispatching file's imports know it: behind its
+  /// [prefix] when it has one. Two files each declaring a `SetEmailAction`,
+  /// imported as `login` and `reg`, are two names in one file, and the
+  /// prefix is the only thing that says which import a dispatch came
+  /// through.
+  String? get importedName => switch ((prefix, className)) {
+    (final prefix?, final cls?) => '$prefix.$cls',
+    (_, final cls) => cls,
+  };
 
   /// For a navigation dispatch, the destination route type (`LogInRoute`).
   final String? route;

@@ -9,6 +9,14 @@ import '../ast/member_access.dart';
 import '../util/dart_names.dart';
 import 'flow_model.dart';
 
+/// The class an expression constructs, the constructor it names, and the
+/// import prefix it was named through.
+typedef _Construction = ({
+  String className,
+  String? constructor,
+  String? prefix,
+});
+
 /// Every function-like declaration in a unit that a callback could be built by,
 /// keyed by name: the members of every class, and the top-level functions.
 ///
@@ -500,19 +508,22 @@ class DispatchVisitor extends RecursiveAstVisitor<void> {
       target: switch (arg) {
         null => '?',
         _ when opaque => arg.toSource(),
+        // Spelled off what it constructs rather than read as source, which
+        // carried the keyword — `const ResetAction()` is not the name of
+        // anything.
+        _ when built != null => [
+          ?built.prefix,
+          built.className,
+          ?built.constructor,
+        ].join('.'),
         MethodInvocation(target: final receiver?, :final methodName) =>
           '${receiver.toSource()}.${methodName.name}',
         MethodInvocation(:final methodName) => methodName.name,
-        // Read as source it carried the keyword, and `const ResetAction()` is
-        // not the name of anything.
-        InstanceCreationExpression(:final constructorName) => [
-          constructorName.type.name.lexeme,
-          ?constructorName.name?.name,
-        ].join('.'),
         _ => arg.toSource(),
       },
       className: built?.className,
       constructor: built?.constructor,
+      prefix: built?.prefix,
       route: route,
       routeArgs: routeArgs,
       awaited: node.parent is AwaitExpression,
@@ -525,8 +536,9 @@ class DispatchVisitor extends RecursiveAstVisitor<void> {
     );
   }
 
-  /// The class [e] constructs and the constructor it names, or null when [e]
-  /// builds nothing frx can name — a call's result, a value.
+  /// The class [e] constructs, the constructor it names and the import
+  /// prefix it was named through, or null when [e] builds nothing frx can
+  /// name — a call's result, a value.
   ///
   /// Parse-only, so `SaveAction()` and `save()` are one shape, and a
   /// type-cased name is what tells a construction from a call: the convention
@@ -534,30 +546,48 @@ class DispatchVisitor extends RecursiveAstVisitor<void> {
   /// and stands in front of the class, `a.SaveAction()`; a static factory or a
   /// named constructor stands behind it, `GoAction.push()`. `const
   /// ResetAction()` is the one spelling the parser *knows* is a constructor.
-  static ({String className, String? constructor})? _constructionOf(
-    Expression e,
-  ) => switch (e) {
-    InstanceCreationExpression(:final constructorName) => (
-      className: constructorName.type.name.lexeme,
-      constructor: constructorName.name?.name,
+  static _Construction? _constructionOf(Expression e) => switch (e) {
+    InstanceCreationExpression(:final constructorName) => _created(
+      constructorName,
     ),
     MethodInvocation(target: null, :final methodName)
         when _isTypeName(methodName.name) =>
-      (className: methodName.name, constructor: null),
+      (className: methodName.name, constructor: null, prefix: null),
     MethodInvocation(target: SimpleIdentifier(:final name), :final methodName)
         when _isTypeName(name) =>
-      (className: name, constructor: methodName.name),
-    MethodInvocation(target: SimpleIdentifier(), :final methodName)
+      (className: name, constructor: methodName.name, prefix: null),
+    MethodInvocation(target: SimpleIdentifier(:final name), :final methodName)
         when _isTypeName(methodName.name) =>
-      (className: methodName.name, constructor: null),
+      (className: methodName.name, constructor: null, prefix: name),
     MethodInvocation(
-      target: PrefixedIdentifier(:final identifier),
+      target: PrefixedIdentifier(:final prefix, :final identifier),
       :final methodName,
     )
         when _isTypeName(identifier.name) =>
-      (className: identifier.name, constructor: methodName.name),
+      (
+        className: identifier.name,
+        constructor: methodName.name,
+        prefix: prefix.name,
+      ),
     _ => null,
   };
+
+  /// What a `new`/`const` construction names.
+  ///
+  /// Unresolved, `new SaveAction.clear()` and `new a.SaveAction()` are one
+  /// shape — a name, a dot, a name — which the parser files as a prefixed
+  /// type either way, and read as that the class of the first was `clear`.
+  /// The case of the name in front tells them apart, as it does everywhere
+  /// here: a class is type-cased and a prefix is not.
+  static _Construction _created(ConstructorName c) {
+    final type = c.type.name.lexeme;
+    final named = c.name?.name;
+    final prefix = c.type.importPrefix?.name.lexeme;
+    if (named == null && prefix != null && _isTypeName(prefix)) {
+      return (className: prefix, constructor: type, prefix: null);
+    }
+    return (className: type, constructor: named, prefix: prefix);
+  }
 
   /// `SaveAction`, `_Started` — an upper-case letter first, past the
   /// underscores that make a class private.
@@ -609,7 +639,8 @@ class DispatchVisitor extends RecursiveAstVisitor<void> {
   /// A target that is not a construction is not a route frx can name; the
   /// hop is kept, with nowhere to point, and the graph says why.
   static String? _routeTypeOf(Expression e) => switch (_constructionOf(e)) {
-    (:final className, constructor: _) when className.endsWith('Route') =>
+    (:final className, constructor: _, prefix: _)
+        when className.endsWith('Route') =>
       className,
     _ => null,
   };
