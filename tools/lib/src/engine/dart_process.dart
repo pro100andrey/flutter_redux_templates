@@ -114,26 +114,60 @@ final class DartTool {
   /// counts against the same 8191.
   static const _shimAllowance = 512;
 
+  /// [args] as this launch has to hand them over for `dart` to receive them
+  /// unchanged.
+  ///
+  /// Only the shell needs anything done to them. `cmd.exe` reads the line
+  /// twice — once for `/c`, and again when the batch file passes its `%*` on
+  /// — and at each reading `& | < > ^ %`, and `!` under delayed expansion,
+  /// mean something: a project at `C:\dev\R&D` formatted `C:\dev\R` and then
+  /// ran a command named `D\…`. So each one is caret-escaped once per
+  /// reading, as `vscode/src/proc.ts` does.
+  ///
+  /// Not in an argument `dart:io` quotes itself — one holding a space, a tab
+  /// or a quote. Those quotes stay in place through both readings, so inside
+  /// them the metacharacters are already literal, and so would a caret be.
+  /// The one thing they do not protect is a `%NAME%` naming a set variable,
+  /// and only writing the command line ourselves could, which `dart:io` does
+  /// not allow.
+  List<String> launchArguments(List<String> args) =>
+      viaShell ? [for (final a in args) _launched(a)] : args;
+
+  String _launched(String arg) => !viaShell || arg.contains(_quotedByDartIo)
+      ? arg
+      : arg.replaceAllMapped(_cmdMeta, (m) => '^^^${m[0]}');
+
+  /// What makes `dart:io` wrap an argument in double quotes on Windows.
+  static final _quotedByDartIo = RegExp('[ \t"]');
+
+  /// `proc.ts`'s set, less the space and the quote an unquoted argument
+  /// cannot hold.
+  static final _cmdMeta = RegExp(r'[()\[\]%!^`<>&|;,*?]');
+
   /// [items] split into runs that each fit on one command line behind
   /// [leading] (`format`, say), in order and each item once; a single run
   /// when [lineLimit] is null.
   ///
   /// Counted pessimistically — every argument as if quoted, plus its
-  /// separator — because a run that is one character too long fails whole.
-  /// An item too long to share a line with anything still gets a run of its
-  /// own; splitting it is not an option.
+  /// separator, and as [launchArguments] hands it over — because a run that
+  /// is one character too long fails whole. An item too long to share a line
+  /// with anything still gets a run of its own; splitting it is not an
+  /// option.
   List<List<String>> batches(List<String> leading, List<String> items) {
     final limit = lineLimit;
     if (limit == null || items.isEmpty) {
       return [if (items.isNotEmpty) items];
     }
 
-    final base = [executable, ...leading].fold(0, (n, a) => n + _cost(a));
+    final base = [
+      executable,
+      ...launchArguments(leading),
+    ].fold(0, (n, a) => n + _cost(a));
     final runs = <List<String>>[];
     var run = <String>[];
     var length = base;
     for (final item in items) {
-      final cost = _cost(item);
+      final cost = _cost(_launched(item));
       if (run.isNotEmpty && length + cost > limit) {
         runs.add(run);
         run = [];
@@ -180,7 +214,7 @@ Future<ProcessResult> runDart(
   final tool = dartTool;
   return Process.run(
     tool.executable,
-    args,
+    tool.launchArguments(args),
     workingDirectory: workingDirectory,
     runInShell: tool.viaShell,
   );
@@ -197,7 +231,7 @@ Future<Process> startDart(
   final tool = dartTool;
   return Process.start(
     tool.executable,
-    args,
+    tool.launchArguments(args),
     workingDirectory: workingDirectory,
     mode: mode,
     runInShell: tool.viaShell,

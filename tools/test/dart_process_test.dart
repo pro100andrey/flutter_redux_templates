@@ -76,6 +76,53 @@ void main() {
     });
   });
 
+  group('through the shell', () {
+    // `cmd.exe` reads the line for `/c` and again when `dart.bat` passes its
+    // `%*` on. A project at `C:\dev\R&D` formatted `C:\dev\R` and then ran a
+    // command named `D\…`.
+    const shell = DartTool('dart', viaShell: true);
+
+    test('a metacharacter is caret-escaped once for each reading', () {
+      expect(shell.launchArguments(['format', r'C:\dev\R&D\a.dart']), [
+        'format',
+        r'C:\dev\R^^^&D\a.dart',
+      ]);
+      for (final meta in ['&', '|', '<', '>', '^', '%', '!']) {
+        expect(
+          shell.launchArguments(['a${meta}b']),
+          ['a^^^${meta}b'],
+          reason: '"$meta" means something to cmd.exe',
+        );
+      }
+    });
+
+    test('an argument dart:io quotes is left to its quotes', () {
+      // Quoted, `&` is literal at both readings — and so would a caret be.
+      const spaced = r'C:\My Projects\R&D\a.dart';
+      expect(shell.launchArguments([spaced]), [spaced]);
+    });
+
+    test('a direct start hands its arguments over as they are', () {
+      const direct = DartTool(r'C:\dart-sdk\bin\dart.exe');
+      expect(direct.launchArguments([r'C:\dev\R&D\a.dart']), [
+        r'C:\dev\R&D\a.dart',
+      ]);
+    });
+
+    test('a run is measured by what the shell is handed', () {
+      final files = [for (var i = 0; i < 40; i++) 'R&D&$i.dart'];
+      const tool = DartTool('dart', viaShell: true, lineLimit: 200);
+      for (final run in tool.batches(['format'], files)) {
+        final line = [
+          'dart',
+          'format',
+          ...tool.launchArguments(run),
+        ].map((a) => '"$a"').join(' ');
+        expect(line.length, lessThanOrEqualTo(200));
+      }
+    });
+  });
+
   group('batches', () {
     final files = [
       for (var i = 0; i < 400; i++)
