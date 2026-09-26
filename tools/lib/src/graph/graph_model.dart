@@ -49,6 +49,15 @@ abstract final class NodeId {
   /// substate — `ActionIndex` builds those — and a placeholder for one frx
   /// could not pin to a file is the bare class.
   static String action(String className) => _of(NodeKind.action, className);
+
+  /// What the action id [id] carries past its [substate] — `SetEmailAction`,
+  /// or `InstallSkillsAction._AgentWorking` for a private class qualified by
+  /// its file — or null when [id] is not an action under [substate].
+  static String? actionWithin(String id, String substate) {
+    final prefix = action('$substate.');
+    return id.startsWith(prefix) ? id.substring(prefix.length) : null;
+  }
+
   static String selector(String type, String getter) =>
       _of(NodeKind.selector, '$type.$getter');
   static String service(String name) => _of(NodeKind.service, name);

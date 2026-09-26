@@ -23,7 +23,7 @@ typedef ActionsRead = ({List<ActionInfo> infos, Map<String, File> actionFiles});
 /// An action plus the identity the graph knows it by.
 class GraphAction {
   const GraphAction({
-    required this.id,
+    required this.name,
     required this.substate,
     required this.file,
     required this.info,
@@ -32,7 +32,11 @@ class GraphAction {
     required this.sharesFile,
   });
 
-  final String id;
+  /// The name no other action has: `logIn.SetEmailAction` — the substate
+  /// and the class — and for a private class the file's action between them,
+  /// `setup.InstallSkillsAction._AgentWorking`. The graph's node id is this
+  /// behind the kind, and is spelled there.
+  final String name;
   final String substate;
   final String file;
   final ActionInfo info;
@@ -116,7 +120,7 @@ class ActionIndex {
     return [
       for (final (i, info) in read.infos.indexed)
         GraphAction(
-          id: _idOf(substate, qualifier, info.className),
+          name: _nameOf(substate, qualifier, info.className),
           substate: substate,
           file: file.path,
           info: info,
@@ -127,19 +131,22 @@ class ActionIndex {
     ];
   }
 
-  /// `action:<substate>.<Class>` for a public class. A private one is
+  /// `<substate>.<Class>` for a public class. A private one is
   /// library-private, so two files in one substate may each declare a
-  /// `_Started` — and did, on the project this was written against. Its id is
-  /// qualified with the file, named by the action the file is for:
-  /// `action:setup.InstallSkillsAction._AgentWorking`. The main action's
+  /// `_Started` — and did, on the project this was written against. Its name
+  /// is qualified with the file, named by the action the file is for:
+  /// `setup.InstallSkillsAction._AgentWorking`. The main action's
   /// class rather than the file's stem, because the class is what the rest of
   /// the graph shows and the two need not agree — `register_mcp_action.dart`
   /// declares `InstallMcpAction`. The stem stands in only for a file whose
   /// main action is itself private.
-  static String _idOf(String substate, String qualifier, String className) =>
-      className.startsWith('_')
-      ? 'action:$substate.$qualifier.$className'
-      : 'action:$substate.$className';
+  static String _nameOf(
+    String substate,
+    String qualifier,
+    String className,
+  ) => className.startsWith('_')
+      ? '$substate.$qualifier.$className'
+      : '$substate.$className';
 
   /// Every action, file by file in listing order, each file's in source
   /// order with the main one first.
@@ -231,7 +238,7 @@ class ActionIndex {
   final _unlisted = <String, List<ActionInfo>>{};
 
   /// Every action called [className] — one per substate that declares it,
-  /// which is why a bare class name cannot be a node id.
+  /// which is why a bare class name cannot be a node's name.
   List<GraphAction> named(String className) => _byClass[className] ?? const [];
 
   /// Every action carrying [mixin] in its `with` clause.

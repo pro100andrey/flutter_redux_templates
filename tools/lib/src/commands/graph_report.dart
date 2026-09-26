@@ -108,8 +108,7 @@ class GraphReport {
     if (n.kind != NodeKind.action || substate == null) {
       return n.name;
     }
-    final prefix = NodeId.action('$substate.');
-    return n.id.startsWith(prefix) ? n.id.substring(prefix.length) : n.name;
+    return NodeId.actionWithin(n.id, substate) ?? n.name;
   }
 
   /// The edges, grouped by kind, each as `from → to` with what triggers it.

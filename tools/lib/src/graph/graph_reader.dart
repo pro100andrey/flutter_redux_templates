@@ -1019,6 +1019,12 @@ class _Consumer {
   late final Set<String> imports = _reader.importedFilesOf(unit, file.parent);
 }
 
+/// An action's node id, spelled where every id is: the index names the
+/// action, and `flow/` sits below the graph and cannot spell one.
+extension on GraphAction {
+  String get id => NodeId.action(name);
+}
+
 /// The node for [a] — under the substate its folder names when `AppState`
 /// [composed] it, else under none.
 GraphNode _actionNode(GraphAction a, {required bool composed}) => GraphNode(
