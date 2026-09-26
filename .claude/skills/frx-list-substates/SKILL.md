@@ -18,7 +18,7 @@ frx list-substates [arguments]
 ```
 -h, --help    Print this usage information.
     --json    Emit JSON ({substates:[{field,type,file}]}) instead of a table.
-    --root    Repo root to search from. Defaults to walking up from the current directory until app_state.dart is found.
+    --root    Repo root to search from.
 ```
 
 Every writing command takes `--dry-run` (plan only), `--json` (the changeset as

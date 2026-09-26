@@ -65,9 +65,7 @@ class LogInWithEmailAction extends Action with WaitingAction {
 
 `with WaitingAction` raises a wait barrier for the duration — `before()` puts it
 up, `after()` takes it down — and a screen asks about it through a selector,
-`isWaiting => _state.wait.isWaitingForType<LogInWithEmailAction>()`. With
-behaviour mixins alongside it, `WaitingAction` goes **last**: several of them
-end the `after()` chain, so anything before one never takes the barrier down.
+`isWaiting => _state.wait.isWaitingForType<LogInWithEmailAction>()`.
 
 **How it is dispatched**, from a connector's `_Factory`: `dispatchSync` for a
 synchronous setter, `dispatchAndWait` when the next step depends on the result,

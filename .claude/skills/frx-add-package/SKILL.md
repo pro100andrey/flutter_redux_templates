@@ -19,16 +19,16 @@ frx add-package <kind>
 
 ## Which packages are optional
 
-`models` and `http_client` are optional, and a project may have been created
-without them — `frx create --without models,http_client` is what leaves them
-out. `app`, `business`, `ui` and `localization` are not — the app does not
-compile without them, so there is nothing to add.
+Each package below is optional, and a project may have been created without it
+— `frx create --without <kind>,…` is what leaves one out. `app`, `business`,
+`ui` and `localization` are not — the app does not compile without them, so
+there is nothing to add.
 
 | kind | holds | written into by |
 | --- | --- | --- |
-| `models` | freezed models and JSON converters shared between packages | `add-model` |
-| `http_client` | Dio + Retrofit clients and interceptors | `add-retrofit` |
-| `storage` | key-value persistence behind `BaseKeyValueStorage` | nothing — `AppPersistor` uses it |
+| `models` | Shared freezed models and converters | `add-model` |
+| `http_client` | Dio + Retrofit API clients and interceptors | `add-retrofit` |
+| `storage` | Key-value persistence behind BaseKeyValueStorage | nothing |
 
 ## What it writes
 
@@ -36,8 +36,8 @@ Five files and two kinds of edit, applied together or not at all: the package's
 `pubspec.yaml` (with `resolution: workspace`, the line that makes it a member),
 `analysis_options.yaml`, `build.yaml` where a builder runs, `.gitignore`,
 `lib/.gitkeep` — one entry spliced into the root pubspec's `workspace:` list,
-and the path dependency spliced into each package that declares it (`business`
-for all three, and `http_client` for `models`).
+and the path dependency spliced into each package that declares it
+(`models` in `business` and `http_client`; `http_client` in `business`; `storage` in `business`).
 
 ## After it runs
 
