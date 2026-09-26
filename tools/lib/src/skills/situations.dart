@@ -777,9 +777,10 @@ String _packageTable() => [
 ].join('\n');
 
 String _packageRow(PackageKind kind) {
-  final writer = kind.writtenBy;
-  return '| `${kind.dir}` | ${kind.summary} | '
-      '${writer == null ? 'nothing' : '`$writer`'} |';
+  final writers = kind.writtenBy.isEmpty
+      ? 'nothing'
+      : kind.writtenBy.map((w) => '`$w`').join(', ');
+  return '| `${kind.dir}` | ${kind.summary} | $writers |';
 }
 
 /// Which packages declare each one — [PackageKind.dependents], in words.

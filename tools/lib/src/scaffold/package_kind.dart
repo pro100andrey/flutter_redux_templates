@@ -36,7 +36,7 @@ enum PackageKind {
   models(
     'models',
     'Shared freezed models and converters',
-    writtenBy: 'add-model',
+    writtenBy: ['add-model', 'add-enum'],
     dependents: {'business', 'http_client'},
     dependencies: {
       'fast_immutable_collections': '^11.2.0',
@@ -67,7 +67,7 @@ enum PackageKind {
   httpClient(
     'http_client',
     'Dio + Retrofit API clients and interceptors',
-    writtenBy: 'add-retrofit',
+    writtenBy: ['add-retrofit'],
     dependents: {'business'},
     dependencies: {
       'dio': '^5.10.0',
@@ -117,7 +117,7 @@ enum PackageKind {
     required this.dependents,
     required this.dependencies,
     required this.devDependencies,
-    this.writtenBy,
+    this.writtenBy = const [],
     this.build,
     this.lintExcludes = const [
       '**/*.g.dart',
@@ -132,9 +132,9 @@ enum PackageKind {
   /// One line for `--help` and for the refusal that names this kind.
   final String summary;
 
-  /// The command that writes into this package — and refuses, naming
-  /// `add-package`, when it is missing — or null when no command does.
-  final String? writtenBy;
+  /// The commands that write into this package — and refuse, naming
+  /// `add-package`, when it is missing — or none.
+  final List<String> writtenBy;
 
   /// The workspace members whose pubspec declares a path dependency on this
   /// package — transcribed from the template, like [dependencies].

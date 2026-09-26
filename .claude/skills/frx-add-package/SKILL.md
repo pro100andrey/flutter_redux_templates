@@ -26,7 +26,7 @@ there is nothing to add.
 
 | kind | holds | written into by |
 | --- | --- | --- |
-| `models` | Shared freezed models and converters | `add-model` |
+| `models` | Shared freezed models and converters | `add-model`, `add-enum` |
 | `http_client` | Dio + Retrofit API clients and interceptors | `add-retrofit` |
 | `storage` | Key-value persistence behind BaseKeyValueStorage | nothing |
 
