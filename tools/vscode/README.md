@@ -21,8 +21,8 @@ scaffolding CLI:
 The CLI does the real work (file generation + AST wiring). This extension adds
 the affordances a terminal can't: it resolves the CLI even when VSCode has no
 shell PATH, prompts before overwriting, opens the new file, and decides once,
-before the run, whether the CLI's own `-b` generates code — never while the
-watch is on.
+before the run, whether the CLI's own build runs — `-b` or `--no-build-runner`,
+and never `-b` while the watch is on.
 
 ---
 
@@ -92,6 +92,10 @@ The Explorer gains an **FRX** view (monorepo only) with two groups:
 - **Routes** — every route registered in `AppRouter`, with its path and what
   makes it special. Click → opens the page connector. Inline: **Remove**.
 
+An inline action acts on the project the tree shows, whichever editor is
+active: with a file of a second project open, **Remove** on a row removes this
+project's artifact, not a namesake in the other.
+
 ```text
 FRX
 ├─ Substates
@@ -146,8 +150,12 @@ The view draws from **one `frx graph --json` per session** — the read the
 [Map](#map--the-structural-picture) and the pickers share, carrying the rows two
 `list-*` calls used to plus what each substate owns and the facts a flat list
 drops. The session reads it again after every add/remove, on external edits to
-the redux / navigation / connectors sources (file-watcher, debounced), or on the
-title-bar ↻, and whatever draws from it redraws; expanding rows costs nothing.
+any package's `lib/` the graph reads — the persistor, the pages and widgets in
+`ui`, consumers anywhere in `app` (file-watcher, debounced) — when `frx.path`
+changes, or on the title-bar ↻, and whatever draws from it redraws; expanding
+rows costs nothing. A read that failed is not kept as the answer: the next
+thing that asks — the Map, a picker — reads again, so a window opened before
+the CLI was installed recovers once it is.
 The read happens at the change, not when the section is next opened: VS Code
 asks only a visible, expanded section for its rows, so a section collapsed
 while the last change landed used to run `frx graph` on the click that opened
@@ -187,7 +195,9 @@ substate and a page exist) prompt for which one. Whether code is generated is
 decided just before that apply, the way every writing command decides it — see
 [build_runner](#build_runner-one-decision-before-the-run) — and the CLI's `-b`
 runs the build the change needs; one that fails is reported with the removal
-that did happen.
+that did happen. What the CLI warns about — the files a removal leaves naming
+what it takes away, which will not compile — is listed in the plan, one per
+line, before you decide.
 
 ### Rename (F2)
 
@@ -249,7 +259,10 @@ now, gated on a context key raised exactly while the plan's own tab is active.
 
 Three things end the wait and nothing else does: ✓, ✕, and closing the tab (a No).
 Moving to another tab deliberately does not — following a path out of the table is
-the reading the plan is *for*. While an answer is outstanding a status-bar chip
+the reading the plan is *for* — and neither does dragging the plan into another
+editor group, which VS Code reports as a close and an open. A plan that cannot
+be shown at all (read-only workspace storage, say) is a No with an error saying
+why, never a silent one. While an answer is outstanding a status-bar chip
 says so, and clicking it **shows the plan** rather than applying it: there is no
 route to applying that does not go past the plan.
 
@@ -474,8 +487,11 @@ diagrams — and the links between them work.
 **FRX: Map** (overlay, palette, or the tree's title bar) opens a webview whose
 purpose is **orientation**: arriving in unfamiliar code and seeing how the app is
 put together. It is drawn from the session's `frx graph --json` — the read the
-tree and the pickers share — and an open Map redraws whenever that read
-changes.
+tree and the pickers share — and an open Map redraws in place when that read
+changes: the page loads once, a new picture is drawn into it keeping its
+scroll, open lists, pin and folds, an unchanged one is not sent, and a hidden
+Map is drawn when it is shown again. When the workspace's project changes, an
+open Map follows the new session.
 
 ```mermaid
 flowchart LR
@@ -704,11 +720,12 @@ shows the ambient health — `$(pass) doctor` when clean, `⚠ N` / red `✗ N`
 otherwise — and clicking it opens the Problems panel. The overlay's **Doctor**
 entry still streams the full report to the FRX output channel.
 
-Auto-fixable findings (a missing generated part, an orphan substate, stale
-`docs/flows` or `.claude/skills`) get a **quick-fix lightbulb** — "generate
-missing code", "remove orphan substate", "regenerate docs/flows", "update
-.claude/skills" — that runs `frx doctor --fix` and re-audits. Report-only
-findings (a route without a connector, say) carry no fix. The fix and the
+Auto-fixable findings (a missing generated part, stale `docs/flows` or
+`.claude/skills`) get a **quick-fix lightbulb** — "generate missing code",
+"regenerate docs/flows", "update .claude/skills" — that runs `frx doctor --fix`
+and re-audits. Report-only findings (a route without a connector, or a substate
+folder with a state file `AppState` does not compose, which is somebody's work
+to wire back or `frx remove`) carry no fix. The fix and the
 re-audit act on the project the audit read, whichever editor is active — with
 two projects open, "Doctor — fix" used to be able to repair one and re-audit
 the other — and a missing part is handed to a running watch rather than
@@ -799,8 +816,10 @@ overlay row all call "restart" needed a second one behind it.
 
 - **Persisted per-workspace** — a watch left ON auto-resumes on the next VSCode
   reload (stored in `workspaceState`, not a shared setting).
-- **Skips the build_runner question** — while the watch is running, no writing
-  command asks or passes `-b`; the watch regenerates on save.
+- **Skips the build_runner question** — while the watch is running for the
+  project a command writes to, it does not ask and passes `--no-build-runner`;
+  the watch regenerates on save. A write into another project is asked about
+  as usual.
 - Watch logs stream to the **FRX watch** output channel (`FRX: Show watch
   output`, also in the overlay once the watch has run).
 - **Builder failures land in the Problems panel** — the watch output is parsed
@@ -820,7 +839,10 @@ overlay row all call "restart" needed a second one behind it.
   scaffolded it, you are about to edit it.
 - **build_runner, decided before the run** — see below.
 - **Output channel** — CLI output streams to the **FRX** channel; it pops open
-  automatically on failure.
+  automatically on failure. What the CLI warns about — a field already there,
+  a `--public` page left behind the guard — is written there too and summed up
+  in a notification, since the editor runs the CLI with `--json` and its human
+  narration never reaches you.
 
 #### build_runner: one decision, before the run
 
@@ -830,14 +852,17 @@ the CLI knows to, and a live watch outside the editor is handed the build just
 as it is from a terminal. The file that opens afterwards comes off the same
 result's absolute paths.
 
-Whether to pass `-b` is decided **once, before the command runs**: never for a
-command whose parser has no `-b` (the list comes from the CLI's generated
-contract), never while the watch toggle is running, and otherwise as
-`frx.runBuildRunner` says. In `ask` mode that is a question asked before
+Whether to build is decided **once, before the command runs**, and always said
+to the CLI: `-b` to build, `--no-build-runner` not to, so a `.frxrc` that
+defaults the build on cannot overrule a "no". Nothing for a command whose parser
+has no `-b` (the list comes from the CLI's generated contract); no build while
+the watch toggle is running for the project written to; otherwise as
+`frx.runBuildRunner` says. In `ask` mode that is a modal question asked before
 anything is written — for a scaffold, a field, a rename or a removal alike, the
-last two once you press ✓ Apply. A build that fails after the write is reported
-as that — the change stands, the log is in the **FRX** channel — rather than as
-a command that did nothing.
+last two once you press ✓ Apply — and **Cancel** cancels the command. A build
+that fails after the write, or whose `dart` cannot start, is reported as that
+— the change stands, the log is in the **FRX** channel — rather than as a
+command that did nothing.
 
 It used to be five policies that disagreed: the scaffolders ran build_runner
 themselves in a package guessed from the human report, **Add field** passed
@@ -914,7 +939,9 @@ $ /home/you/.local/state/Dart/install/bin/frx graph --json --root /repo   (cwd: 
 **A read that never answers is stopped.** The graph, doctor, which, flow and
 upgrade-check reads carry a 120-second deadline, and a project session that
 closes stops the reads it started — before, one hung `frx graph` held every
-later refresh for the rest of the session. Writes carry none: `-b` builds
+later refresh for the rest of the session. On Windows a stopped run is ended as
+a process tree (`taskkill /T`), so an `frx` behind a `.bat`/`.cmd` shim goes
+with the `cmd.exe` that launched it. Writes carry no deadline: `-b` builds
 inside the command, and that takes as long as it takes.
 
 Either install puts you on the fast path, and the extension finds both with no
@@ -940,7 +967,9 @@ editor); one that is ahead is told to update the extension.
 
 Once a day the extension also asks the binary it resolved — installed, or the
 one `frx.path` names — `frx upgrade --check`, and when a newer release exists
-offers to install it. Never the `dart run` fallback, which has nothing to
+offers to install it. The two offers share one run: an upgrade asked for while
+one is running answers with that one, rather than a second replacing the same
+binary. Never the `dart run` fallback, which has nothing to
 upgrade: that is told by where the invocation came from rather than by its
 command, since on Windows the fallback runs an absolute `dart.exe` and a check
 for the bare `dart` let it be asked. And never a word on failure: offline, the
@@ -965,7 +994,7 @@ gesture](#the-right-click-gesture) for why the entries that did are gone.
 | Setting | Default | Description |
 | --- | --- | --- |
 | `frx.path` | `""` | Explicit path to the `frx` executable. Empty → auto-resolve (see above). |
-| `frx.runBuildRunner` | `ask` | `always` \| `ask` \| `never` — pass `-b` to a writing command that takes it; `ask` asks before the run. Ignored while the watch toggle is running. |
+| `frx.runBuildRunner` | `ask` | `always` \| `ask` \| `never` — `-b` or `--no-build-runner` for a writing command that takes it; `ask` asks before the run. A value outside the three reads as `ask`. Ignored while the watch toggle runs for the project written to. |
 | `frx.editorRename` | `true` | Let **F2** on a substate/page symbol rename the whole artifact via `frx rename`. Off → always use the Dart rename. |
 
 **Three, and each describes a real difference.** `frx.path` is the only way to
