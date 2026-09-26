@@ -695,17 +695,139 @@ mixin MarksRowBusy on Action {
       );
     });
 
-    test('a name two widgets answer to is refused, naming both', () async {
+    test('a name two widgets answer to is a usage error that says how to '
+        'pick one', () async {
       for (final args in [
         ['add-widget', 'pin', '--dir', 'inputs', '--kind', 'field'],
         ['add-widget', 'pin', '--dir', 'badges'],
       ]) {
         expect((await runInProcess(fx, [...args, '--no-format'])).exitCode, 0);
       }
-      final r = await runInProcess(fx, ['add-connector', 'pin']);
+      // `Pin` is the view's own class and the field's stem, so no spelling of
+      // the name reaches the view alone: the refusal has to offer the paths.
+      for (final name in ['pin', 'Pin']) {
+        final r = await runInProcess(fx, ['add-connector', name]);
+        expect(r.exitCode, 64, reason: name);
+        expect(r.stderr, contains('ui/lib/inputs/pin_form_field.dart'));
+        expect(r.stderr, contains('ui/lib/badges/pin.dart'));
+        expect(r.stderr, contains('frx add-connector badges/pin'));
+        expect(r.stderr, contains('frx add-connector inputs/pin_form_field'));
+      }
+
+      final byPath = await runInProcess(fx, [
+        'add-connector',
+        'badges/pin',
+        '--no-format',
+      ]);
+      expect(byPath.exitCode, 0, reason: byPath.stderr);
+      final source = fx.read('app/lib/connectors/pin_connector.dart');
+      expect(source, contains("import 'package:ui/badges/pin.dart';"));
+      expect(source, contains('builder: (context, vm) => Pin('));
+    });
+
+    test('the same file in two folders is picked by its path', () async {
+      for (final dir in ['badges', 'cards']) {
+        final w = await runInProcess(fx, [
+          'add-widget',
+          'pin',
+          '--dir',
+          dir,
+          '--no-format',
+        ]);
+        expect(w.exitCode, 0, reason: w.stderr);
+      }
+      final r = await runInProcess(fx, ['add-connector', 'Pin']);
+      expect(r.exitCode, 64);
+      expect(r.stderr, contains('frx add-connector cards/pin'));
+
+      final byPath = await runInProcess(fx, [
+        'add-connector',
+        'ui/lib/cards/pin.dart',
+        '--no-format',
+      ]);
+      expect(byPath.exitCode, 0, reason: byPath.stderr);
+      expect(
+        fx.read('app/lib/connectors/pin_connector.dart'),
+        contains("import 'package:ui/cards/pin.dart';"),
+      );
+    });
+
+    test('a path to nothing is refused', () async {
+      final r = await runInProcess(fx, ['add-connector', 'cards/nope']);
       expect(r.exitCode, 70);
-      expect(r.stderr, contains('ui/lib/inputs/pin_form_field.dart'));
-      expect(r.stderr, contains('ui/lib/badges/pin.dart'));
+      expect(r.stderr, contains('ui/lib/cards/nope.dart'));
+    });
+
+    test('it builds the class the file declares, found by that class or by '
+        'the file', () async {
+      // The template's own container: its file name has a typo its class
+      // does not, and a connector built from the file name called a class
+      // nobody wrote.
+      fx.put('ui/lib/containers/auth_from_container.dart', '''
+import 'package:flutter/material.dart';
+
+class AuthFormContainer extends StatelessWidget {
+  const AuthFormContainer({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
+class _Content extends StatelessWidget {
+  const _Content();
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+}
+''');
+      for (final (name, connector) in const [
+        ('auth_from_container', 'auth_from_container'),
+        ('AuthFormContainer', 'auth_form_container'),
+        ('containers/auth_from_container', 'auth_form_container'),
+      ]) {
+        final r = await runInProcess(fx, [
+          'add-connector',
+          name,
+          '--no-format',
+          '--force',
+        ]);
+        expect(r.exitCode, 0, reason: '$name: ${r.stderr}');
+        final source = fx.read(
+          'app/lib/connectors/${connector}_connector.dart',
+        );
+        expect(
+          source,
+          contains('builder: (context, vm) => AuthFormContainer('),
+          reason: name,
+        );
+        expect(
+          source,
+          contains("import 'package:ui/containers/auth_from_container.dart';"),
+        );
+      }
+    });
+
+    test('a widget is found by the class a one-letter word is in', () async {
+      final w = await runInProcess(fx, [
+        'add-widget',
+        'x_axis_label',
+        '--dir',
+        'labels',
+        '--no-format',
+      ]);
+      expect(w.exitCode, 0, reason: w.stderr);
+      final r = await runInProcess(fx, [
+        'add-connector',
+        'XAxisLabel',
+        '--no-format',
+      ]);
+      expect(r.exitCode, 0, reason: r.stderr);
+      expect(
+        fx.read('app/lib/connectors/x_axis_label_connector.dart'),
+        contains('builder: (context, vm) => XAxisLabel('),
+      );
     });
   });
 

@@ -44,7 +44,11 @@ void main() {
     expectParses(
       ArtifactTemplates.connector(
         Casing.parse('avatar'),
-        const LocatedWidget(dir: 'badges', file: 'avatar_badge.dart'),
+        const LocatedWidget(
+          dir: 'badges',
+          file: 'avatar_badge.dart',
+          className: 'AvatarBadge',
+        ),
       ),
     );
     expectParses(ArtifactTemplates.model(Casing.parse('user'), json: true));

@@ -1,7 +1,10 @@
 import 'dart:io';
 
+import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 
+import '../ast/declarations.dart';
+import '../ast/source_index.dart';
 import '../util/casing.dart';
 import '../workspace/frx_workspace.dart';
 
@@ -118,7 +121,21 @@ class WidgetArtifact {
 
 /// A widget file found under `ui/lib/`.
 class LocatedWidget {
-  const LocatedWidget({required this.dir, required this.file});
+  const LocatedWidget({
+    required this.dir,
+    required this.file,
+    required this.className,
+  });
+
+  /// The widget [file] in [dir] of [repo], with its class read off the source.
+  factory LocatedWidget.read(FrxWorkspace repo, String dir, String file) {
+    final unit = sourceIndex.unitFor(File(p.join(repo.uiLib.path, dir, file)));
+    return LocatedWidget(
+      dir: dir,
+      file: file,
+      className: _widgetClassIn(unit, p.basenameWithoutExtension(file)),
+    );
+  }
 
   /// The widget folder under `ui/lib/`, e.g. `inputs`.
   final String dir;
@@ -126,9 +143,14 @@ class LocatedWidget {
   /// The basename, e.g. `pin_form_field.dart`.
   final String file;
 
-  /// The class the file holds, by the convention [WidgetArtifact] writes: the
-  /// file is the class's words in snake case, so the words read back whole.
-  String get className => Casing.parse(p.basenameWithoutExtension(file)).pascal;
+  /// The widget class the file declares: what a connector constructs and what
+  /// `remove` names.
+  ///
+  /// Read off the source rather than derived from [file], because the two
+  /// need not agree: the template's `auth_from_container.dart` declares
+  /// `AuthFormContainer`, and a connector built from the file name calls a
+  /// class nobody wrote.
+  final String className;
 
   /// How another package imports it, e.g.
   /// `package:ui/inputs/pin_form_field.dart`.
@@ -137,27 +159,110 @@ class LocatedWidget {
   /// The file as a message names it, from the repo root.
   String get shown => 'ui/lib/$dir/$file';
 
+  /// The spelling [locateWidgetAt] takes for it: `inputs/pin_form_field`.
+  String get path => '$dir/${p.basenameWithoutExtension(file)}';
+
   /// The file, absolute, in [repo].
   File fileIn(FrxWorkspace repo) => File(p.join(repo.uiLib.path, dir, file));
+
+  /// The public widget class [unit] declares, for a file named [stem].
+  ///
+  /// A widget file may declare more than its widget — a view's render model,
+  /// a `Segment` beside a `SegmentedControl` — so only a class extending a
+  /// `…Widget` counts, and of those the one [WidgetArtifact] would have named
+  /// the file after wins. With no such class, or several and none of them the
+  /// conventional one, the convention is the answer: nothing in the file says
+  /// better.
+  static String _widgetClassIn(CompilationUnit unit, String stem) {
+    String? conventional;
+    try {
+      conventional = Casing.parse(stem).pascal;
+    } on FormatException {
+      conventional = null;
+    }
+    final widgets = [
+      for (final c in classesIn(unit))
+        if (!Identifier.isPrivateName(c.namePart.typeName.lexeme) &&
+            (c.extendsClause?.superclass.name.lexeme.endsWith('Widget') ??
+                false))
+          c.namePart.typeName.lexeme,
+    ];
+    if (widgets.length == 1 && !widgets.contains(conventional)) {
+      return widgets.single;
+    }
+    return conventional ?? stem;
+  }
 }
 
 /// Every widget file [name] can mean in [repo]: each [WidgetKind]'s spelling
-/// of it, in each folder that holds widgets.
+/// of it, and each file whose widget class is [name] itself, in each folder
+/// that holds widgets.
 ///
 /// Every kind is tried because the caller is not told which one built it —
 /// `-k field` turns `Pin` into `pin_form_field.dart`, so the name as typed
-/// does not name the file. And every hit is returned, not the first, because
-/// what to do with two is the caller's question and never this one's: `remove`
-/// deleting whichever came first, or `add-connector` importing it, would be a
-/// silent wrong answer where the right one is to ask.
+/// does not name the file. The class is tried because a file need not be named
+/// after it: `AuthFormContainer` lives in `auth_from_container.dart`, and the
+/// class is the name a reader has in front of them. Compared word for word, so
+/// `XAxisLabel` and `x_axis_label` are one name however it was typed.
+///
+/// Every hit is returned, not the first, because what to do with two is the
+/// caller's question and never this one's: `remove` deleting whichever came
+/// first, or `add-connector` importing it, would be a silent wrong answer
+/// where the right one is to ask — and [locateWidgetAt] is the answer a caller
+/// can offer.
 List<LocatedWidget> locateWidget(FrxWorkspace repo, Casing name) {
   final spellings = {
     for (final kind in WidgetKind.values) WidgetArtifact(name, kind).fileName,
   };
   return [
     for (final dir in repo.widgetDirs())
-      for (final file in spellings)
-        if (File(p.join(repo.uiLib.path, dir, file)).existsSync())
-          LocatedWidget(dir: dir, file: file),
+      for (final file in _dartFilesIn(repo, dir))
+        if (LocatedWidget.read(repo, dir, file) case final found
+            when spellings.contains(file) || _sameWords(found.className, name))
+          found,
   ];
+}
+
+/// The widget at [path] — `containers/auth_from_container`, a folder under
+/// `ui/lib/` and a file in it — or null when there is none.
+///
+/// The one spelling that cannot be ambiguous, for when a name is: `Pin` is
+/// both a view's own class and the stem of `PinFormField`, so no name isolates
+/// the view, and the same file name can sit in two folders. `.dart` and a
+/// leading `ui/lib/` are accepted, since a path is what gets copied out of a
+/// file listing.
+LocatedWidget? locateWidgetAt(FrxWorkspace repo, String path) {
+  var rest = p.posix.normalize(path.replaceAll(p.windows.separator, '/'));
+  if (rest.startsWith('ui/lib/')) {
+    rest = rest.substring('ui/lib/'.length);
+  }
+  final parts = p.posix.split(rest);
+  if (parts.length != 2) {
+    return null;
+  }
+  final [dir, base] = parts;
+  final file = base.endsWith('.dart') ? base : '$base.dart';
+  if (FrxWorkspace.notWidgetDirs.contains(dir) ||
+      !File(p.join(repo.uiLib.path, dir, file)).existsSync()) {
+    return null;
+  }
+  return LocatedWidget.read(repo, dir, file);
+}
+
+/// The hand-written `.dart` files directly in `ui/lib/<dir>`, sorted.
+List<String> _dartFilesIn(FrxWorkspace repo, String dir) => [
+  for (final f in sourceIndex.filesUnder(
+    Directory(p.join(repo.uiLib.path, dir)),
+    recursive: false,
+  ))
+    p.basename(f.path),
+]..sort();
+
+/// Whether [className] is [name]'s words, whatever case each was written in.
+bool _sameWords(String className, Casing name) {
+  try {
+    return Casing.parse(className).snake == name.snake;
+  } on FormatException {
+    return false;
+  }
 }

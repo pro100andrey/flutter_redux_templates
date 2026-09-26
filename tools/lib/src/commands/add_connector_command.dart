@@ -29,10 +29,9 @@ class AddConnectorCommand extends WritingCommand {
 
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
-    final typed = requireName(results);
+    final (typed, widget) = _target(repo, results);
     // See [ArtifactName]: `Toolbar` and `ToolbarConnector` are one artifact.
     final name = ArtifactName.connectorStem(typed);
-    final widget = _requireWidget(repo, name);
 
     return WritePlan(
       changes: Changeset([
@@ -47,6 +46,40 @@ class AddConnectorCommand extends WritingCommand {
     );
   }
 
+  /// The name the connector is called by and the widget it builds.
+  ///
+  /// A `<folder>/<file>` argument names the widget outright, and the connector
+  /// is named after the class that file declares. Anything else is a name,
+  /// which the connector keeps and which finds its widget through
+  /// [_requireWidget].
+  (Casing, LocatedWidget) _target(FrxWorkspace repo, ArgResults results) {
+    final raw = requireArgs(results).single;
+    if (!raw.contains('/') && !raw.contains(r'\')) {
+      final typed = requireName(results);
+      return (typed, _requireWidget(repo, ArtifactName.connectorStem(typed)));
+    }
+
+    final widget = locateWidgetAt(repo, raw);
+    if (widget == null) {
+      refuse(
+        'No widget file at ui/lib/${raw.replaceFirst(RegExp('^ui/lib/'), '')}'
+        '${raw.endsWith('.dart') ? '' : '.dart'} — a path names a folder '
+        'under ui/lib/ and a file in it, e.g. inputs/pin_form_field.',
+      );
+    }
+    final Casing typed;
+    try {
+      typed = Casing.parse(widget.className);
+    } on FormatException catch (e) {
+      refuse(
+        'The widget in ${widget.shown} is ${widget.className}, which does not '
+        'name a connector: ${e.message}.',
+      );
+    }
+    requireWritable(typed, what: 'connector name');
+    return (typed, widget);
+  }
+
   /// The widget [name] connects, found by [locateWidget] — the lookup
   /// `remove --kind widget` uses, so a name that removes a widget is the name
   /// that connects it.
@@ -55,6 +88,10 @@ class AddConnectorCommand extends WritingCommand {
   /// and its constructor call are both read off the file, and without one
   /// there is nothing to read them off — a connector importing a path nobody
   /// wrote is a file that cannot compile, however plausible the path.
+  ///
+  /// Several are a usage error, answered with the path of each: a name can
+  /// be both one widget's class and another's stem, or the same file can sit
+  /// in two folders, and then no name picks one where a path does.
   LocatedWidget _requireWidget(FrxWorkspace repo, Casing name) {
     final hits = locateWidget(repo, name);
     if (hits.isEmpty) {
@@ -67,11 +104,13 @@ class AddConnectorCommand extends WritingCommand {
       );
     }
     if (hits.length > 1) {
+      final paths = [for (final h in hits) h.path]..sort();
       final named = [for (final h in hits) '${h.className} (${h.shown})']
         ..sort();
-      refuse(
+      usageException(
         '"${name.pascal}" names ${hits.length} widgets — ${named.join(', ')}. '
-        'Re-run with the class of the one to connect.',
+        'Name the one to connect by its folder and file:\n'
+        '${[for (final path in paths) '  frx add-connector $path'].join('\n')}',
       );
     }
     return hits.single;
