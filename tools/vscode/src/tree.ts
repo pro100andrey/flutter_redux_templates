@@ -75,10 +75,12 @@ export class FrxTreeProvider implements vscode.TreeDataProvider<FrxTreeItem> {
   /**
    * @param root the project the tree shows — the session's, fixed for its life
    *   (see `session.ts`); null draws nothing
+   * @param signal the session's: aborted when it closes, which stops a read
    */
   constructor(
     private readonly context: vscode.ExtensionContext,
     private readonly root: string | null,
+    private readonly signal?: AbortSignal,
   ) {}
 
   /**
@@ -166,7 +168,7 @@ export class FrxTreeProvider implements vscode.TreeDataProvider<FrxTreeItem> {
     if (!root) return null;
     try {
       const inv = await frx.resolveFrx(this.context, root);
-      const graph = inv ? await queries.graph(inv, root) : null;
+      const graph = inv ? await queries.graph(inv, root, this.signal) : null;
       return graph ? read(graph) : null;
     } catch (err) {
       frx.output().appendLine(`FRX: the tree could not read the graph — ${err}`);

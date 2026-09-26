@@ -184,24 +184,41 @@ export interface WhichMatch {
 }
 
 /**
+ * How long a read may take before it is stopped.
+ *
+ * Generous, because the `dart run` fallback compiles the CLI before every call
+ * — seconds, more on a cold machine — and the graph of a large app takes its
+ * own time on top. What matters is that it is finite: a refresh asked for while
+ * one runs waits for that one to end, so a child that never exited held every
+ * later refresh of the tree and the audit for the rest of the session.
+ */
+export const READ_TIMEOUT_MS = 120_000;
+
+/**
  * Run a `<command> --json --root <root>` invocation and return the parsed
- * object, or null on any failure (frx unavailable / non-JSON output).
+ * object, or null on any failure (frx unavailable / non-JSON output / stopped
+ * by `signal` or the read timeout).
  *
  * The return is deliberately `any`: this is the untyped boundary where another
  * process's JSON enters. Every exported helper below narrows it to a declared
  * shape, so the `any` never escapes this module.
  *
- * @param ignoreCode parse even on a non-zero exit — `doctor` exits 1 when it
- *   finds issues but still prints valid JSON.
+ * `ignoreCode` parses even on a non-zero exit — `doctor` exits 1 when it
+ * finds issues but still prints valid JSON.
  */
 async function _json(
   inv: Invocation,
   args: string[],
   root: string,
-  ignoreCode = false,
+  { ignoreCode = false, signal }: { ignoreCode?: boolean; signal?: AbortSignal } = {},
 ): Promise<any> {
-  const res = await frx.run(inv, [...args, '--json', '--root', root], root, { quiet: true });
-  if (!ignoreCode && res.code !== 0) return null;
+  const res = await frx.run(inv, [...args, '--json', '--root', root], root, {
+    quiet: true,
+    signal,
+    timeoutMs: READ_TIMEOUT_MS,
+  });
+  // A stopped read printed part of its JSON at best: not an answer either way.
+  if (res.code === -1 || (!ignoreCode && res.code !== 0)) return null;
   try {
     return JSON.parse(res.stdout);
   } catch {
@@ -236,8 +253,12 @@ export async function listRoutes(inv: Invocation, root: string): Promise<RouteRo
  * don't carry (a route's `initial`/`public`, an action nothing dispatches). One
  * read instead of two, and the tree can go a level deeper.
  */
-export async function graph(inv: Invocation, root: string): Promise<AppGraph | null> {
-  const data = await _json(inv, ['graph'], root);
+export async function graph(
+  inv: Invocation,
+  root: string,
+  signal?: AbortSignal,
+): Promise<AppGraph | null> {
+  const data = await _json(inv, ['graph'], root, { signal });
   if (!Array.isArray(data?.nodes)) return null;
   return {
     nodes: data.nodes,
@@ -254,8 +275,9 @@ export async function graph(inv: Invocation, root: string): Promise<AppGraph | n
 export function doctor(
   inv: Invocation,
   root: string,
+  signal?: AbortSignal,
 ): Promise<{ findings: DoctorFinding[] } | null> {
-  return _json(inv, ['doctor'], root, true);
+  return _json(inv, ['doctor'], root, { ignoreCode: true, signal });
 }
 
 /**
@@ -271,7 +293,7 @@ export async function which(
   // `which` exits 1 when nothing is wired under that name — a no-match status,
   // like grep's — and still prints `{kind: null}`, so the code is not an error
   // here: null is the answer, not a failure to get one.
-  const m = await _json(inv, ['which', word], root, true);
+  const m = await _json(inv, ['which', word], root, { ignoreCode: true });
   return m && m.kind ? m : null;
 }
 
@@ -281,7 +303,7 @@ export async function which(
  * caller surfaces the CLI's own message from the output channel.
  */
 export async function flow(inv: Invocation, page: string, root: string): Promise<string | null> {
-  const res = await frx.run(inv, ['flow', page, '--root', root], root);
+  const res = await frx.run(inv, ['flow', page, '--root', root], root, { timeoutMs: READ_TIMEOUT_MS });
   return res.code === 0 ? res.stdout.trim() : null;
 }
 
@@ -298,7 +320,10 @@ export async function flowDoc(
   page: string,
   root: string,
 ): Promise<string | null | undefined> {
-  const res = await frx.run(inv, ['flow', page, '--doc', '--root', root], root, { quiet: true });
+  const res = await frx.run(inv, ['flow', page, '--doc', '--root', root], root, {
+    quiet: true,
+    timeoutMs: READ_TIMEOUT_MS,
+  });
   if (res.code === EXIT.usage) return undefined;
   return res.code === 0 ? res.stdout.trim() : null;
 }
@@ -308,7 +333,7 @@ export async function flowDoc(
  * navigation between them (`frx flow --routes`). Null when frx failed.
  */
 export async function routeMap(inv: Invocation, root: string): Promise<string | null> {
-  const res = await frx.run(inv, ['flow', '--routes', '--root', root], root);
+  const res = await frx.run(inv, ['flow', '--routes', '--root', root], root, { timeoutMs: READ_TIMEOUT_MS });
   return res.code === 0 ? res.stdout.trim() : null;
 }
 

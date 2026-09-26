@@ -16,6 +16,7 @@ import * as vscode from 'vscode';
 
 import * as frx from './frx';
 import type { Invocation } from './frx';
+import { READ_TIMEOUT_MS } from './queries';
 
 /** How often the question is worth asking. */
 export const CHECK_INTERVAL_MS = 24 * 60 * 60 * 1000;
@@ -76,7 +77,13 @@ export async function maybeCheckForUpgrade(
     if (!isDue(context.globalState.get<number>(LAST_CHECK_KEY), nowMs)) return;
     await context.globalState.update(LAST_CHECK_KEY, nowMs);
 
-    const res = await frx.run(inv, ['upgrade', '--check', '--json'], os.homedir(), { quiet: true });
+    // Bounded like any read, and more to the point here: this one waits on the
+    // network, and nothing about an unreachable release endpoint says it will
+    // ever answer.
+    const res = await frx.run(inv, ['upgrade', '--check', '--json'], os.homedir(), {
+      quiet: true,
+      timeoutMs: READ_TIMEOUT_MS,
+    });
     const check = parseCheck(res.stdout);
     if (!check || check.status !== 'available') return;
 

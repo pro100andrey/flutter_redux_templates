@@ -261,13 +261,9 @@ function frxVersion(cmd: string, baseArgs: string[]): Promise<string | null> {
       return resolve(null);
     }
     let out = '';
-    child.stdout?.on('data', (d) => (out += d));
-    child.on('error', () => resolve(null));
-    child.on('close', (code) => {
-      const m = out.trim().match(/^frx\s+(\S+)/);
-      resolve(code === 0 && m ? m[1] : null);
-    });
-    setTimeout(() => {
+    // Cleared once the probe answers: a timer left behind holds the event loop
+    // for its whole length, and kills a pid that may by then be somebody else's.
+    const timer = setTimeout(() => {
       try {
         child.kill();
       } catch {
@@ -275,6 +271,16 @@ function frxVersion(cmd: string, baseArgs: string[]): Promise<string | null> {
       }
       resolve(null);
     }, 5000);
+    child.stdout?.on('data', (d) => (out += d));
+    child.on('error', () => {
+      clearTimeout(timer);
+      resolve(null);
+    });
+    child.on('close', (code) => {
+      clearTimeout(timer);
+      const m = out.trim().match(/^frx\s+(\S+)/);
+      resolve(code === 0 && m ? m[1] : null);
+    });
   });
 }
 
@@ -354,7 +360,9 @@ function dartSpawns(): Promise<string | null> {
 function canSpawn(cmd: string, args: string[]): Promise<boolean> {
   return new Promise((resolve) => {
     let settled = false;
+    let timer: NodeJS.Timeout | undefined;
     const done = (ok: boolean) => {
+      clearTimeout(timer); // see frxVersion
       if (!settled) {
         settled = true;
         resolve(ok);
@@ -366,9 +374,7 @@ function canSpawn(cmd: string, args: string[]): Promise<boolean> {
     } catch {
       return done(false);
     }
-    child.on('error', () => done(false)); // ENOENT etc.
-    child.on('close', () => done(true));
-    setTimeout(() => {
+    timer = setTimeout(() => {
       try {
         child.kill();
       } catch {
@@ -376,6 +382,8 @@ function canSpawn(cmd: string, args: string[]): Promise<boolean> {
       }
       done(true); // it spawned; a slow probe still means "exists"
     }, 4000);
+    child.on('error', () => done(false)); // ENOENT etc.
+    child.on('close', () => done(true));
   });
 }
 
@@ -422,21 +430,42 @@ export interface RunOptions {
    * whole.
    */
   quiet?: boolean;
+  /**
+   * Stops the run when aborted: the child is killed and the run resolves
+   * `{ code: -1 }` at once, rather than when the child gets round to exiting.
+   * What a project session hands its reads, so closing it leaves nothing of
+   * its own running.
+   */
+  signal?: AbortSignal;
+  /**
+   * Stops the run, as [signal] does, once it has taken this long.
+   *
+   * None by default, and none on a write: `-b` runs build_runner inside the
+   * command, which takes as long as the build does. The reads pass one — see
+   * `queries.READ_TIMEOUT_MS` — because a read that never ends holds the
+   * refresh queued behind it for good.
+   */
+  timeoutMs?: number;
 }
 
 /**
  * Run `inv` with `args` in `cwd`, streaming output to the FRX channel and also
- * capturing it. Never rejects — a spawn error comes back as `{ code: -1 }`.
+ * capturing it. Never rejects — a spawn error, a timeout and an abort all come
+ * back as `{ code: -1 }`, with the reason on `stderr`.
  */
 export function run(
   inv: Invocation,
   args: string[],
   cwd: string,
-  { quiet = false }: RunOptions = {},
+  { quiet = false, signal, timeoutMs }: RunOptions = {},
 ): Promise<RunResult> {
   const out = output();
   const full = [...inv.baseArgs, ...args];
   out.appendLine(`$ ${inv.cmd} ${full.join(' ')}   (cwd: ${cwd})`);
+  if (signal?.aborted) {
+    out.appendLine('→ not started: cancelled');
+    return Promise.resolve({ code: -1, stdout: '', stderr: 'cancelled' });
+  }
   return new Promise((resolve) => {
     let child: cp.ChildProcessWithoutNullStreams;
     try {
@@ -445,12 +474,38 @@ export function run(
       out.appendLine(String(err));
       return resolve({ code: -1, stdout: '', stderr: String(err) });
     }
+    let stdout = '';
+    let stderr = '';
+    let timer: NodeJS.Timeout | undefined;
+    // Exactly one of close, error, the abort and the timer settles the run, and
+    // whichever does takes the others down with it.
+    let settled = false;
+    const settle = (result: RunResult): void => {
+      if (settled) return;
+      settled = true;
+      clearTimeout(timer);
+      signal?.removeEventListener('abort', onAbort);
+      resolve(result);
+    };
+    const stop = (why: string): void => {
+      if (settled) return;
+      try {
+        child.kill();
+      } catch {
+        /* already gone */
+      }
+      out.appendLine(`→ stopped: ${why}`);
+      settle({ code: -1, stdout, stderr: stderr ? `${stderr}\n${why}` : why });
+    };
+    const onAbort = (): void => stop('cancelled');
+    signal?.addEventListener('abort', onAbort, { once: true });
+    if (timeoutMs !== undefined) {
+      timer = setTimeout(() => stop(`no answer after ${Math.round(timeoutMs / 1000)}s`), timeoutMs);
+    }
     // Decoded once, by the stream: a Buffer chunk was decoded to append to
     // `stdout` and decoded again to append to the channel.
     child.stdout.setEncoding('utf8');
     child.stderr.setEncoding('utf8');
-    let stdout = '';
-    let stderr = '';
     child.stdout.on('data', (d: string) => {
       stdout += d;
       if (!quiet) out.append(d);
@@ -459,10 +514,11 @@ export function run(
       stderr += d;
       out.append(d);
     });
-    child.on('error', (err) => resolve({ code: -1, stdout, stderr: stderr || String(err) }));
+    child.on('error', (err) => settle({ code: -1, stdout, stderr: stderr || String(err) }));
     child.on('close', (code) => {
+      if (settled) return;
       if (quiet) out.appendLine(`→ exit ${code ?? -1}, ${stdout.length} chars of stdout`);
-      resolve({ code: code ?? -1, stdout, stderr });
+      settle({ code: code ?? -1, stdout, stderr });
     });
   });
 }

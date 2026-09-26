@@ -68,6 +68,25 @@ test('doctor: null on exit 70 (no JSON)', async () => {
   assert.strictEqual(await queries.doctor({} as any, '/r'), null);
 });
 
+test('doctor: a read that was stopped is no answer, whatever reached stdout', async () => {
+  // Stopped by its deadline or its session: the exit code that says "issues
+  // found" is not one it had, and its JSON may be the first half of an audit.
+  stubRun({ code: -1, stdout: JSON.stringify({ findings: [] }), stderr: 'cancelled' });
+  assert.strictEqual(await queries.doctor({} as any, '/r'), null);
+});
+
+test('reads carry a deadline and the caller\'s signal to the run', async () => {
+  let options: any;
+  stub(frx, 'run', async (_i: unknown, _a: string[], _c: string, o: unknown) => {
+    options = o;
+    return { code: 0, stdout: '{"nodes":[]}', stderr: '' };
+  });
+  const owner = new AbortController();
+  await queries.graph({} as any, '/r', owner.signal);
+  assert.strictEqual(options.signal, owner.signal);
+  assert.strictEqual(options.timeoutMs, queries.READ_TIMEOUT_MS);
+});
+
 test('which: null on non-zero exit', async () => {
   stubRun({ code: 1, stdout: '', stderr: '' });
   assert.strictEqual(await queries.which({} as any, 'X', '/r'), null);

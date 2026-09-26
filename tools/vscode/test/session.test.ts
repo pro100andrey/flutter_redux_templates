@@ -5,13 +5,14 @@
 // built with while the audit, the Map and the Flow view re-resolved — so after
 // a change of folders the Problems panel and the tree could be about two
 // different apps, and a watch kept building one that was no longer open.
-import { stub, vscode } from './helpers';
+import { FAKE_INV, stub, vscode } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import frx = require('../src/frx');
+import queries = require('../src/queries');
 import { ProjectSession, SessionHost } from '../src/session';
 
 class FakeSession {
@@ -112,6 +113,28 @@ test('build_runner output does not refresh; a source change does, once', async (
   await new Promise((r) => setTimeout(r, 900));
   assert.strictEqual(refreshes, 1);
   session.dispose();
+});
+
+test('closing a session stops the reads it has in flight', async () => {
+  // A hung `frx graph` held the refresh behind it for good, and nothing a
+  // session owned was stopped when it closed.
+  captureWatchers();
+  stub(frx, 'resolveFrx', async () => FAKE_INV);
+  stub(frx, 'resolveDartCmd', async () => null);
+  const signals: AbortSignal[] = [];
+  const hang = (_inv: unknown, _root: string, signal: AbortSignal) => {
+    signals.push(signal);
+    return new Promise(() => {});
+  };
+  stub(queries, 'graph', hang);
+  stub(queries, 'doctor', hang);
+  const session = new ProjectSession(context(), project());
+  await new Promise((r) => setImmediate(r));
+
+  assert.strictEqual(signals.length, 2, 'the tree and the audit are both reading');
+  assert.ok(signals.every((s) => !s.aborted));
+  session.dispose();
+  assert.ok(signals.every((s) => s.aborted), 'both are stopped with it');
 });
 
 test('a closed session leaves nothing on screen', async () => {

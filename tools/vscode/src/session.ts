@@ -81,14 +81,21 @@ export class ProjectSession implements Session {
   readonly tree: FrxTreeProvider;
   private readonly _refresh: RefreshScheduler;
   private readonly _disposables: vscode.Disposable[] = [];
+  /**
+   * Stops every read this session has in flight. Aborted by [dispose]: a closed
+   * session's `frx graph` or `frx doctor` has nobody left to answer, and one
+   * that hung would otherwise go on running after the window moved on.
+   */
+  private readonly _reads = new AbortController();
 
   constructor(
     context: vscode.ExtensionContext,
     readonly root: string,
   ) {
-    this.tree = new FrxTreeProvider(context, root);
+    const signal = this._reads.signal;
+    this.tree = new FrxTreeProvider(context, root, signal);
     this._refresh = new RefreshScheduler(() => Promise.all([this.tree.refresh(), this.doctor.refresh()]));
-    this.doctor = new FrxDoctor(context, root, () => this.refresh());
+    this.doctor = new FrxDoctor(context, root, () => this.refresh(), signal);
     this.watch = new FrxWatch(context, root, frx.resolveDartCmd);
     this.watch.onBuilt = () => this._refresh.soon();
 
@@ -142,6 +149,7 @@ export class ProjectSession implements Session {
   }
 
   dispose(): void {
+    this._reads.abort();
     for (const d of this._disposables.splice(0)) d.dispose();
   }
 

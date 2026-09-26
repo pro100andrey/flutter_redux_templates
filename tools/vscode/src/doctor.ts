@@ -22,11 +22,13 @@ export class FrxDoctor {
    * @param _root the project this audits — the session's, fixed for its life
    *   (see `session.ts`)
    * @param _onChange the full refresh (tree + this) — after a run, a --fix
+   * @param _signal the session's: aborted when it closes, which stops an audit
    */
   constructor(
     private readonly _context: vscode.ExtensionContext,
     private readonly _root: string,
     private readonly _onChange: () => unknown,
+    private readonly _signal?: AbortSignal,
   ) {
     this._collection = vscode.languages.createDiagnosticCollection('frx');
     this._status = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 99);
@@ -67,7 +69,7 @@ export class FrxDoctor {
       return;
     }
 
-    const parsed = await queries.doctor(inv, root);
+    const parsed = await queries.doctor(inv, root, this._signal);
     if (token !== this._token) return;
     if (!parsed) {
       // e.g. project-not-found (exit 70, no JSON). The previous findings stay
