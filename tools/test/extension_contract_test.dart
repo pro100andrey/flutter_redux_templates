@@ -7,6 +7,8 @@ import 'package:tools/src/command_runner.dart';
 import 'package:tools/src/scaffold/package_scaffold.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
 
+import 'support/paths.dart';
+
 /// The contract between the CLI and the VS Code extension, checked from the
 /// side that owns it.
 ///
@@ -21,7 +23,7 @@ import 'package:tools/src/workspace/frx_workspace.dart';
 /// the CLI and the extension had never heard of it, and the mixin catalogue had
 /// drifted to eight of the ten before it was read live.
 void main() {
-  final vscode = Directory(p.join(Directory.current.path, 'vscode'));
+  final vscode = Directory(p.join(toolsRoot, 'vscode'));
   if (!vscode.existsSync()) {
     test('the extension contract', () {
       markTestSkipped('no vscode/ beside the CLI');

@@ -5,6 +5,8 @@ import 'package:test/test.dart';
 import 'package:tools/src/util/version.dart';
 import 'package:tools/src/version_files.dart';
 
+import 'support/paths.dart';
+
 /// `frx --version` says what was installed.
 ///
 /// The constant and `pubspec.yaml` are two statements of one fact, and the
@@ -21,8 +23,6 @@ import 'package:tools/src/version_files.dart';
 /// A constant and not a read of the pubspec at runtime, because after
 /// `dart install` the pubspec no longer sits beside the executable.
 void main() {
-  final toolsRoot = Directory.current.absolute.path;
-
   test('the version constant matches the pubspec', () {
     final declared = pubspecVersion.readFrom(
       File(p.join(toolsRoot, pubspecVersion.path)).readAsStringSync(),

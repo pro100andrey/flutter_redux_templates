@@ -6,6 +6,8 @@ import 'package:tools/src/command_runner.dart';
 import 'package:tools/src/scaffold/package_kind.dart';
 import 'package:tools/src/skills/skill_gen.dart';
 
+import 'support/paths.dart';
+
 /// `.claude/skills/` must be what the CLI's commands currently say.
 ///
 /// The skills are a derived artifact, like `docs/flows` and the embedded
@@ -27,7 +29,6 @@ import 'package:tools/src/skills/skill_gen.dart';
 /// about a working tree, and so belongs to CI.
 void main() {
   test('.claude/skills matches the CLI commands', () {
-    final repoRoot = p.dirname(Directory.current.absolute.path);
     final fresh = SkillGen(FrxRunner().visibleCommands).generate();
 
     const regen = 'Regenerate them: cd tools && dart run :xtask skills';

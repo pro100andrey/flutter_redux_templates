@@ -9,6 +9,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
+import 'support/paths.dart';
+
 /// The contract between `.claude/settings.json` and the hook it registers.
 ///
 /// The guard states which tools it handles twice: the matcher in
@@ -28,7 +30,6 @@ import 'package:test/test.dart';
 /// gives: a project made by `frx create` carries both files but nothing to
 /// re-derive them from.
 void main() {
-  final repoRoot = p.dirname(Directory.current.absolute.path);
   final claude = p.join(repoRoot, '.claude');
 
   test('the guard matcher covers every tool the guard handles', () {

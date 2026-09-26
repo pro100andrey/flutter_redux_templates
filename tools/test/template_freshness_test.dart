@@ -1,10 +1,11 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:mold/mold.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/template/template.g.dart';
+
+import 'support/paths.dart';
 
 /// The embedded template must be the repository it was packed from.
 ///
@@ -24,7 +25,6 @@ import 'package:tools/src/template/template.g.dart';
 /// claim that actually matters — that the captured *content* is current.
 void main() {
   test('the embedded template matches the repository', () async {
-    final repoRoot = p.dirname(Directory.current.absolute.path);
     final manifest = Manifest.fromFile(p.join(repoRoot, 'mold.yaml'));
 
     final fresh = const ArchiveReader().read(

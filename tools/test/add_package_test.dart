@@ -9,6 +9,7 @@ import 'package:yaml/yaml.dart';
 
 import 'support/fixture.dart';
 import 'support/in_process.dart';
+import 'support/paths.dart';
 
 /// The root pubspec's `workspace:` block, as the template writes it — prose
 /// comment and all. The comment is the point: a parse-and-re-serialise would
@@ -115,8 +116,6 @@ void main() {
   /// template use one: a project made by `frx create` carries neither the
   /// catalogue nor the packages to compare it against.
   group('the catalogue matches the template', () {
-    final repoRoot = p.dirname(Directory.current.absolute.path);
-
     YamlMap? load(PackageKind kind, String file) {
       final f = File(p.join(repoRoot, kind.dir, file));
       if (!f.existsSync()) {
