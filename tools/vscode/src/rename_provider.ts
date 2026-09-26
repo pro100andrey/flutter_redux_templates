@@ -20,40 +20,38 @@ import type { CursorArtifact } from './cursor';
 import * as naming from './naming';
 
 export class FrxRenameProvider implements vscode.RenameProvider {
-  /** The last resolution, and exactly what it was a resolution of. */
-  private _last: { key: string; found: Promise<CursorArtifact | null> } | null = null;
+  /**
+   * What this F2's prepareRename found, for its provideRenameEdits — and for
+   * nothing after it.
+   *
+   * One F2 is a prepareRename and then a provideRenameEdits at the same
+   * position, and each would spawn `frx which` for an answer that cannot
+   * differ between them. Kept any longer, the answer outlived what it was
+   * about: an F2 while `which` failed — a CLI being reinstalled, a read that
+   * timed out — cached "not ours" for that spot until the document was edited,
+   * and every F2 there fell through to the Dart identifier rename. So each
+   * prepareRename asks afresh, only a found artifact is kept, and the next
+   * provideRenameEdits takes it — if it is about the same document, at the
+   * same version and position.
+   */
+  private _found: { key: string; found: CursorArtifact } | null = null;
 
   constructor(private readonly context: vscode.ExtensionContext) {}
-
-  /**
-   * Resolve the identifier under `position` to an FRX artifact, or null.
-   *
-   * Remembered for the one place last asked about: one F2 is a prepareRename
-   * and then a provideRenameEdits at the same position, and each would spawn
-   * `frx which` for an answer that cannot differ between them. Keyed on the
-   * document's version as well as the position, so an edit in between is
-   * asked about afresh.
-   */
-  private _resolve(document: vscode.TextDocument, position: vscode.Position): Promise<CursorArtifact | null> {
-    const key = `${document.uri.toString()}@${document.version}:${position.line}:${position.character}`;
-    if (this._last?.key !== key) {
-      this._last = { key, found: cursor.artifactAt(this.context, document, position) };
-    }
-    return this._last.found;
-  }
 
   async prepareRename(
     document: vscode.TextDocument,
     position: vscode.Position,
   ): Promise<{ range: vscode.Range; placeholder: string }> {
+    this._found = null;
     if (!config.editorRename()) {
       // Disabled → reject so the Dart extension's rename handles this symbol.
       throw new Error('FRX editor rename is disabled.');
     }
-    const r = await this._resolve(document, position);
+    const r = await cursor.artifactAt(this.context, document, position);
     if (!r) {
       throw new Error('Not an FRX substate or page — use the Dart rename.');
     }
+    this._found = { key: keyOf(document, position), found: r };
     return { range: r.range, placeholder: document.getText(r.range) };
   }
 
@@ -62,7 +60,9 @@ export class FrxRenameProvider implements vscode.RenameProvider {
     position: vscode.Position,
     newName: string,
   ): Promise<vscode.WorkspaceEdit | undefined> {
-    const r = await this._resolve(document, position);
+    const held = this._found?.key === keyOf(document, position) ? this._found.found : null;
+    this._found = null;
+    const r = held ?? (await cursor.artifactAt(this.context, document, position));
     if (!r) return undefined; // prepareRename gates this, but stay defensive
     const newBase = naming.stripAffix(newName, r.match.suffix, r.match.prefix);
     // frx rename performs the cross-file change (and codegen) on disk itself;
@@ -81,4 +81,9 @@ export class FrxRenameProvider implements vscode.RenameProvider {
     });
     return new vscode.WorkspaceEdit();
   }
+}
+
+/** The document, its version and the position — what one F2's two calls share. */
+function keyOf(document: vscode.TextDocument, position: vscode.Position): string {
+  return `${document.uri.toString()}@${document.version}:${position.line}:${position.character}`;
 }

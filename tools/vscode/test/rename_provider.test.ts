@@ -46,3 +46,26 @@ test('an edit in between, or another position, is asked about afresh', async () 
 
   assert.strictEqual(asked(), 3);
 });
+
+test('a failed answer is not kept: the next F2 at the same spot asks again', async () => {
+  // `which` failing once — a CLI mid-reinstall — was cached as "not ours" for
+  // that spot, and every F2 there fell through to the Dart rename.
+  const answers = [null, { range: new vscode.Range(at(0, 0), at(0, 10)), match: { kind: 'substate', name: 'logIn', suffix: 'State', prefix: null } }];
+  let asked = 0;
+  stub(cursor, 'artifactAt', async () => answers[asked++]);
+  const provider = new FrxRenameProvider({} as any);
+
+  await assert.rejects(provider.prepareRename(doc(1), at(3, 7)), /Not an FRX/);
+  const prepared = await provider.prepareRename(doc(1), at(3, 7));
+  assert.strictEqual(prepared.placeholder, 'LogInState');
+  assert.strictEqual(asked, 2);
+});
+
+test('a found answer serves its own F2 only', async () => {
+  const asked = countWhich();
+  const provider = new FrxRenameProvider({} as any);
+  await provider.prepareRename(doc(1), at(3, 7));
+  await provider.provideRenameEdits(doc(1), at(3, 7), 'SessionState');
+  await provider.prepareRename(doc(1), at(3, 7));
+  assert.strictEqual(asked(), 2, 'a second F2 is a second question');
+});
