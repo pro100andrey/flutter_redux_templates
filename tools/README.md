@@ -1031,42 +1031,38 @@ node kinds, edge kinds and the pairs they join are its whole schema:
 ```mermaid
 flowchart LR
     page["page"]
-    action["action"]
-    substate["substate"]
-    selector["selector"]
-    service["service"]
-    persistor["persistor"]
     consumer["consumer"]
+    service["service"]
+    action["action"]
+    selector["selector"]
+    substate["substate"]
+    persistor["persistor"]
+    field(["field"])
 
+    page & consumer & service & action -->|dispatches| action
     action -->|writes| substate
-    page -->|dispatches| action
-    service -->|dispatches| action
-    action -->|dispatches| action
-    selector -->|reads| substate
-    action -->|reads| substate
-    consumer -->|reads| substate
-    persistor -->|reads| substate
     persistor -->|restores| substate
+    selector & action & page & consumer & service & persistor -->|reads| substate
     selector -->|waitsFor| action
-    selector -->|uses| selector
-    page -->|uses| selector
-    action -->|uses| selector
-    consumer -->|uses| selector
+    page & consumer & service & action & selector -->|uses| selector
     page -->|navigates| page
-    consumer -->|builds| consumer
-    consumer -->|builds| service
+    page & consumer -->|builds| consumer & service
+    substate -.- field
 ```
 
-| edge | is |
-| --- | --- |
-| `writes` | an action's `copyWith` — `via` names the field, `session.token` |
-| `dispatches` | from a page, an action, or a service |
-| `navigates` | `GoAction.push`/`pop` |
-| `reads` | a selector, an action, a connector or the persistor on a substate — `via` names the field read, or the slice when all of it is |
-| `waitsFor` | `isWaitingForType<X>()` |
-| `restores` | the persistor rebuilding a substate on boot |
-| `uses` | a connector, action or selector calling a selector |
-| `builds` | a file constructing a connector or a service dispatcher |
+| edge | from → to | is |
+| --- | --- | --- |
+| `dispatches` | page, consumer, service, action → action | `dispatch(…)`, `dispatchAndWait(…)` and the rest, of an action class |
+| `writes` | action → substate | an action's `copyWith` — `via` names the field, `session.token` |
+| `restores` | persistor → substate | the persistor rebuilding a substate on boot, without an action |
+| `reads` | selector, action, page, consumer, service, persistor → substate | a selector's body, or a direct `state.…` read — `via` names the field, or the slice when all of it is read |
+| `waitsFor` | selector → action | `isWaitingForType<X>()` |
+| `uses` | page, consumer, service, action, selector → selector | a selector called — the only edge into one |
+| `navigates` | page → page | `GoAction.push`/`pop` |
+| `builds` | page, consumer → consumer, service | a file constructing a connector or a service dispatcher |
+
+A `field` is never among the nodes: it is the `via` of the edges into its
+substate, and a kind only so the orphan list can name one (`field:setup.agentErrorOn`).
 
 A node id is `<kind>:<name>`: `substate:session`,
 `action:logIn.SetEmailAction`, `page:logIn`, `selector:SelectLogIn.isWaiting`,
