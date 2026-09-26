@@ -542,6 +542,22 @@ void main() {
       expect(docs.check(), isEmpty);
     });
 
+    test('the page document is the exported page, from its flow alone', () {
+      // What `flow <page> --doc` prints for the editor: the file `--md`
+      // commits, without the export marker and the link to an index that is
+      // not beside it — rendered from the one page's flow, with no map.
+      final ws = _workspace();
+      final map = RouteMapReader(ws).read();
+      final docs = FlowDocs(ws);
+      final exported = docs.render(map)['logIn.md']!;
+      expect(
+        exported
+            .replaceFirst('${FlowDocs.marker}\n\n', '')
+            .replaceFirst('\n[← all flows](README.md)\n', ''),
+        docs.pageDocument(map.flows['logIn']!),
+      );
+    });
+
     test('a hand-written file in docs/flows is never touched', () {
       final ws = _workspace();
       final docs = FlowDocs(ws)..write();

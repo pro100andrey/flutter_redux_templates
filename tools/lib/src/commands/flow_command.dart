@@ -161,17 +161,7 @@ class FlowCommand extends Command<int> with NameArg {
       // renderer, so what the editor shows and what the repo commits cannot
       // say different things — and the empty and untraced cases below are
       // already its business to word.
-      final map = RouteMapReader(workspace).read();
-      final node = map.pages.firstWhere(
-        (n) => n.page == artifact.name.camel,
-        orElse: () => PageNode(
-          page: artifact.name.camel,
-          routeType: '${artifact.name.pascal}Route',
-          pageClass: artifact.pageClass,
-          connectorFile: connector.path,
-        ),
-      );
-      console.out.write(FlowDocs(workspace).pageDocument(node, flow));
+      console.out.write(FlowDocs(workspace).pageDocument(flow));
       return 0;
     }
 

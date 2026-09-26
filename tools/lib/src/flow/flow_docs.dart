@@ -69,7 +69,7 @@ class FlowDocs {
       'README.md': _index(routeMap),
       for (final node in routeMap.pages)
         if (routeMap.flows[node.page] case final flow?)
-          '${node.page}.md': _page(node, flow),
+          '${node.page}.md': _page(flow),
     };
   }
 
@@ -202,10 +202,12 @@ class FlowDocs {
 
   /// The page's document as the editor shows it: no export marker, and no
   /// link to an index that is not there.
-  String pageDocument(PageNode node, PageFlow flow) =>
-      _page(node, flow, standalone: true);
+  ///
+  /// The page's own flow is all it reads — its page class and connector file
+  /// are on it — so one page's document costs one page's read, not the map's.
+  String pageDocument(PageFlow flow) => _page(flow, standalone: true);
 
-  String _page(PageNode node, PageFlow flow, {bool standalone = false}) {
+  String _page(PageFlow flow, {bool standalone = false}) {
     final b = StringBuffer();
     if (!standalone) {
       b
@@ -213,9 +215,9 @@ class FlowDocs {
         ..writeln();
     }
     b
-      ..writeln('# ${node.pageClass}')
+      ..writeln('# ${flow.pageClass}')
       ..writeln()
-      ..writeln('`${_rel(node.connectorFile ?? '')}`')
+      ..writeln('`${_rel(flow.connectorFile ?? '')}`')
       ..writeln();
     final index = standalone ? '' : '\n[← all flows](README.md)\n';
 
