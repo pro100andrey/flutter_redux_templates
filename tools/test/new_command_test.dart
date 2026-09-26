@@ -119,8 +119,21 @@ void main() {
       ('theme-extension', '11\nspacing\nn\n', 'add-theme-extension spacing'),
     ];
 
+    // A connector builds a widget that exists, so that entry has one to find.
+    const before = <String, List<String>>{
+      'connector': ['add-widget', 'avatar', '-k', 'view', '--dir', 'cards'],
+    };
+
     for (final (entry, input, line) in entries) {
       test(entry, () async {
+        if (before[entry] case final seed?) {
+          final seeded = await runInProcess(fx, seed);
+          expect(
+            seeded.exitCode,
+            0,
+            reason: '${seeded.stdout}\n${seeded.stderr}',
+          );
+        }
         final r = await runInProcess(fx, ['new'], input: input);
 
         expect(r.exitCode, 0, reason: '${r.stdout}\n${r.stderr}');
