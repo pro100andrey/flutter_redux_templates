@@ -77,9 +77,9 @@ class UpgradeCommand extends Command<int> {
           jsonEncode({'status': 'failed', 'message': e.message}),
         );
       } else {
-        console.err.writeln('frx: ${e.message}');
+        console.err.writeln('✗ ${e.message}');
       }
-      return 1;
+      return exitFailure;
     }
 
     if (json) {
@@ -89,13 +89,15 @@ class UpgradeCommand extends Command<int> {
     }
 
     // `--check` reports through the exit code as well as the text, so it can
-    // gate a command without being parsed: 0 when there is nothing to do, 1
-    // when there is. Without `--check` an upgrade is the work, not the news,
-    // and a successful one exits 0.
+    // gate a command without being parsed: 0 when there is nothing to do,
+    // [exitFound] when there is. Without `--check` an upgrade is the work, not
+    // the news, and a successful one exits 0. A refusal or a failure is
+    // [exitFailure] either way, so "an update is available" is never confused
+    // with "could not find out".
     if (check && result.status == .available) {
       return exitFound;
     }
-    return result.status == .refused ? 1 : 0;
+    return result.status == .refused ? exitFailure : 0;
   }
 
   void _report(UpgradeResult result) {
