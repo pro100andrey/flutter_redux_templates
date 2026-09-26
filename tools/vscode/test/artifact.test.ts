@@ -9,7 +9,7 @@ import * as assert from 'node:assert';
 import artifact = require('../src/commands/artifact');
 import frx = require('../src/frx');
 import plan = require('../src/plan_view');
-import ui = require('../src/ui');
+import project = require('../src/project');
 import type { RunResult } from '../src/frx';
 
 const PLAN = JSON.stringify({
@@ -23,7 +23,7 @@ const APPLIED = PLAN.replace('"applied":false', '"applied":true');
 function script(answers: RunResult[], go = true) {
   const runs: string[][] = [];
   const asked: string[] = [];
-  stub(ui, 'resolveTarget', async () => ({ inv: FAKE_INV, targetDir: '/p' }));
+  stub(project, 'resolveTarget', async () => ({ inv: FAKE_INV, targetDir: '/p' }));
   stub(frx, 'runWithProgress', async (_t: string, _i: unknown, args: string[]) => {
     runs.push(args);
     return answers.shift() ?? { code: 0, stdout: APPLIED, stderr: '' };

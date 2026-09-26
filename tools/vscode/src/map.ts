@@ -42,6 +42,7 @@ import * as vscode from 'vscode';
 import type { NodeKind } from './generated/contract';
 import * as frx from './frx';
 import * as paths from './paths';
+import * as project from './project';
 import * as queries from './queries';
 import { nesting, orderColumns } from './layout';
 import type { AppGraph, GraphNode } from './queries';
@@ -59,16 +60,9 @@ let panel: vscode.WebviewPanel | null = null;
 
 /** Open (or reveal) the FRX Map and draw the current structure. */
 export async function showMap(context: vscode.ExtensionContext): Promise<void> {
-  const root = paths.findWorkspaceRoot();
-  if (!root) {
-    vscode.window.showErrorMessage('FRX: open the monorepo to see the map.');
-    return;
-  }
-  const inv = await frx.resolveFrx(context, root);
-  if (!inv) {
-    vscode.window.showErrorMessage('FRX: could not find the `frx` CLI.');
-    return;
-  }
+  const target = await project.resolveTarget(context, paths.findWorkspaceRoot());
+  if (!target) return;
+  const { inv, targetDir: root } = target;
 
   const view = (panel ??= openPanel(context));
 

@@ -2,6 +2,7 @@ import { fakeFrx, reset, stub, vscode } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
 import frx = require('../src/frx');
+import project = require('../src/project');
 import queries = require('../src/queries');
 import ui = require('../src/ui');
 
@@ -257,7 +258,7 @@ test('resolveOrExplain: comes back null without waiting for the notification to 
   let timer: NodeJS.Timeout | undefined;
   try {
     const outcome = await Promise.race([
-      ui.resolveOrExplain({} as any, '/r'),
+      project.resolveOrExplain({} as any, '/r'),
       new Promise((resolve) => (timer = setTimeout(() => resolve('still waiting'), 200))),
     ]);
     // Every command's promise held open until a click was how the integration

@@ -10,9 +10,9 @@ import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 import paths = require('../src/paths');
-import ui = require('../src/ui');
+import project = require('../src/project');
 
-function project(): string {
+function aProject(): string {
   const root = fs.mkdtempSync(path.join(os.tmpdir(), 'frx_target_'));
   fs.writeFileSync(path.join(root, 'pubspec.yaml'), 'name: r\nworkspace:\n  - app\n');
   const router = path.join(root, 'app', 'lib', 'navigation', 'app_router.dart');
@@ -39,29 +39,29 @@ function editing(file: string | undefined): void {
 afterEach(() => editing(undefined));
 
 test('a project that is not the first folder is still the one commands act on', () => {
-  const mono = project();
+  const mono = aProject();
   open(plain(), mono);
 
-  assert.strictEqual(ui.commandProject(undefined), mono);
-  assert.strictEqual(ui.commandProject(undefined), paths.findWorkspaceRoot(), 'the same one the tree shows');
+  assert.strictEqual(project.commandProject(undefined), mono);
+  assert.strictEqual(project.commandProject(undefined), paths.findWorkspaceRoot(), 'the same one the tree shows');
 });
 
 test('with two projects open, the active editor decides', () => {
-  const a = project();
-  const b = project();
+  const a = aProject();
+  const b = aProject();
   open(a, b);
   editing(path.join(b, 'app', 'lib', 'navigation', 'app_router.dart'));
 
-  assert.strictEqual(ui.commandProject(undefined), b);
+  assert.strictEqual(project.commandProject(undefined), b);
 });
 
 test('with two projects and no editor in either, the window\'s project', () => {
-  const a = project();
-  const b = project();
+  const a = aProject();
+  const b = aProject();
   open(a, b);
   editing(path.join(os.tmpdir(), 'scratch.dart'));
 
-  assert.strictEqual(ui.commandProject(undefined), paths.findWorkspaceRoot());
+  assert.strictEqual(project.commandProject(undefined), paths.findWorkspaceRoot());
 });
 
 test('no project anywhere is null, and resolveTarget says so', async () => {
@@ -69,7 +69,7 @@ test('no project anywhere is null, and resolveTarget says so', async () => {
   const errors: string[] = [];
   stub(vscode.window, 'showErrorMessage', async (m: string) => void errors.push(m));
 
-  assert.strictEqual(ui.commandProject(undefined), null);
-  assert.strictEqual(await ui.resolveTarget({} as any, undefined), null);
+  assert.strictEqual(project.commandProject(undefined), null);
+  assert.strictEqual(await project.resolveTarget({} as any, undefined), null);
   assert.match(errors[0] ?? '', /no frx project here/);
 });

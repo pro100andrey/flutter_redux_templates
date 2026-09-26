@@ -23,6 +23,7 @@ import type { App } from '../app';
 import * as cursor from '../cursor';
 import * as frx from '../frx';
 import * as plan from '../plan_view';
+import * as project from '../project';
 import * as queries from '../queries';
 import { buildFlag } from '../scaffold';
 import * as ui from '../ui';
@@ -88,7 +89,7 @@ export interface ArtifactArg {
  * other kind is reached by typing its name, which is why the CLI auto-detects.
  */
 export async function removeArtifact(app: App, arg?: ArtifactArg): Promise<void> {
-  const target = await ui.resolveTarget(app.context, undefined);
+  const target = await project.resolveTarget(app.context);
   if (!target) return;
   const { inv, targetDir } = target;
 
@@ -148,7 +149,7 @@ export async function removeArtifact(app: App, arg?: ArtifactArg): Promise<void>
  * answer for the palette.
  */
 export async function renameArtifact(app: App, arg?: ArtifactArg): Promise<void> {
-  const target = await ui.resolveTarget(app.context, undefined);
+  const target = await project.resolveTarget(app.context);
   if (!target) return;
   const { inv, targetDir } = target;
 
@@ -214,7 +215,7 @@ interface Destructive {
  * changeset; the apply runs `--json` too, so what ran can be compared with what
  * was shown (see [reportApplied]).
  */
-async function previewAndApply(app: App, target: ui.Target, d: Destructive): Promise<void> {
+async function previewAndApply(app: App, target: project.Target, d: Destructive): Promise<void> {
   const { inv, targetDir } = target;
   // Quiet: the changeset is shown as a plan, not read off the channel.
   const preview = await frx.runWithProgress(

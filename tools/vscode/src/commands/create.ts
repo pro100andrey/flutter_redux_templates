@@ -7,6 +7,7 @@ import * as vscode from 'vscode';
 import { KINDS, LAYOUT, PACKAGES, type Kind, type PackageDir } from '../generated/contract';
 
 import type { App } from '../app';
+import * as project from '../project';
 import * as queries from '../queries';
 import * as scaffold from '../scaffold';
 import * as ui from '../ui';
@@ -49,7 +50,7 @@ function picks<K extends string>(
 
 
 export async function addSubstate(app: App): Promise<void> {
-  const target = await ui.resolveTarget(app.context, undefined);
+  const target = await project.resolveTarget(app.context);
   if (!target) return;
   const { inv, targetDir } = target;
 
@@ -80,7 +81,7 @@ export async function addSubstate(app: App): Promise<void> {
 }
 
 export async function addPage(app: App): Promise<void> {
-  const target = await ui.resolveTarget(app.context, undefined);
+  const target = await project.resolveTarget(app.context);
   if (!target) return;
   const { inv, targetDir } = target;
 
@@ -123,7 +124,7 @@ export async function addPage(app: App): Promise<void> {
  * sides are picked from `list-routes` rather than typed.
  */
 export async function addNav(app: App): Promise<void> {
-  const target = await ui.resolveTarget(app.context, undefined);
+  const target = await project.resolveTarget(app.context);
   if (!target) return;
   const { inv, targetDir } = target;
 
@@ -163,7 +164,7 @@ export async function addNav(app: App): Promise<void> {
  * (from a tree substate item) skips the substate prompt.
  */
 export async function addAction(app: App, presetState?: string): Promise<void> {
-  const target = await ui.resolveTarget(app.context, undefined);
+  const target = await project.resolveTarget(app.context);
   if (!target) return;
   const { inv, targetDir } = target;
 
@@ -214,7 +215,7 @@ interface SetterPick extends vscode.QuickPickItem {
  * `presetState` (from the state-file lens) skips the substate prompt.
  */
 export async function addField(app: App, presetState?: string): Promise<void> {
-  const target = await ui.resolveTarget(app.context, undefined);
+  const target = await project.resolveTarget(app.context);
   if (!target) return;
   const { inv, targetDir } = target;
 
@@ -285,7 +286,7 @@ export async function addField(app: App, presetState?: string): Promise<void> {
  * `presetState` (from a lens/tree) skips the substate prompt.
  */
 export async function addSelector(app: App, presetState?: string): Promise<void> {
-  const target = await ui.resolveTarget(app.context, undefined);
+  const target = await project.resolveTarget(app.context);
   if (!target) return;
   const { inv, targetDir } = target;
 
@@ -322,7 +323,7 @@ export async function addSelector(app: App, presetState?: string): Promise<void>
 
 /** Scaffold a tab flow: shell name + a comma-separated list of tab pages. */
 export async function addTabs(app: App): Promise<void> {
-  const target = await ui.resolveTarget(app.context, undefined);
+  const target = await project.resolveTarget(app.context);
   if (!target) return;
   const { inv, targetDir } = target;
 
@@ -470,7 +471,7 @@ const PACKAGE_KINDS: PackagePick[] = PACKAGES.map((p) => ({
  * resolved until `pub get` runs, which is what the closing message says.
  */
 export async function addPackage(app: App): Promise<void> {
-  const target = await ui.resolveTarget(app.context, undefined);
+  const target = await project.resolveTarget(app.context);
   if (!target) return;
   const { inv, targetDir } = target;
 
@@ -509,7 +510,7 @@ export async function addPackage(app: App): Promise<void> {
 
 /** Runs a name-only scaffolder (with an optional serialization prompt for models). */
 async function runSimpleScaffold(app: App, spec: ScaffoldSpec): Promise<void> {
-  const target = await ui.resolveTarget(app.context, undefined);
+  const target = await project.resolveTarget(app.context);
   if (!target) return;
   const { inv, targetDir } = target;
 

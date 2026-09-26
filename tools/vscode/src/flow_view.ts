@@ -14,8 +14,8 @@
 import * as vscode from 'vscode';
 
 import * as frx from './frx';
-import type { Invocation } from './frx';
 import * as paths from './paths';
+import * as project from './project';
 import * as queries from './queries';
 import * as ui from './ui';
 
@@ -39,20 +39,20 @@ export async function showFlow(
   context: vscode.ExtensionContext,
   page: string | undefined,
 ): Promise<void> {
-  const ready = await _resolve(context, 'diagram a flow');
+  const ready = await project.resolveTarget(context, paths.findWorkspaceRoot());
   if (!ready) return;
 
-  const target = page ?? (await ui.pickPage(ready.inv, ready.root, 'Flow — page'));
+  const target = page ?? (await ui.pickPage(ready.inv, ready.targetDir, 'Flow — page'));
   if (!target) return;
 
   // The CLI's own document for the page, which draws a large page in pieces
   // and adds the interaction table; the bare diagram when the CLI is too old
   // to have it.
-  const doc = await queries.flowDoc(ready.inv, target, ready.root);
+  const doc = await queries.flowDoc(ready.inv, target, ready.targetDir);
   if (doc === null) return _explain(`could not diagram "${target}"`);
   if (doc !== undefined) return _preview(context, doc);
 
-  const diagram = await queries.flow(ready.inv, target, ready.root);
+  const diagram = await queries.flow(ready.inv, target, ready.targetDir);
   if (diagram === null) return _explain(`could not diagram "${target}"`);
 
   await _preview(context, buildMarkdown(diagram, `${target} — use cases`));
@@ -60,27 +60,13 @@ export async function showFlow(
 
 /** Show the app-wide navigation map: every route and the hops between them. */
 export async function showRoutes(context: vscode.ExtensionContext): Promise<void> {
-  const ready = await _resolve(context, 'map the navigation');
+  const ready = await project.resolveTarget(context, paths.findWorkspaceRoot());
   if (!ready) return;
 
-  const diagram = await queries.routeMap(ready.inv, ready.root);
+  const diagram = await queries.routeMap(ready.inv, ready.targetDir);
   if (diagram === null) return _explain('could not read the navigation map');
 
   await _preview(context, buildMarkdown(diagram, 'Navigation map'));
-}
-
-/** The workspace root + resolved frx invocation, or null (having explained). */
-async function _resolve(
-  context: vscode.ExtensionContext,
-  what: string,
-): Promise<{ inv: Invocation; root: string } | null> {
-  const root = paths.findWorkspaceRoot();
-  if (!root) {
-    vscode.window.showErrorMessage(`FRX: open the monorepo to ${what}.`);
-    return null;
-  }
-  const inv = await ui.resolveOrExplain(context, root);
-  return inv ? { inv, root } : null;
 }
 
 /** Surface the CLI's own message from the output channel when frx failed. */

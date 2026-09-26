@@ -8,6 +8,7 @@ import * as vscode from 'vscode';
 import * as diag from './diagnostics';
 import * as frx from './frx';
 import { EXIT } from './generated/contract';
+import * as project from './project';
 import * as queries from './queries';
 import type { DoctorFinding } from './queries';
 import * as ui from './ui';
@@ -138,9 +139,15 @@ export class FrxDoctor {
     this._status.show();
   }
 
-  /** Run `frx doctor` and reveal its findings in the FRX output channel. */
+  /**
+   * Run `frx doctor` and reveal its findings in the FRX output channel.
+   *
+   * On this audit's own project, not the active editor's: the findings it
+   * re-mirrors are this one's, and with two projects open "Doctor — fix" could
+   * repair the one being edited and then re-audit the other.
+   */
   async run(): Promise<void> {
-    const target = await ui.resolveTarget(this._context, undefined);
+    const target = await project.resolveTarget(this._context, this._root);
     if (!target) return;
     const { inv, targetDir } = target;
 
@@ -150,9 +157,9 @@ export class FrxDoctor {
     this._onChange(); // mirror the same findings into the Problems panel
   }
 
-  /** Run `frx doctor --fix` (from a Problems-panel quick-fix), then re-audit. */
+  /** Run `frx doctor --fix` (from a Problems-panel quick-fix), then re-audit — see [run] for which project. */
   async fix(): Promise<void> {
-    const target = await ui.resolveTarget(this._context, undefined);
+    const target = await project.resolveTarget(this._context, this._root);
     if (!target) return;
     const { inv, targetDir } = target;
 

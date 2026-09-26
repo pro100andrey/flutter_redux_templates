@@ -1,29 +1,17 @@
-// The extension's shared user-interaction helpers: the prompts, confirmations,
-// error surfacing, and "which folder / which frx" resolution that every command
-// repeats. Command code composes these instead of re-writing the same input
-// boxes and error dialogs. Depends on the CLI adapter (frx); knows nothing about
+// The extension's shared user-interaction helpers: the prompts, pickers,
+// confirmations and error surfacing every command repeats. Command code composes
+// these instead of re-writing the same input boxes and error dialogs. Which
+// project and which frx a command acts with is project.ts. Knows nothing about
 // the settings or the extension's mutable state (watch, tree) — the two settings
 // it used to read went with the confirmation helper and the open-after-create
 // gate.
 import * as vscode from 'vscode';
 
-import { KINDS, LAYOUT, MARKER_PATH } from './generated/contract';
+import { KINDS, LAYOUT } from './generated/contract';
 import * as frx from './frx';
 import type { Invocation, RunResult } from './frx';
 import * as naming from './naming';
-import * as paths from './paths';
 import * as queries from './queries';
-import * as versions from './upgrade_check';
-
-/**
- * Where "Install frx" sends someone who has the extension and no CLI.
- *
- * The repository's install section rather than the latest release page: it
- * carries the one-line installer for all three platforms, and it keeps working
- * when the release the user would have landed on is superseded.
- */
-const INSTALL_DOCS_URL =
-  'https://github.com/pro100andrey/flutter_redux_templates#install-the-frx-cli';
 
 /**
  * The kinds `frx remove --kind` accepts, in its order.
@@ -65,106 +53,6 @@ export interface PickedArtifact {
  */
 interface PickRow extends vscode.QuickPickItem {
   frxKind?: ListedKind;
-}
-
-/**
- * The project a command acts on, or null when the workspace holds none.
- *
- * In order: the one the command was invoked on (a clicked folder or file); the
- * one the active editor's file belongs to; and otherwise the window's project —
- * the one the tree, the audit and the watch are about (`findWorkspaceRoot`).
- *
- * **Never "the first workspace folder".** That was the fallback, and it is the
- * one folder nothing else in the extension reads: with the folders `[other,
- * mono]` every command failed "no frx project here" beside a tree that was
- * showing `mono`, and with two projects open every command answered "right-click
- * inside the one you mean" — a context menu the extension does not contribute.
- * The active editor comes first because a command run while editing a file of
- * one project is about that project; with no editor, a command acts on what the
- * tree is showing, so the two cannot disagree about which app is "here".
- */
-export function commandProject(uri: vscode.Uri | undefined): string | null {
-  if (uri) return paths.projectRootFor(uri.fsPath);
-  const editing = vscode.window.activeTextEditor?.document.uri;
-  if (editing?.scheme === 'file') {
-    const own = paths.projectRootFor(editing.fsPath);
-    if (own) return own;
-  }
-  return paths.findWorkspaceRoot();
-}
-
-/** A project to act on, and the frx to act on it with. */
-export interface Target {
-  inv: Invocation;
-  targetDir: string;
-}
-
-/**
- * The command preamble every scaffolder repeats: resolve the target *project*,
- * then resolve frx (explaining the failure). Returns `{ inv, targetDir }` ready
- * to run, or null when there's no project or frx is unavailable (a message was
- * already shown).
- *
- * `targetDir` is the project root, not a folder the command was invoked on.
- * The CLI's `--root` only walks *up*, so a directory above the project — a
- * repository where the template was unpacked into a subdirectory — failed every
- * command with "not inside a frx project". See [commandProject] for which one.
- */
-export async function resolveTarget(
-  context: vscode.ExtensionContext,
-  uri: vscode.Uri | undefined,
-): Promise<Target | null> {
-  const targetDir = commandProject(uri);
-  if (!targetDir) {
-    vscode.window.showErrorMessage(
-      vscode.workspace.workspaceFolders?.length
-        ? `FRX: no frx project here (looked for ${MARKER_PATH}).`
-        : 'FRX: open a folder with a frx project first.',
-    );
-    return null;
-  }
-  const inv = await resolveOrExplain(context, targetDir);
-  if (!inv) return null;
-  return { inv, targetDir };
-}
-
-/** Resolve frx, or show an actionable error and return null. */
-export async function resolveOrExplain(
-  context: vscode.ExtensionContext,
-  targetDir: string,
-): Promise<Invocation | null> {
-  const inv = await frx.resolveFrx(context, targetDir);
-  if (inv) {
-    // Said, not awaited: a mismatch is worth a warning, never a wait.
-    void versions.noteCompatibility(context, inv);
-    return inv;
-  }
-  // The install instruction leads with the download, not `dart install .`:
-  // someone who got here from the Marketplace has the extension and no checkout,
-  // and being told to run a command inside a directory they do not have is a
-  // dead end. Contributors already know the other way.
-  //
-  // Said, not awaited. A notification that offers buttons stays up until it is
-  // answered, and the promise behind it stays pending for as long as it does;
-  // the answer here is null either way, so there is nothing to wait for.
-  // Awaiting it held every command's promise open until a click — invisible in
-  // the editor, and how `frx.doctor` ran out the integration test's 60s on a
-  // runner with neither a binary nor a dart to `dart run` with.
-  void vscode.window
-    .showErrorMessage(
-      'FRX: could not find the `frx` CLI. Install it, set `frx.path`, or open the ' +
-        'monorepo so its tools/ package is reachable.',
-      'Install frx',
-      'Open Settings',
-    )
-    .then((pick) => {
-      if (pick === 'Install frx') {
-        vscode.env.openExternal(vscode.Uri.parse(INSTALL_DOCS_URL));
-      } else if (pick === 'Open Settings') {
-        vscode.commands.executeCommand('workbench.action.openSettings', 'frx.path');
-      }
-    });
-  return null;
 }
 
 /**
