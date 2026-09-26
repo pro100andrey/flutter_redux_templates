@@ -231,7 +231,7 @@ async function previewAndApply(app: App, target: project.Target, d: Destructive)
   // Not found (exit 70) or another failure — surface the message, don't confirm.
   if (preview.code !== 0) {
     frx.output().show(true);
-    const msg = (preview.stderr || preview.stdout || '').trim().split('\n').pop();
+    const msg = ui.reasonLines(preview).pop();
     vscode.window.showWarningMessage(`FRX: ${msg || `nothing to do for ${d.heading}.`}`);
     return;
   }

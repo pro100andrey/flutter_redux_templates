@@ -109,6 +109,26 @@ test('a build that fails after the apply is reported with it, and the tree still
   assert.strictEqual(a.refreshes, 1);
 });
 
+test('a refused rename says why, not the usage footer after the reason', async () => {
+  buildMode('never');
+  script([
+    {
+      code: 64,
+      stdout: '',
+      stderr:
+        '"registration" is both a substate and a page. Disambiguate with --kind substate|page.\n\n' +
+        'Usage: frx rename <old> <new> [arguments]\n-h, --help    Print this usage information.\n\n' +
+        'Run "frx help" to see global options.\n',
+    },
+  ]);
+  const warnings: string[] = [];
+  stub(vscode.window, 'showWarningMessage', async (m: string) => void warnings.push(m));
+  await artifact.renameArtifact(app(), { name: 'registration', newName: 'signUp' });
+  assert.deepStrictEqual(warnings, [
+    'FRX: "registration" is both a substate and a page. Disambiguate with --kind substate|page.',
+  ]);
+});
+
 test("a tree row's inline actions act on the row's project, not the active editor's", async () => {
   // With the session on A and a file of B in the editor, Remove on A's `home`
   // ran `remove home --root B`.

@@ -272,3 +272,27 @@ test('resolveOrExplain: comes back null without waiting for the notification to 
     clearTimeout(timer);
   }
 });
+
+test('reasonLines: a usage error is its reason, not the usage block after it', () => {
+  // A rename refused as ambiguous said only 'Run "frx help" to see global options.'
+  const stderr = [
+    '"registration" is both a substate and a page. Disambiguate with --kind substate|page.',
+    '',
+    'Usage: frx rename <old> <new> [arguments]',
+    '-h, --help    Print this usage information.',
+    '    --kind    Which artifact to rename.',
+    '',
+    'Run "frx help" to see global options.',
+    '',
+  ].join('\n');
+  assert.deepStrictEqual(ui.reasonLines({ code: 64, stdout: '', stderr }), [
+    '"registration" is both a substate and a page. Disambiguate with --kind substate|page.',
+  ]);
+});
+
+test('reasonLines: any other failure keeps its lines, last the most telling', () => {
+  const stderr = '  applying…\n✗ Substate "cart" not found.\n';
+  assert.deepStrictEqual(ui.reasonLines({ code: 70, stdout: '', stderr }), ['applying…', '✗ Substate "cart" not found.']);
+  assert.deepStrictEqual(ui.reasonLines({ code: 70, stdout: 'only stdout\n', stderr: '' }), ['only stdout']);
+  assert.deepStrictEqual(ui.reasonLines({ code: 1, stdout: '', stderr: '' }), []);
+});

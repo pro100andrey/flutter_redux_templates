@@ -334,8 +334,30 @@ export async function open(file: string | null | undefined): Promise<void> {
 /** Report a failed run, surfacing the output channel. */
 export function fail(res: RunResult): void {
   frx.output().show(true);
-  const detail = (res.stderr || res.stdout || '').trim().split('\n').slice(-3).join(' ');
+  const detail = reasonLines(res).slice(-3).join(' ');
   vscode.window.showErrorMessage(`FRX failed (exit ${res.code}). ${detail}`.trim());
+}
+
+/**
+ * The lines of a failed run's output that say why, last the most telling.
+ *
+ * Not simply the last lines. A usage error prints its reason, a blank line,
+ * and then the usage block `package:args` appends — `Usage: frx rename …`,
+ * the options, and `Run "frx help" to see global options.` — so the last line,
+ * which is all a message has room for, was that footer: a rename refused as
+ * ambiguous said only to run `frx help`. So when there is a usage block the
+ * reason is the paragraph before it, and a footer on its own is dropped too.
+ */
+export function reasonLines(res: RunResult): string[] {
+  const lines = (res.stderr || res.stdout || '').split('\n').map((l) => l.trim());
+  let said = lines;
+  const usage = lines.findIndex((l) => l.startsWith('Usage: '));
+  if (usage >= 0) {
+    const start = lines.findIndex((l) => l !== '');
+    const end = lines.indexOf('', start);
+    said = lines.slice(start, end >= 0 && end < usage ? end : usage);
+  }
+  return said.filter((l) => l !== '' && !/^Run ".+ help" to see/.test(l));
 }
 
 /**
