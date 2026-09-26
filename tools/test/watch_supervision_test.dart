@@ -157,6 +157,74 @@ void main() {
     });
   });
 
+  group('the signals this process receives', () {
+    // `_stop` interrupts the child's whole group when we lead it, and we are
+    // in that group: every stop sends *us* a SIGINT too. Counted as a key
+    // press, one SIGTERM plus one real Ctrl-C — or two SIGTERMs — reached the
+    // escape hatch, and the second stop sent build_runner the second SIGINT it
+    // treats as a hard exit.
+    late int stops;
+    late int giveUps;
+    late SignalPolicy policy;
+
+    setUp(() {
+      stops = 0;
+      giveUps = 0;
+      policy = SignalPolicy(
+        stop: () async => stops++,
+        giveUp: () => giveUps++,
+      );
+    });
+
+    test('one Ctrl-C lets the watch drain', () {
+      policy.interrupt();
+      expect(giveUps, 0);
+    });
+
+    test('a second Ctrl-C is the way out of a wedged watch', () {
+      policy
+        ..interrupt()
+        ..interrupt();
+      expect(giveUps, 1);
+    });
+
+    test('a stop asked for twice is carried out once', () async {
+      final first = policy.terminate();
+      final second = policy.terminate();
+      await Future.wait([first, second]);
+      expect(stops, 1, reason: 'a second group SIGINT hard-exits build_runner');
+      expect(identical(first, second), isTrue);
+    });
+
+    test('the interrupt a stop sends ourselves is not a key press', () async {
+      await policy.terminate();
+      policy
+        ..interrupt() // our own, from `kill -INT -<group>`
+        ..interrupt(); // a real Ctrl-C while the drain runs
+      expect(
+        giveUps,
+        0,
+        reason: 'the drain is bounded by drainTimeout; nothing to escape',
+      );
+    });
+
+    test('a Ctrl-C before the stop does not combine with its echo', () async {
+      policy.interrupt(); // the user's, which the tty sent the child too
+      await policy.terminate();
+      policy.interrupt(); // the stop's own
+      expect(giveUps, 0);
+    });
+  });
+
+  test('the Windows reaper takes down the tree, not just the launcher', () {
+    // `Stop-Process -Id <launcher>` ended `dart` and left the build script it
+    // runs as a child — the orphan this module exists to prevent.
+    final script = WatchSupervision.windowsReaper(selfPid: 100, childPid: 101);
+    expect(script, contains('Wait-Process -Id 100'));
+    expect(script, contains('taskkill /PID 101 /T /F'));
+    expect(script, isNot(contains('Stop-Process')));
+  });
+
   test('a dart that cannot be started is a refusal, not a crash', () async {
     // A Flutter-only Windows install puts `dart.bat` on PATH, which
     // `CreateProcess` cannot start: `frx watch` died on a stack trace there.

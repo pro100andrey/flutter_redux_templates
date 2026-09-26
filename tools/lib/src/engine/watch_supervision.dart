@@ -98,29 +98,31 @@ abstract final class WatchSupervision {
   /// `await proc.exitCode` never completes, and every Ctrl-C is absorbed. The
   /// old unsupervised path at least let the first one through. Counting them
   /// keeps the graceful first press and restores the way out.
+  ///
+  /// What each signal *means* is [SignalPolicy]'s; this only connects it to
+  /// the process's real signals.
   static List<StreamSubscription<ProcessSignal>> _watchSignals(Process proc) {
-    final subs = <StreamSubscription<ProcessSignal>>[];
+    final policy = SignalPolicy(
+      stop: () => _stop(proc),
+      giveUp: () {
+        console.err.writeln(
+          '\n⚠ build_runner is not stopping — leaving it to the reaper.',
+        );
+        exit(130); // 128 + SIGINT, what a shell reports for an interrupted job
+      },
+    );
+    final subs = [
+      ProcessSignal.sigint.watch().listen((_) => policy.interrupt()),
+    ];
 
     void translate(ProcessSignal signal) {
       // `sigterm` cannot be watched on Windows; asking would throw.
       if (Platform.isWindows && signal != ProcessSignal.sigint) {
         return;
       }
-      subs.add(signal.watch().listen((_) => unawaited(_stop(proc))));
+      subs.add(signal.watch().listen((_) => unawaited(policy.terminate())));
     }
 
-    var interrupts = 0;
-    subs.add(
-      ProcessSignal.sigint.watch().listen((_) {
-        if (++interrupts < 2) {
-          return;
-        }
-        console.err.writeln(
-          '\n⚠ build_runner is not stopping — leaving it to the reaper.',
-        );
-        exit(130); // 128 + SIGINT, what a shell reports for an interrupted job
-      }),
-    );
     translate(ProcessSignal.sigterm);
     translate(ProcessSignal.sighup);
     return subs;
@@ -230,6 +232,19 @@ abstract final class WatchSupervision {
     }
   }
 
+  /// The reaper's script on Windows, where there is no process group to
+  /// signal and no `SIGINT` to send from outside.
+  ///
+  /// **The tree, not the pid.** [childPid] is the `dart` launcher (or the
+  /// `cmd.exe` running a `dart.bat`), and the build script runs under it as a
+  /// child: stopping the launcher alone leaves the script running with nobody
+  /// above it — the orphan this module exists to prevent. `taskkill /T` walks
+  /// the tree; `/F` because a console process cannot be asked to drain from
+  /// outside its console.
+  static String windowsReaper({required int selfPid, required int childPid}) =>
+      'Wait-Process -Id $selfPid -ErrorAction SilentlyContinue; '
+      'taskkill /PID $childPid /T /F';
+
   /// A detached process that outlives us and stops [childPid] once we are gone.
   ///
   /// The shape is build_runner's own — it starts exactly this one-liner for
@@ -253,7 +268,7 @@ abstract final class WatchSupervision {
         return await Process.start('powershell', [
           '-NoProfile',
           '-Command',
-          'Wait-Process -Id $pid; Stop-Process -Id $childPid -Force',
+          windowsReaper(selfPid: pid, childPid: childPid),
         ], mode: ProcessStartMode.detached);
       }
       return await Process.start('bash', [
@@ -264,6 +279,52 @@ abstract final class WatchSupervision {
       // No `bash` or no `powershell` on PATH. The watch still runs; it just
       // loses the one guard that covers a hard kill of this process.
       return null;
+    }
+  }
+}
+
+/// What the signals this process receives mean for the watch it supervises,
+/// apart from `ProcessSignal.watch()` so that a test can deliver them.
+///
+/// Public for the reason [WatchSupervision.signalPlan] is: which signal is
+/// counted, and how often a stop runs, is the correctness question, and it is
+/// not observable from outside a process that has already exited.
+final class SignalPolicy {
+  SignalPolicy({required this.stop, required this.giveUp});
+
+  /// Drains the watch, then insists.
+  final Future<void> Function() stop;
+
+  /// Leaves the watch to the reaper and ends this process.
+  final void Function() giveUp;
+
+  Future<void>? _stopping;
+  var _interrupts = 0;
+
+  /// `SIGTERM` or `SIGHUP`: stop the watch — once, however often it is asked.
+  ///
+  /// A second stop would send the group a second `SIGINT`, which build_runner
+  /// treats as a hard `exit(2)`: the graceful drain the first one started,
+  /// thrown away by a supervisor that sent `SIGTERM` twice.
+  Future<void> terminate() => _stopping ??= stop();
+
+  /// `SIGINT`: the first lets the watch drain, the second gives up on it.
+  ///
+  /// **Ignored once a stop is under way.** [stop] interrupts the child's
+  /// whole process group when we lead it, and we are a member: the `SIGINT`
+  /// that arrives next is our own, and counted it would make one `SIGTERM`
+  /// and one real Ctrl-C — or two `SIGTERM`s — reach [giveUp]. Nothing is lost
+  /// by ignoring a real one then either: the escape hatch exists because a
+  /// wedged watch has no bound, and a stop has one —
+  /// [WatchSupervision.drainTimeout], then `KILL`. The signal is an event, so
+  /// it is handled after [terminate] has returned and never sees [_stopping]
+  /// unset.
+  void interrupt() {
+    if (_stopping != null) {
+      return;
+    }
+    if (++_interrupts >= 2) {
+      giveUp();
     }
   }
 }
