@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:path/path.dart' as p;
 
 import '../../ast/ast_edit.dart';
@@ -46,7 +45,7 @@ WritePlan writePlanOf(RenamePlan plan) {
   for (final f in FrxWorkspace(Directory(repoRoot)).sourceFiles()) {
     final original = sourceIndex.sourceOf(f);
     final planned = plan.rename.of(
-      parseString(content: original, throwIfDiagnostics: false).unit,
+      parseText(original),
       path: p.normalize(f.absolute.path),
     );
     var content = applyEdits(original, planned);

@@ -1,7 +1,5 @@
 import 'dart:io';
 
-import 'package:path/path.dart' as p;
-
 import '../util/casing.dart';
 import '../workspace/frx_workspace.dart';
 import 'artifact_files.dart';
@@ -333,11 +331,7 @@ class RemovableResolver {
     }
 
     final held =
-        dir
-            .listSync()
-            .whereType<File>()
-            .map((f) => p.relative(f.path, from: repo.root.path))
-            .toList()
+        dir.listSync().whereType<File>().map((f) => repo.rel(f.path)).toList()
           ..sort();
 
     return Found(

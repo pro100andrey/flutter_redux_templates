@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 import 'package:path/path.dart' as p;
@@ -195,7 +194,7 @@ Iterable<String> _namesIn(
   required List<FieldRename> slots,
   required List<RemovedMember> members,
 }) {
-  final unit = parseString(content: source, throwIfDiagnostics: false).unit;
+  final unit = parseText(source);
   final own = declaredNamesIn(unit);
   final named = <String>{};
   final read = <String>{};
