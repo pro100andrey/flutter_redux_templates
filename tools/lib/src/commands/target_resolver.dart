@@ -8,6 +8,7 @@ import '../routing/routes_source.dart';
 import '../util/casing.dart';
 import '../util/exit_codes.dart';
 import '../util/refusal.dart';
+import '../workspace/frx_workspace.dart';
 
 /// The result of resolving a name to a [ArtifactKind]: either a [kind], or an
 /// [error] message paired with the exit [code] the command should return —
@@ -40,14 +41,31 @@ class TargetResolver {
   /// The one place that still *walks* for these files rather than taking them
   /// from a resolved workspace, and it is asking a different question: not
   /// "where is this file inside the monorepo I have" but "is there a project of
-  /// either kind above me". A reader that already holds a workspace uses
-  /// `AppStateSource.of` / `RoutesSource.of`, which cannot answer with a file
-  /// outside it.
+  /// either kind above me" — `which` and completion, which hold no workspace.
+  /// A command that holds one uses [TargetResolver.of], which cannot answer
+  /// with a file outside it.
   factory TargetResolver.locate(String? root) => TargetResolver(
     _tryLocate(() => AppStateSource.locate(startDir: root)),
     _tryLocate(() => RoutesSource.locate(startDir: root)),
     origin: root,
   );
+
+  /// Both wiring sources of [repo], a workspace already resolved — what a
+  /// writing command holds, and must act on.
+  ///
+  /// Not [TargetResolver.locate] from the same `--root`: each source walks up
+  /// for its own marker, so in a project nested inside another — an `example/`
+  /// with a router and no `AppState` of its own — the walk for `app_state.dart`
+  /// climbed out of the root it had been handed, and `remove` deleted the
+  /// outer project's substate folder and edited its `AppState`.
+  factory TargetResolver.of(FrxWorkspace repo) {
+    final routes = RoutesSource.of(repo);
+    return TargetResolver(
+      _tryLocate(() => AppStateSource.of(repo)),
+      routes.file.existsSync() ? routes : null,
+      origin: repo.root.path,
+    );
+  }
 
   final AppStateSource? appState;
   final RoutesSource? routes;

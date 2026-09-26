@@ -124,7 +124,7 @@ class RemoveCommand extends WritingCommand with SelectorRemoval, FieldRemoval {
     // the wiring sources: a project with no router can still lose a field or
     // delete a model.
     late final name = requireName(results);
-    late final wiring = TargetResolver.locate(results['root'] as String?);
+    late final wiring = TargetResolver.of(repo);
     final onDisk = RemovableResolver(repo);
 
     final (kind, found) = forced == null

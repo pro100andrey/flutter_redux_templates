@@ -82,4 +82,49 @@ void main() {
     expect(r.stderr, contains('no AppState'));
     expect(r.stdout, isNot(contains('ghost')));
   });
+
+  test('remove acts on nothing outside the root it was given', () async {
+    // `remove` resolved the workspace from `--root` and then walked up again
+    // for `app_state.dart`: it deleted the outer `log_in/` and edited the
+    // outer `AppState`, and exited 0.
+    final appState = outer.read('business/lib/redux/app_state.dart');
+    final r = await runInProcess(outer, [
+      'remove',
+      'log_in',
+      '--kind',
+      'substate',
+      '--apply',
+      '--no-format',
+      '--root',
+      inner.path,
+    ]);
+    expect(r.exitCode, 70, reason: r.stdout);
+    expect(r.stderr, contains('app_state.dart'));
+    expect(outer.read('business/lib/redux/app_state.dart'), appState);
+    expect(
+      Directory(outer.path('business/lib/redux/log_in')).existsSync(),
+      isTrue,
+    );
+  });
+
+  test('rename acts on nothing outside the root it was given', () async {
+    // The same second walk, and with it gone a forced `--kind substate` in a
+    // project with no `AppState` dereferenced the missing source: a null
+    // check, a stack trace and exit 255 where `remove` refused.
+    final appState = outer.read('business/lib/redux/app_state.dart');
+    final r = await runInProcess(outer, [
+      'rename',
+      'log_in',
+      'session',
+      '--kind',
+      'substate',
+      '--apply',
+      '--no-format',
+      '--root',
+      inner.path,
+    ]);
+    expect(r.exitCode, 70, reason: r.stdout);
+    expect(r.stderr, contains('Could not locate app_state.dart'));
+    expect(outer.read('business/lib/redux/app_state.dart'), appState);
+  });
 }

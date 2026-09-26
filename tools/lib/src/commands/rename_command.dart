@@ -87,7 +87,7 @@ class RenameCommand extends WritingCommand {
       usageException('Old and new names are the same.');
     }
 
-    final resolver = TargetResolver.locate(results['root'] as String?);
+    final resolver = TargetResolver.of(repo);
     final resolution = resolver.resolve(
       oldName,
       forced: switch (results['kind']) {
@@ -125,11 +125,29 @@ class RenameCommand extends WritingCommand {
       }
     }
 
-    final repoRoot = (routes?.repoRoot ?? appState!.repoRoot).path;
+    // A forced `--kind` is not checked against the wiring, so the source it
+    // needs may be the one that is missing — refused the way `remove` refuses
+    // it, rather than dereferenced.
+    final repoRoot = repo.root.path;
     return writePlanOf(
       kind == .substate
-          ? _renameSubstate(oldName, newName, appState!, repoRoot)
-          : _renamePage(oldName, newName, routes!, repoRoot),
+          ? _renameSubstate(
+              oldName,
+              newName,
+              appState ??
+                  refuse(
+                    'Could not locate app_state.dart to rename a '
+                    'substate.',
+                  ),
+              repoRoot,
+            )
+          : _renamePage(
+              oldName,
+              newName,
+              routes ??
+                  refuse('Could not locate app_router.dart to rename a page.'),
+              repoRoot,
+            ),
     );
   }
 
