@@ -209,9 +209,34 @@ class _StateChangeObserver {
       );
     });
 
+    test('composed by name under another type, it is live', () async {
+      // `required SessionState logIn` composes `log_in/` by its field's name
+      // though the folder's `LogInState` is wired nowhere. The orphan check
+      // went by type alone, and the repair then unwired `logIn` by name —
+      // the live slot.
+      standInGeneratedParts();
+      final appState = fx.file('business/lib/redux/app_state.dart');
+      appState.writeAsStringSync(
+        appState
+            .readAsStringSync()
+            .replaceFirst('LogInState logIn', 'SessionState logIn')
+            .replaceFirst('logIn: LogInState()', 'logIn: SessionState()'),
+      );
+      final wired = appState.readAsStringSync();
+
+      final fs = await findings();
+      expect(
+        fs.where((f) => f['fix'] == 'orphan'),
+        isEmpty,
+        reason: fs.toString(),
+      );
+      await runInProcess(fx, ['doctor', '--fix']);
+      expect(appState.readAsStringSync(), wired);
+    });
+
     test('composed by type under another field name, it is live', () async {
       // `required LogInState session` composes `log_in/` by its type; its
-      // folder name matches no field, and the orphan check read it as dead.
+      // folder name matches no field, and it is live all the same.
       standInGeneratedParts();
       final appState = fx.file('business/lib/redux/app_state.dart');
       appState.writeAsStringSync(
