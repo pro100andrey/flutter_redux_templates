@@ -33,24 +33,29 @@ export function output(): vscode.OutputChannel {
   return (_channel ??= vscode.window.createOutputChannel('FRX'));
 }
 
-/** How to invoke frx: the executable plus any fixed leading arguments. */
-export interface Invocation {
+/** What every invocation has: the executable plus any fixed leading arguments. */
+interface Command {
   cmd: string;
   baseArgs: string[];
   label: string;
-  /**
-   * Which of `resolveFrx`'s three answers this is — the `frx.path` setting, an
-   * installed binary, or the `dart run` fallback.
-   *
-   * Recorded rather than read back off `cmd`, which says less than it seems:
-   * the fallback's command is `dart` on macOS and Linux and an absolute
-   * `dart.exe` or `dart.bat` on Windows, so a check for the bare name would ask
-   * the fallback whether it can be upgraded.
-   */
-  source: 'configured' | 'installed' | 'dart-run';
-  /** The binary's own `--version`, where it was read: an installed one. */
-  version?: string;
 }
+
+/**
+ * How to invoke frx, and which of `resolveFrx`'s three answers this is — the
+ * `frx.path` setting, an installed binary, or the `dart run` fallback.
+ *
+ * The source is recorded rather than read back off `cmd`, which says less
+ * than it seems: the fallback's command is `dart` on macOS and Linux and an
+ * absolute `dart.exe` or `dart.bat` on Windows, so a check for the bare name
+ * would ask the fallback whether it can be upgraded.
+ *
+ * Only an installed binary has a `version` — its `--version` was read to
+ * prove it is frx at all — and the union says so: a source and an optional
+ * version stated one fact twice, and every reader checked both.
+ */
+export type Invocation =
+  | (Command & { source: 'installed'; version: string })
+  | (Command & { source: 'configured' | 'dart-run' });
 
 /** The outcome of a run. A spawn failure is reported as `code: -1`. */
 export interface RunResult {

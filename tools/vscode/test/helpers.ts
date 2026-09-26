@@ -394,7 +394,7 @@ afterEach(() => {
 });
 
 /** The invocation `fakeFrx` resolves to — an installed binary. */
-export const FAKE_INV = { cmd: 'frx', baseArgs: [], label: 'frx', source: 'installed' as const };
+export const FAKE_INV = { cmd: 'frx', baseArgs: [], label: 'frx', source: 'installed' as const, version: '0.0.0' };
 
 /** What `fakeFrx` answers, by the command it is asked to run. */
 export interface FakeFrx {

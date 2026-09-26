@@ -157,8 +157,8 @@ export async function noteCompatibility(
   context: vscode.ExtensionContext,
   inv: Invocation,
 ): Promise<void> {
+  if (inv.source !== 'installed' || _compatNoted) return;
   const cliVersion = inv.version;
-  if (inv.source !== 'installed' || !cliVersion || _compatNoted) return;
   _compatNoted = true;
   const ext = extensionVersion(context);
   if (!ext) return;
