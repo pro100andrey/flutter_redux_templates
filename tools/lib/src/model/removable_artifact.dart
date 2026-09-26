@@ -7,14 +7,13 @@ import '../workspace/frx_workspace.dart';
 import 'artifact_files.dart';
 import 'artifact_name.dart';
 import 'substate_artifact.dart';
-import 'target_resolver.dart' show TargetResolver;
 import 'widget_artifact.dart';
 
 /// The artifacts `remove` can delete that are *file sets* rather than wiring.
 ///
 /// A substate and a page are not here, and the split is the point. Those two
 /// are registered somewhere — a field in `AppState`, a route in `AppRouter` —
-/// so removing one is an unwiring problem, resolved through [TargetResolver]
+/// so removing one is an unwiring problem, resolved through `TargetResolver`
 /// from what the project declares. Everything in this enum is instead a set of
 /// files in a known place, scaffolded by a command that wired nothing central,
 /// and so resolved from the filesystem.

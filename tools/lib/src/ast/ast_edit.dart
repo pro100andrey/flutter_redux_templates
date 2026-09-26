@@ -9,8 +9,6 @@ import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
 
-import '../redux/app_state_source.dart' show AppStateSource;
-import '../redux/selectors_source.dart' show SelectorsSource;
 import 'directives.dart';
 
 export 'edit_outcome.dart';
@@ -18,7 +16,7 @@ export 'edit_outcome.dart';
 /// A text edit over a source string: replace `[start, end)` with [text].
 /// An insertion is the degenerate case where `start == end`.
 ///
-/// Shared by [AppStateSource] and [SelectorsSource] so the splice invariant
+/// Shared by `AppStateSource` and `SelectorsSource` so the splice invariant
 /// (apply highest-offset-first) lives in exactly one place.
 class Edit {
   const Edit.insert(int at, this.text) : start = at, end = at;

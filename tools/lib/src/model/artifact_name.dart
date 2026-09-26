@@ -1,5 +1,4 @@
 import '../util/casing.dart';
-import 'widget_artifact.dart' show WidgetArtifact;
 
 /// The word an artifact kind's class name ends in, and the one place that says
 /// so.
@@ -24,7 +23,7 @@ import 'widget_artifact.dart' show WidgetArtifact;
 /// one normalisation at the front makes every downstream spelling agree
 /// without touching any of them.
 ///
-/// [WidgetArtifact] states the same rule for widgets, where it is richer — the
+/// `WidgetArtifact` states the same rule for widgets, where it is richer — the
 /// `--kind` decides the suffix, and `field` answers to both `Field` and
 /// `FormField`. This is the flat case: one kind, one word. Both strip through
 /// [Casing.withoutTrailing], so "ends in the suffix" means one thing.

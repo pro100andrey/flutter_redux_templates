@@ -1,7 +1,7 @@
 /// Finding a declaration by name in an unresolved parse tree.
 ///
 /// Small, but it is the second thing every reader in frx re-implements after
-/// [Construction] — six files spelled the same two-step by hand:
+/// `Construction` — six files spelled the same two-step by hand:
 ///
 ///     unit.declarations
 ///         .whereType<ClassDeclaration>()
@@ -23,8 +23,6 @@
 library;
 
 import 'package:analyzer/dart/ast/ast.dart';
-
-import 'construction.dart' show Construction;
 
 /// Every class declared at the top level of [unit].
 Iterable<ClassDeclaration> classesIn(CompilationUnit unit) =>

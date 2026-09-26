@@ -24,14 +24,12 @@
 /// either a bad one or an old one.
 ///
 /// This module is the *primitive*: it owns the facade's vocabulary and the test
-/// for belonging to it. [SubstateArtifact] keeps the substate-shaped questions
+/// for belonging to it. `SubstateArtifact` keeps the substate-shaped questions
 /// and asks here for the naming, so `Select` is spelled in one place rather
 /// than in each module that happens to need it.
 library;
 
 import 'package:analyzer/dart/ast/ast.dart';
-
-import 'substate_artifact.dart' show SubstateArtifact;
 
 /// One selector declaration, read off the parse tree.
 class SelectorDecl {

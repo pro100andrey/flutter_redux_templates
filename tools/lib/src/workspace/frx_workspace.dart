@@ -4,9 +4,6 @@ import 'package:path/path.dart' as p;
 
 import '../ast/source_index.dart';
 import '../config/frx_config.dart';
-import '../model/target_resolver.dart' show TargetResolver;
-import '../redux/app_state_source.dart' show AppStateSource;
-import '../routing/routes_source.dart' show RoutesSource;
 import '../util/ancestors.dart';
 import '../util/refusal.dart';
 
@@ -15,8 +12,8 @@ import '../util/refusal.dart';
 /// directory. Throws [FrxRefusal] with `describe(origin)` when neither the walk
 /// up nor the search below finds one.
 ///
-/// The single root-finding primitive: [FrxWorkspace], [AppStateSource] and
-/// [RoutesSource] all resolve their roots through it, each supplying its own
+/// The single root-finding primitive: [FrxWorkspace], `AppStateSource` and
+/// `RoutesSource` all resolve their roots through it, each supplying its own
 /// marker and not-found message. The climb itself is [nearestAncestorWith],
 /// shared with the walks that want no search below.
 ///
@@ -74,7 +71,7 @@ Directory walkUpForMarker(
 /// with a `pubspec.yaml` or a `.git` — which is true of `bloom/` (the case this
 /// exists for) and false of the places the cost was paid in.
 ///
-/// And [TargetResolver] asks this three times per command, once per marker
+/// And `TargetResolver` asks this three times per command, once per marker
 /// (`app_router.dart`, `app_state.dart`, …), so one `frx remove` outside a
 /// project paid for three full scans. Memoised per question, which is safe for
 /// a process that lives for one command.
@@ -184,7 +181,7 @@ class FrxWorkspace {
   /// invocation directory, before any root is known — so it loads its own.
   late final config = FrxConfig.load(startDir: root.path);
 
-  /// The marker that identifies the repo root — the same file [RoutesSource]
+  /// The marker that identifies the repo root — the same file `RoutesSource`
   /// keys on, so both agree on where the monorepo begins.
   ///
   /// Public because the editor needs it too, and used to carry its own copy:

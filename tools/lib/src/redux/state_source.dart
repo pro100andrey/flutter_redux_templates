@@ -3,14 +3,12 @@ import 'package:analyzer/dart/ast/ast.dart';
 import '../ast/ast_edit.dart';
 import '../ast/declarations.dart';
 import '../ast/file_source.dart';
-import '../ast/source_index.dart' show SourceIndex;
 import '../util/identifier_text.dart';
 import '../util/refusal.dart';
-import 'app_state_source.dart' show AppStateSource;
 
 /// Reads and edits a substate's `@freezed` state model — inserting a new field
 /// into its redirecting factory constructor, the same AST-splice approach
-/// [AppStateSource] uses for `AppState`.
+/// `AppStateSource` uses for `AppState`.
 class StateSource extends FileSource {
   StateSource(super.file);
 
@@ -213,7 +211,7 @@ class StateSource extends FileSource {
   /// declaration's own text (see `ImportProbes`), and after the removal there
   /// is no declaration left to read it from.
   ///
-  /// [SourceIndex.unitFor] and not `snapshotToEdit`, though an edit follows:
+  /// `SourceIndex.unitFor` and not `snapshotToEdit`, though an edit follows:
   /// what this returns is *text*, and no offset of it reaches a splice. The
   /// strict parse is [removeField]'s, where the offsets are taken — and it is
   /// also what lets `remove` search a project holding one unparseable slice.

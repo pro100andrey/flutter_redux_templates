@@ -2,7 +2,6 @@ import 'dart:io';
 
 import '../model/selector_shape.dart';
 import '../model/substate_artifact.dart';
-import '../redux/selectors_source.dart' show SelectorsSource;
 import '../util/casing.dart';
 import 'artifact_templates.dart';
 import 'type_imports.dart';
@@ -107,7 +106,7 @@ class SubstateScaffold {
 
   /// The `extension type Select<Pascal>(AppState _state)` block for this
   /// substate, plus the imports its getters need. Wired into the repo's
-  /// `selectors.dart` facade by [SelectorsSource], so the substate is reachable
+  /// `selectors.dart` facade by `SelectorsSource`, so the substate is reachable
   /// as `state.select.<field>` like every other one. Formatting is normalized
   /// by `dart format` on the edited `selectors.dart`.
   ({String block, List<String> imports}) selectorBlock() {

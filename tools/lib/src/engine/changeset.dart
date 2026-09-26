@@ -28,7 +28,6 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-import '../ast/ast_edit.dart' show EditOutcome;
 import 'build_step.dart';
 import 'diff.dart';
 import 'write_report.dart';
@@ -129,7 +128,7 @@ class Changeset {
 
   /// Appends [change] only when it is not null — the common shape, since most
   /// commands compute an edit that may turn out to be a no-op (an
-  /// [EditOutcome] that reports itself `unchanged`).
+  /// `EditOutcome` that reports itself `unchanged`).
   Changeset addIf(Change? change) => change == null ? this : add(change);
 
   /// The files that will exist afterwards, for `dart format`. Deletions are

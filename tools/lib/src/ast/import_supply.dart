@@ -46,7 +46,6 @@ import 'package:path/path.dart' as p;
 import 'ast_edit.dart';
 import 'directives.dart';
 import 'library_resolver.dart';
-import 'source_index.dart';
 
 /// Removes the imports of [source] that nothing in it needs any more.
 ///
@@ -237,7 +236,7 @@ class _Supply {
   /// what it exports, as far as that reaches. Null when a link in it cannot be
   /// read.
   ///
-  /// Parsed here, not through [sourceIndex]: the index keeps every tree it
+  /// Parsed here, not through `sourceIndex`: the index keeps every tree it
   /// parses for the run, and what this walks is the SDK and the pub cache —
   /// hundreds of libraries nothing else reads, whose trees held for the length
   /// of a `remove` quadruple its memory. Only the names are worth keeping, and

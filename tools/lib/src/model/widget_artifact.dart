@@ -4,7 +4,6 @@ import 'package:path/path.dart' as p;
 
 import '../util/casing.dart';
 import '../workspace/frx_workspace.dart';
-import 'artifact_name.dart' show ArtifactName;
 
 /// The shapes a widget in the `ui` package comes in.
 ///
@@ -74,7 +73,7 @@ enum WidgetKind {
 /// a class that does not exist.
 ///
 /// Read **forwards** by `add-widget` and **backwards** by `remove`, which tries
-/// each kind's spelling of what it was handed, the way [ArtifactName] is read
+/// each kind's spelling of what it was handed, the way `ArtifactName` is read
 /// for the kinds with a single suffix.
 class WidgetArtifact {
   /// A widget named by a user, for the [kind] that builds it.

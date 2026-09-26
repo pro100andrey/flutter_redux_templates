@@ -10,7 +10,6 @@ import '../ast/directives.dart';
 import '../ast/file_source.dart';
 import '../ast/function_bodies.dart';
 import '../model/page_artifact.dart';
-import '../redux/app_state_source.dart' show AppStateSource;
 import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 import '../workspace/workspace_uri.dart';
@@ -23,7 +22,7 @@ export 'route_results.dart';
 
 /// Reads and edits `app/lib/navigation/app_router.dart` via the analyzer AST.
 ///
-/// The auto_route analogue of [AppStateSource]: instead of hand-editing the
+/// The auto_route analogue of `AppStateSource`: instead of hand-editing the
 /// `routes` list (and the connector import, and the auth-area set) after
 /// generating a page, `frx add-page` inserts them at precise AST offsets. Only
 /// parses — no package config needed — and leans on `dart format` to normalize
