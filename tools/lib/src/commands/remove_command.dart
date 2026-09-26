@@ -1,7 +1,6 @@
 import 'package:args/args.dart';
 
 import '../ast/source_index.dart';
-import '../engine/write_path.dart';
 import '../model/removable_artifact.dart';
 import '../util/casing.dart';
 import '../workspace/frx_workspace.dart';

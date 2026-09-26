@@ -1,6 +1,5 @@
 import '../../ast/source_index.dart';
 import '../../engine/changeset.dart';
-import '../../engine/write_path.dart';
 import '../../model/removable_artifact.dart';
 import '../../redux/selectors_source.dart';
 import '../../util/casing.dart';

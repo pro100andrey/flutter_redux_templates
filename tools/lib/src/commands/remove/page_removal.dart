@@ -2,7 +2,6 @@ import 'package:path/path.dart' as p;
 
 import '../../engine/build_step.dart';
 import '../../engine/changeset.dart';
-import '../../engine/write_path.dart';
 import '../../model/page_artifact.dart';
 import '../../routing/routes_source.dart';
 import '../../routing/tab_shell_source.dart';

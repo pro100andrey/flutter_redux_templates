@@ -5,7 +5,6 @@ import 'package:path/path.dart' as p;
 import '../../ast/source_index.dart';
 import '../../engine/build_step.dart';
 import '../../engine/changeset.dart';
-import '../../engine/write_path.dart';
 import '../../model/substate_artifact.dart';
 import '../../redux/selectors_source.dart';
 import '../../redux/state_source.dart';

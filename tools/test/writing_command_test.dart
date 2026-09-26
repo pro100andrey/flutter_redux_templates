@@ -10,6 +10,7 @@ import 'package:tools/src/commands/add_model_command.dart';
 import 'package:tools/src/commands/writing_command.dart';
 import 'package:tools/src/engine/build_step.dart';
 import 'package:tools/src/engine/changeset.dart';
+import 'package:tools/src/engine/write_path.dart';
 import 'package:tools/src/util/console.dart';
 import 'package:tools/src/util/refusal.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
@@ -99,6 +100,24 @@ void main() {
       expect(
         File(p.join(fx.root.path, 'probe.txt')).readAsStringSync(),
         contains('written by the probe'),
+      );
+    });
+
+    test("a --force of the command's own is not an overwrite", () async {
+      // `add-field --force` retypes a field and `remove --force` applies. The
+      // collision guard read the flag by name and took both for "overwrite".
+      File(p.join(fx.root.path, 'probe.txt')).writeAsStringSync('mine\n');
+      final res = await run(_OwnForce(), ['--force']);
+      expect(res.exitCode, 70);
+      expect(res.stderr, contains('already exists'));
+      expect(
+        res.stderr,
+        isNot(contains(kOverwriteHint)),
+        reason: 'the only --force it takes is not the remedy',
+      );
+      expect(
+        File(p.join(fx.root.path, 'probe.txt')).readAsStringSync(),
+        'mine\n',
       );
     });
 
@@ -296,6 +315,20 @@ class _Codegen extends WritingCommand {
       ),
     );
   }
+}
+
+/// Writes the probe file, and takes a `--force` that means something else —
+/// as `add-field`'s does.
+class _OwnForce extends _Probe {
+  @override
+  String get name => 'own-force';
+
+  @override
+  WriteFlags get flags => const WriteFlags(force: false);
+
+  @override
+  void describeArgs(ArgParser parser) =>
+      parser.addFlag('force', negatable: false, help: 'Not an overwrite.');
 }
 
 /// Refuses, to pin the one way of saying so.

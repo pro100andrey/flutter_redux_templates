@@ -12,6 +12,7 @@ import '../../engine/write_path.dart';
 import '../../engine/write_report.dart';
 import '../../util/console.dart';
 import '../../util/generated_files.dart';
+import '../writing_command.dart';
 import 'rename_plan.dart';
 
 /// The packages a rename reaches: the three a substate or a page is wired
@@ -33,7 +34,7 @@ Future<int> executeRename(
   required String command,
 }) async {
   final goingThrough = applying(results);
-  final asJson = machineMode(results);
+  final asJson = results.flag('json');
   final repoRoot = plan.repoRoot;
 
   if (!asJson) {

@@ -136,10 +136,12 @@ WritePlan withLeftovers(WritePlan plan, FrxWorkspace repo) {
   if (leftovers.isEmpty) {
     return plan;
   }
-  return plan.withNarration(() {
-    plan.narrate?.call();
-    narrateLeftovers(leftovers);
-  });
+  return plan.copyWith(
+    narrate: () {
+      plan.narrate?.call();
+      narrateLeftovers(leftovers);
+    },
+  );
 }
 
 /// The `AppState` fields [edited] takes away, each as the [FieldRename] that

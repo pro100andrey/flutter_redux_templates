@@ -1,41 +1,20 @@
 /// The tail every mutating command shares: print the plan, guard it, apply it,
 /// report.
 ///
-/// Lived in `scaffold/` while its neighbours were the flag helper and the
-/// new-files-only front that the scaffolders used. Those are gone, and what is
-/// left is not scaffolding — it is what happens *after* a [Changeset] exists,
-/// which is this layer's business. `WritingCommand` is the only thing above it;
-/// `rename` and `batch` reach it directly because neither is one.
+/// What happens *after* a [Changeset] exists, which is this layer's business.
+/// `WritingCommand` is the one caller of [runChangeset]: it hands over the
+/// [WritePlan] its command built and the [WriteOptions] its command line asked
+/// for, and nothing here reads a flag by name.
 library;
 
 import 'dart:io';
 
-import 'package:args/args.dart';
 import 'package:path/path.dart' as p;
 
 import '../util/console.dart';
 import 'build_step.dart';
 import 'changeset.dart';
 import 'write_report.dart';
-
-/// Reads a flag a command may not declare.
-///
-/// `results['x']` *throws* for an undeclared option rather than returning null,
-/// so `as bool? ?? false` does not save you — the subscript never returns. Not
-/// every command that applies a [Changeset] offers every flag: `add-selector`
-/// has no `--force`, `add-page` has no `--diff`.
-bool _flag(ArgResults results, String name, {bool orElse = false}) =>
-    results.options.contains(name)
-    ? (results[name] as bool? ?? orElse)
-    : orElse;
-
-/// What a destructive command says when it has only shown you the plan.
-///
-/// `remove` and `rename` preview by default and write on `--apply`, the inverse
-/// of the scaffolders' `--dry-run`, so they cannot use the default notice. It
-/// was written out four times — three in `remove`, once in `rename` — which is
-/// three chances for the flag it names to stop being the flag it takes.
-const kPreviewNotice = 'Preview only — re-run with --apply to apply.';
 
 /// The line that says a refusal was a collision, and nothing else.
 ///
@@ -47,25 +26,6 @@ const kPreviewNotice = 'Preview only — re-run with --apply to apply.';
 /// `contract.ts` so the editor keys on the CLI's own words rather than a copy.
 const kOverwriteHint = 'Use --force to overwrite.';
 
-/// Whether a destructive command was told to go through with it.
-///
-/// Two spellings, because `--force` is the retired one and still answers.
-/// `remove` and `rename` each derived this inline, each under its own comment
-/// explaining the same history.
-///
-/// **Gated on the command declaring `--apply`, and that is the whole safety of
-/// it.** `--force` means two different things in this CLI: "actually do it" on
-/// the two destructive commands, and "overwrite what is already there" on every
-/// scaffolder — the collision guard below reads the same flag on the same
-/// [ArgResults] to mean the second. Without this gate the first scaffolder to
-/// reach for the shared helper, which is the obvious thing to do since it is
-/// the shared write path, would silently make `frx add-page Home --force` mean
-/// "apply" instead of "overwrite". A command with no `--apply` cannot get
-/// `true` out of this, so the mistake is not available to make.
-bool applying(ArgResults results) =>
-    results.options.contains('apply') &&
-    (_flag(results, 'apply') || _flag(results, 'force'));
-
 /// Builds the build_runner step from what was actually written.
 ///
 /// A function rather than a value because the package is sometimes only known
@@ -74,39 +34,140 @@ bool applying(ArgResults results) =>
 /// no fixed set of fields would have expressed.
 typedef DeferredBuild = BuildStep Function(List<String> written);
 
-/// Prints [plan], guards it, applies it, and reports — the tail every mutating
-/// command shares.
+/// What a command intends to do, handed back rather than performed.
+///
+/// A command builds one and stops; [runChangeset] applies it. That is what
+/// makes the interesting half — which files, which edits, what to say about
+/// them — reachable in a test without a process, a workspace teardown, or a
+/// captured stdout.
+class WritePlan {
+  const WritePlan({
+    required this.changes,
+    required this.header,
+    this.narrate,
+    this.build,
+    this.closing,
+    this.relativeTo,
+    this.previewOnly,
+    this.previewNotice = 'Dry run — nothing written.',
+  });
+
+  /// This plan with [narrate] or [build] replaced — for a caller that says
+  /// more about a plan it did not build, or knows the codegen it did not name.
+  WritePlan copyWith({void Function()? narrate, DeferredBuild? build}) =>
+      WritePlan(
+        changes: changes,
+        header: header,
+        narrate: narrate ?? this.narrate,
+        build: build ?? this.build,
+        closing: closing,
+        relativeTo: relativeTo,
+        previewOnly: previewOnly,
+        previewNotice: previewNotice,
+      );
+
+  /// The whole change, applied together or not at all.
+  final Changeset changes;
+
+  /// The line above the plan — `Substate "LogIn"`.
+  final String header;
+
+  /// What this command has to say that the file list does not: which facade it
+  /// edited, or that it was already wired and skipped.
+  ///
+  /// Runs between the plan and the preview gate, so the output reads in the
+  /// order it always did.
+  final void Function()? narrate;
+
+  /// The codegen step, derived from what was actually written.
+  ///
+  /// Null takes the command's default: for one that offers `--build-runner`,
+  /// `WritingCommand` generates in the package the first written file belongs
+  /// to. Only a command that needs something else says so — `remove` wants a
+  /// clean before the build, and the wiring commands know their package
+  /// without reading it off a path.
+  final DeferredBuild? build;
+
+  /// Replaces the written count when the command has something better to say —
+  /// `add-nav` names the callback the developer still has to hook up.
+  final String? closing;
+
+  /// Root to print paths relative to.
+  final String? relativeTo;
+
+  /// Forces preview mode regardless of `--dry-run`, for the destructive
+  /// commands that write only on `--apply`.
+  final bool? previewOnly;
+
+  /// What a preview says when there is no machine report to print instead.
+  final String previewNotice;
+}
+
+/// How a command was asked to carry its plan out: its flags, read by the
+/// command that declared them and handed over typed.
+///
+/// Read here by name, a flag was a spelling rather than a meaning. `--force`
+/// is "overwrite" on the scaffolders, "retype the field" on `add-field` and
+/// "go ahead" on `remove`, and the collision guard took all three for the
+/// first.
+class WriteOptions {
+  const WriteOptions({
+    required this.command,
+    this.preview,
+    this.overwrite,
+    this.diff = false,
+    this.format = true,
+    this.json = false,
+    this.buildRunner = false,
+  });
+
+  /// The command's own name, which the machine report carries — not the alias
+  /// it was typed as.
+  final String command;
+
+  /// What the run ends on instead of writing, when it only shows the plan;
+  /// null when it writes.
+  final String? preview;
+
+  /// Whether a file already there may be replaced. Null when the command
+  /// offers no such thing, so a collision is refused without naming a remedy
+  /// the command does not take.
+  final bool? overwrite;
+
+  /// Print a unified diff of the change.
+  final bool diff;
+
+  /// Run `dart format` on what was written.
+  final bool format;
+
+  /// Emit the machine report instead of the human one.
+  final bool json;
+
+  /// Run build_runner rather than print the command that would.
+  final bool buildRunner;
+}
+
+/// Prints [plan], guards it, applies it, and reports.
 ///
 /// Handles in one place what the forked copies each handled themselves: the
-/// overwrite guard (exit 70), `--dry-run`, `--diff` when the command declares
-/// it, `dart format`, the `docs/flows` refresh, the written count and the
-/// build_runner step. A command's own narration (`+ field: …`,
-/// `• already present — skipped`) stays with the command and is emitted by
-/// [narrate], which runs between the plan and the dry-run check so the output
-/// reads in the order it always did.
+/// overwrite guard (exit 70), the preview, `--diff`, `dart format`, the
+/// `docs/flows` refresh, the written count and the build_runner step. A
+/// command's own narration (`+ field: …`, `• already present — skipped`) stays
+/// with the command, in [WritePlan.narrate].
 ///
-/// [repoRoot] enables the `docs/flows` refresh. Pass it whenever the command
-/// has a workspace in hand — it is a no-op unless the repo opted in, and
-/// leaving it to each command to decide whether its edit *could* have moved a
-/// route is what let `remove` refresh the docs while `add-substate` did not.
+/// [repoRoot] anchors the machine report's diffs and enables the `docs/flows`
+/// refresh — a no-op unless the repo opted in, and leaving it to each command
+/// to decide whether its edit *could* have moved a route is what let `remove`
+/// refresh the docs while `add-substate` did not.
 Future<int> runChangeset(
-  ArgResults results, {
-  required Changeset plan,
-  required String header,
-  void Function()? narrate,
-  Directory? repoRoot,
-  DeferredBuild? build,
-  String? relativeTo,
-  String? closing,
-  bool? previewOnly,
-  String previewNotice = 'Dry run — nothing written.',
+  WritePlan plan,
+  WriteOptions options, {
+  required Directory repoRoot,
 }) async {
-  // `remove` and `rename` are destructive, so they preview by default and write
-  // on `--apply` — the inverse of the scaffolders' `--dry-run`. They say so
-  // here rather than having this guess from a flag name.
-  final dryRun = previewOnly ?? _flag(results, 'dry-run');
-  final force = _flag(results, 'force');
-  final asJson = machineMode(results);
+  final changes = plan.changes;
+  final relativeTo = plan.relativeTo;
+  final asJson = options.json;
+  final build = plan.build;
   // A batch stages every intent into one transaction; inside one, this
   // command's narration, its `--json` line and its codegen all belong to the
   // batch.
@@ -117,9 +178,9 @@ Future<int> runChangeset(
   // report every new file as an overwrite of itself. See [WriteReport].
   final report = asJson || transaction != null
       ? WriteReport.of(
-          plan,
-          command: results.name ?? '',
-          relativeTo: relativeTo ?? repoRoot?.path,
+          changes,
+          command: options.command,
+          relativeTo: relativeTo ?? repoRoot.path,
         )
       : null;
   if (transaction != null && report != null) {
@@ -128,33 +189,37 @@ Future<int> runChangeset(
 
   if (!asJson) {
     console.out
-      ..writeln(header)
+      ..writeln(plan.header)
       ..writeln();
   }
 
   // Errors go to stderr in both modes, so a `--json` consumer's stdout stays
   // parseable and the non-zero exit carries the whole truth.
-  final collisions = plan.collisions;
-  if (!dryRun && collisions.isNotEmpty && !force) {
+  final collisions = changes.collisions;
+  if (options.preview == null &&
+      collisions.isNotEmpty &&
+      options.overwrite != true) {
     for (final f in collisions) {
       console.err.writeln('✗ ${p.relative(f)} already exists.');
     }
-    console.err.writeln(kOverwriteHint);
+    if (options.overwrite != null) {
+      console.err.writeln(kOverwriteHint);
+    }
     return 70;
   }
 
   if (!asJson) {
-    if (plan.isNotEmpty) {
+    if (changes.isNotEmpty) {
       console.out
         ..writeln('Files:')
-        ..write(plan.describe(from: relativeTo))
+        ..write(changes.describe(from: relativeTo))
         ..writeln();
     }
 
-    narrate?.call();
+    plan.narrate?.call();
 
-    if (_flag(results, 'diff')) {
-      final diff = plan.diff(from: relativeTo);
+    if (options.diff) {
+      final diff = changes.diff(from: relativeTo);
       if (diff.isNotEmpty) {
         console.out
           ..write(diff)
@@ -163,11 +228,11 @@ Future<int> runChangeset(
     }
   }
 
-  if (dryRun) {
+  if (options.preview case final notice?) {
     // The planned state carries the build step too, so the two states really
     // are one shape. Its outcome fields are facts, not predictions: nothing ran
     // and nothing was handed over, because nothing was applied.
-    final formattable = plan.formattable;
+    final formattable = changes.formattable;
     console.out.writeln(
       report?.render(
             applied: false,
@@ -175,23 +240,22 @@ Future<int> runChangeset(
                 ? null
                 : plannedBuild(build(formattable)),
           ) ??
-          previewNotice,
+          notice,
     );
     return 0;
   }
 
   final done = await apply(
-    plan,
-    format: _flag(results, 'format', orElse: true),
+    changes,
+    format: options.format,
     repoRoot: repoRoot,
     report: !asJson,
   );
 
-  // [closing] replaces the count when the command has something more useful to
-  // say — `add-nav` ends by naming the callback the developer still has to
-  // hook up, which a file count would bury.
   if (!asJson) {
-    console.out.writeln(closing ?? '✓ Wrote ${done.written.length} file(s).');
+    console.out.writeln(
+      plan.closing ?? '✓ Wrote ${done.written.length} file(s).',
+    );
   }
 
   if (build != null && done.written.isNotEmpty) {
@@ -205,7 +269,7 @@ Future<int> runChangeset(
 
     final built = await runBuild(
       step,
-      enabled: _flag(results, 'build-runner'),
+      enabled: options.buildRunner,
       report: !asJson,
     );
     if (report != null) {
@@ -248,13 +312,3 @@ BuildReport plannedBuild(BuildStep step) => (
   handedToWatch: false,
   watchPid: null,
 );
-
-/// Whether [results] asked for machine output.
-///
-/// A function rather than `results.flag('json')` at each call site because one
-/// command got there first: `add-model --json` has always meant "also generate
-/// `fromJson`/`toJson`". That spelling moved to `--serializable` so `--json`
-/// means the same thing on every command — the surface criterion applied to a
-/// flag name — and this is where a command with no `--json` at all still reads
-/// as "no".
-bool machineMode(ArgResults results) => _flag(results, 'json');

@@ -23,13 +23,16 @@ import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 
 import '../engine/build_step.dart';
-import '../engine/changeset.dart';
 import '../engine/write_path.dart';
 import '../scaffold/package_scaffold.dart';
 import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 import 'frx_command.dart';
 import 'options.dart';
+
+// What `planFor` returns is part of what a command is built on, so a command
+// imports the base and has it.
+export '../engine/write_path.dart' show WritePlan;
 
 /// Which of the optional writing flags a command takes.
 ///
@@ -62,70 +65,24 @@ class WriteFlags {
   final bool buildRunner;
 }
 
-/// What a command intends to do, handed back rather than performed.
+/// What a destructive command says when it has only shown you the plan.
 ///
-/// A command builds one and stops; the base applies it. That is what makes the
-/// interesting half — which files, which edits, what to say about them —
-/// reachable in a test without a process, a workspace teardown, or a captured
-/// stdout.
-class WritePlan {
-  const WritePlan({
-    required this.changes,
-    required this.header,
-    this.narrate,
-    this.build,
-    this.closing,
-    this.relativeTo,
-    this.previewOnly,
-    this.previewNotice = 'Dry run — nothing written.',
-  });
+/// `remove` and `rename` preview by default and write on `--apply`, the inverse
+/// of the scaffolders' `--dry-run`, so they cannot use the default notice.
+const kPreviewNotice = 'Preview only — re-run with --apply to apply.';
 
-  /// This plan with [narrate] replaced — for a caller that says more about a
-  /// plan it did not build.
-  WritePlan withNarration(void Function() narrate) => WritePlan(
-    changes: changes,
-    header: header,
-    narrate: narrate,
-    build: build,
-    closing: closing,
-    relativeTo: relativeTo,
-    previewOnly: previewOnly,
-    previewNotice: previewNotice,
-  );
-
-  /// The whole change, applied together or not at all.
-  final Changeset changes;
-
-  /// The line above the plan — `Substate "LogIn"`.
-  final String header;
-
-  /// What this command has to say that the file list does not: which facade it
-  /// edited, or that it was already wired and skipped.
-  final void Function()? narrate;
-
-  /// The codegen step, derived from what was actually written.
-  ///
-  /// Null takes the default for a command that declares
-  /// [WriteFlags.buildRunner]: generate in the package the first written file
-  /// belongs to. Only a command that needs something else says so — `remove`
-  /// wants a clean before the build, and the wiring commands know their package
-  /// without reading it off a path.
-  final DeferredBuild? build;
-
-  /// Replaces the written count when the command has something better to say —
-  /// `add-nav` names the callback the developer still has to hook up.
-  final String? closing;
-
-  /// Root to print paths relative to.
-  final String? relativeTo;
-
-  /// Forces preview mode regardless of `--dry-run`, for the destructive
-  /// commands that write only on `--apply`.
-  final bool? previewOnly;
-
-  /// What a preview says when there is no machine report to print instead.
-  final String previewNotice;
-}
+/// Whether a destructive command was told to go through with it.
+///
+/// Two spellings, because `--force` is the retired one and still answers.
+///
+/// **Gated on the command declaring `--apply`, and that is the whole safety of
+/// it.** `--force` means "actually do it" on the two destructive commands and
+/// "overwrite what is already there" on every scaffolder. A command with no
+/// `--apply` cannot get `true` out of this, so `frx add-page Home --force`
+/// cannot come to mean "apply".
+bool applying(ArgResults results) =>
+    results.options.contains('apply') &&
+    (results.flag('apply') || results.flag('force'));
 
 /// The base every file-writing command is built on.
 abstract class WritingCommand extends Command<int> with NameArg {
@@ -259,25 +216,34 @@ abstract class WritingCommand extends Command<int> with NameArg {
     final repo = FrxWorkspace.locate(startDir: results['root'] as String?);
     final plan = await planFor(repo, results);
     return runChangeset(
-      results,
-      plan: plan.changes,
-      header: plan.header,
-      narrate: plan.narrate,
+      plan.copyWith(
+        build:
+            plan.build ?? (flags.buildRunner ? _generateWhatWasWritten : null),
+      ),
+      _optionsFor(results, plan),
       // Always, when the command has a workspace in hand: it is a no-op unless
       // the repo opted into the docs export, and leaving each command to judge
       // whether its edit *could* have moved a route is what let `remove`
       // refresh the docs while `add-substate` did not.
       repoRoot: repo.root,
-      build: plan.build ?? (flags.buildRunner ? _generateWhatWasWritten : null),
-      // Passed through, never defaulted. Paths in the human plan are resolved
-      // by the editor against the directory it was invoked in
-      // (`queries.ts` → `path.resolve(targetDir, …)`), so a plan printed
-      // relative to the repo root instead of the cwd stops opening the file it
-      // names — silently, because the string still looks like a path.
-      relativeTo: plan.relativeTo,
-      closing: plan.closing,
-      previewOnly: plan.previewOnly,
-      previewNotice: plan.previewNotice,
     );
   }
+
+  /// What the command line asked for, read off the flags this command
+  /// declared — each in the one meaning [flags] gave it.
+  ///
+  /// `--force` is "overwrite" only when the base declared it. `add-field`
+  /// declares its own, meaning "retype the field", and `remove` a hidden one
+  /// meaning "apply"; neither lets a file already there be replaced.
+  WriteOptions _optionsFor(ArgResults results, WritePlan plan) => WriteOptions(
+    command: name,
+    preview: plan.previewOnly ?? (flags.dryRun && results.flag('dry-run'))
+        ? plan.previewNotice
+        : null,
+    overwrite: flags.force ? results.flag('force') : null,
+    diff: flags.diff && results.flag('diff'),
+    format: results.flag('format'),
+    json: results.flag('json'),
+    buildRunner: flags.buildRunner && results.flag('build-runner'),
+  );
 }
