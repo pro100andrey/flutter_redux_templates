@@ -54,7 +54,7 @@ class RenameCommand extends WritingCommand {
     parser.addOption(
       'kind',
       abbr: 'k',
-      allowed: ['substate', 'page'],
+      allowed: [for (final k in ArtifactKind.values) k.name],
       help: 'Force the target kind (default: auto-detect from what is wired).',
     );
   }
