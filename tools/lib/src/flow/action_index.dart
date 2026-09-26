@@ -12,9 +12,9 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../ast/source_index.dart';
-import '../flow/flow_model.dart';
 import '../util/casing.dart';
 import '../workspace/frx_workspace.dart';
+import 'flow_model.dart';
 
 /// What one action file holds: every action class it declares, and the action
 /// files its imports resolve to.

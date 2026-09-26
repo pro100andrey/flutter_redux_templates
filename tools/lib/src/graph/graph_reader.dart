@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 
 import '../ast/declarations.dart';
 import '../ast/source_index.dart';
+import '../flow/action_index.dart';
 import '../flow/connector_visitor.dart';
 import '../flow/flow_model.dart';
 import '../flow/flow_reader.dart';
@@ -14,7 +15,6 @@ import '../model/substate_artifact.dart';
 import '../redux/app_state_source.dart';
 import '../redux/state_source.dart';
 import '../workspace/frx_workspace.dart';
-import 'action_index.dart';
 import 'graph_builder.dart';
 import 'graph_model.dart';
 import 'persistor_reader.dart';
