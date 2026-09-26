@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 
 import '../../engine/build_step.dart';
 import '../../engine/changeset.dart';
+import '../../engine/dart_process.dart';
 import '../../engine/write_path.dart';
 import '../../engine/write_report.dart';
 import '../../redux/ast_edit.dart';
@@ -199,12 +200,10 @@ Future<int> executeRename(
     for (final f in [...edits.keys, ...plan.moves.map((m) => m.to)])
       p.join(repoRoot, p.split(p.relative(f, from: repoRoot)).first),
   };
+  // A sort that fails is a warning with its output, not a failed rename: the
+  // moves and edits are applied, and unsorted imports are a lint, not a break.
   for (final pkg in touchedPackages) {
-    await Process.run('dart', [
-      'fix',
-      '--apply',
-      '--code=directives_ordering',
-    ], workingDirectory: pkg);
+    await _sortDirectives(pkg);
   }
 
   if (!asJson) {
@@ -225,4 +224,27 @@ Future<int> executeRename(
   }
 
   return built.code;
+}
+
+/// `dart fix` of the one lint a renamed import can trip, in [pkg].
+Future<void> _sortDirectives(String pkg) async {
+  final ProcessResult res;
+  try {
+    res = await runDart([
+      'fix',
+      '--apply',
+      '--code=directives_ordering',
+    ], workingDirectory: pkg);
+  } on ProcessException catch (e) {
+    console.err.writeln(
+      '⚠ imports in ${p.relative(pkg)} not re-sorted — ${couldNotStart(e)}.',
+    );
+    return;
+  }
+  if (res.exitCode != 0) {
+    console.err.writeln(
+      '⚠ dart fix could not re-sort the imports in ${p.relative(pkg)} '
+      '(exit ${res.exitCode}):\n${'${res.stdout}${res.stderr}'.trim()}',
+    );
+  }
 }

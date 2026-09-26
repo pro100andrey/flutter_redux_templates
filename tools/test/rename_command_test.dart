@@ -1,4 +1,8 @@
+import 'dart:io';
+
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:tools/src/engine/dart_process.dart';
 
 import 'support/fixture.dart';
 import 'support/in_process.dart';
@@ -108,4 +112,32 @@ void main() {
     );
     expect(fx.file('ui/lib/pages/dashboard_page.dart').existsSync(), isFalse);
   });
+
+  test('an import sort that fails is a warning carrying its output', () async {
+    // `dart fix` re-sorts the directives a rename can knock out of order. Its
+    // exit code went unread, so a sort that failed left the imports unsorted
+    // behind a bare "✓ Renamed".
+    final bin = Directory.systemTemp.createTempSync('frx_rename_dart_');
+    addTearDown(() => bin.deleteSync(recursive: true));
+    final dart = File(p.join(bin.path, 'dart'))
+      ..writeAsStringSync('#!/bin/sh\necho "fix went sideways" >&2\nexit 65\n');
+    Process.runSync('chmod', ['+x', dart.path]);
+
+    final res = await withDartTool(
+      DartTool(dart.path),
+      () => runInProcess(fx, [
+        'rename',
+        'home',
+        'dashboard',
+        '--apply',
+        '--no-format',
+      ]),
+    );
+
+    expect(res.exitCode, 0, reason: 'the rename itself went through');
+    expect(
+      res.stderr,
+      allOf(contains('⚠'), contains('dart fix'), contains('fix went sideways')),
+    );
+  }, testOn: 'posix');
 }

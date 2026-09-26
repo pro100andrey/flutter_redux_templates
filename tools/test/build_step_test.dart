@@ -8,6 +8,9 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/engine/build_step.dart';
+import 'package:tools/src/engine/dart_process.dart';
+import 'package:tools/src/refusal.dart';
+import 'package:tools/src/util/console.dart';
 
 /// A second build_runner asks a running one to exit, so every path through
 /// [runBuild] has to stand down while a watch is up.
@@ -179,4 +182,102 @@ void main() {
     expect(buildRunnerWatchPid(), isNot(impostor));
     expect(orphanedBuildRunnerWatchPids(), isNot(contains(impostor)));
   }, testOn: 'posix');
+
+  group('when dart cannot be started', () {
+    // Both run after the tree is written. A ProcessException escaping from
+    // here is a stack trace and exit 255 over a write that succeeded — which
+    // is what a Flutter-only Windows install got, whose `dart` is a batch file
+    // `CreateProcess` cannot start.
+    const missing = DartTool('/frx-nonexistent/dart');
+
+    test('a format is a warning over files already written', () async {
+      final captured = CapturedConsole();
+      await withDartTool(
+        missing,
+        () => withConsole(
+          captured,
+          () => formatFiles(['lib/a.dart'], enabled: true),
+        ),
+      );
+      expect(captured.errors, contains('⚠'));
+      expect(captured.errors, contains('/frx-nonexistent/dart'));
+    });
+
+    test('a build is a refusal that names the command to run', () async {
+      await expectLater(
+        withDartTool(
+          missing,
+          () => runBuild(step(), enabled: true, watching: false),
+        ),
+        throwsA(
+          isA<FrxRefusal>().having(
+            (e) => e.message,
+            'message',
+            allOf(
+              contains('/frx-nonexistent/dart'),
+              contains('build_runner build'),
+            ),
+          ),
+        ),
+      );
+    });
+  });
+
+  group('with a stand-in dart', () {
+    late Directory dir;
+    late File log;
+
+    /// An executable that records each command line it is given, one per
+    /// line, then runs [then].
+    DartTool standIn({String then = 'exit 0', int? lineLimit}) {
+      final script = File(p.join(dir.path, 'dart'))
+        ..writeAsStringSync('#!/bin/sh\necho "\$@" >> "${log.path}"\n$then\n');
+      Process.runSync('chmod', ['+x', script.path]);
+      return DartTool(script.path, lineLimit: lineLimit);
+    }
+
+    setUp(() {
+      dir = Directory.systemTemp.createTempSync('frx_dart_stand_in_');
+      log = File(p.join(dir.path, 'calls.log'));
+    });
+    tearDown(() => dir.deleteSync(recursive: true));
+
+    test(
+      'a format too long for one command line is split into several',
+      () async {
+        final files = [for (var i = 0; i < 40; i++) 'lib/some/file_$i.dart'];
+
+        await withDartTool(
+          standIn(lineLimit: 300),
+          () => formatFiles(files, enabled: true),
+        );
+
+        final calls = log.readAsLinesSync();
+        expect(calls.length, greaterThan(1));
+        expect(calls.every((c) => c.startsWith('format ')), isTrue);
+        expect(
+          calls.expand((c) => c.split(' ').skip(1)).toList(),
+          files,
+          reason: 'every file formatted once, and in order',
+        );
+      },
+    );
+
+    test('a machine-asked build gives the child no stdin to wait on', () async {
+      // `cat` reads until end of input. With stdin left open it never sees
+      // one, and the build never ends.
+      final built = await withDartTool(
+        standIn(then: 'cat >/dev/null'),
+        () => runBuild(
+          BuildStep.build(dir.path, nextHint: 'regenerate the parts'),
+          enabled: true,
+          watching: false,
+          report: false,
+        ),
+      ).timeout(const Duration(seconds: 10));
+
+      expect(built.code, 0);
+      expect(built.ran, isTrue);
+    });
+  });
 }

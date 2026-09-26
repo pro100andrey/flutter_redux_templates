@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
+import '../refusal.dart';
 import '../util/console.dart';
+import 'dart_process.dart';
 
 /// Keeping a `build_runner watch` from outliving the process that started it.
 ///
@@ -40,17 +42,26 @@ abstract final class WatchSupervision {
   ///    `SIGKILL`ed, where nothing of ours runs at all;
   ///  * `SIGINT` is deliberately *not* forwarded, for the reason on
   ///    [_watchSignals].
+  ///
+  /// A `dart` that cannot be started is an [FrxRefusal] saying so.
   static Future<int> run(List<String> args, String cwd) async {
-    final proc = await Process.start(
-      'dart',
-      args,
-      workingDirectory: cwd,
-      // Not `detached`: that calls `setsid()`, which takes the child out of the
-      // terminal's foreground process group — Ctrl-C would stop reaching it —
-      // and puts it in its own session, which is exactly the shape frx's own
-      // orphan detector reads as dead.
-      mode: ProcessStartMode.inheritStdio,
-    );
+    final Process proc;
+    try {
+      proc = await startDart(
+        args,
+        workingDirectory: cwd,
+        // Not `detached`: that calls `setsid()`, which takes the child out of
+        // the terminal's foreground process group — Ctrl-C would stop reaching
+        // it — and puts it in its own session, which is exactly the shape
+        // frx's own orphan detector reads as dead.
+        mode: ProcessStartMode.inheritStdio,
+      );
+    } on ProcessException catch (e) {
+      throw FrxRefusal(
+        'build_runner watch did not start — ${couldNotStart(e)}. It runs '
+        "through the Dart SDK: put `dart` (or Flutter's bin/) on PATH.",
+      );
+    }
 
     final reaper = await _startReaper(childPid: proc.pid);
     final signals = _watchSignals(proc);

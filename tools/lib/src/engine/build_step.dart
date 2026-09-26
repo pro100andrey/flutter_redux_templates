@@ -1,11 +1,14 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
 import '../flow/flow_docs.dart';
+import '../refusal.dart';
 import '../util/console.dart';
 import '../workspace/frx_workspace.dart';
+import 'dart_process.dart';
 import 'watch_processes.dart';
 
 export 'watch_processes.dart'
@@ -21,7 +24,12 @@ export 'watch_processes.dart'
 ///
 /// Non-`.dart` paths are skipped: a moved asset (`notes.txt`, …) in the set
 /// would otherwise fail the whole batch. A format failure is a warning, not a
-/// hard error — the files are already written correctly, just not tidied.
+/// hard error — the files are already written correctly, just not tidied —
+/// and that includes a `dart` that cannot be started at all.
+///
+/// The files go to as many `dart format` runs as it takes to keep each one's
+/// command line within what Windows accepts ([DartTool.batches]); elsewhere
+/// that is one run.
 Future<void> formatFiles(
   Iterable<String> written, {
   required bool enabled,
@@ -35,9 +43,21 @@ Future<void> formatFiles(
     return;
   }
 
-  final res = await Process.run('dart', ['format', ...dart]);
-  if (res.exitCode != 0) {
-    console.err.writeln('⚠ dart format failed:\n${res.stderr}');
+  for (final run in dartTool.batches(const ['format'], dart)) {
+    final ProcessResult res;
+    try {
+      res = await runDart(['format', ...run]);
+    } on ProcessException catch (e) {
+      // The next run would fail the same way; one warning says it.
+      console.err.writeln(
+        '⚠ dart format skipped — ${couldNotStart(e)}. The files are written, '
+        'just not formatted.',
+      );
+      return;
+    }
+    if (res.exitCode != 0) {
+      console.err.writeln('⚠ dart format failed:\n${res.stderr}');
+    }
   }
 }
 
@@ -161,6 +181,10 @@ typedef Built = ({int code, bool ran, bool handedToWatch, int? watchPid});
 /// stdout, and the same facts are in the result they get instead — and sends
 /// build_runner's output to stderr, where it stays readable without landing in
 /// the parse.
+///
+/// A `dart` that cannot be started is an [FrxRefusal] naming the command to
+/// run once it can: the files are already written, so what is owed is that
+/// sentence, not a stack trace.
 Future<Built> runBuild(
   BuildStep step, {
   required bool enabled,
@@ -200,12 +224,15 @@ Future<Built> runBuild(
     }
 
     for (final args in step.commands) {
-      final code = await _streamProcess(
-        'dart',
-        args,
-        step.packageRoot,
-        toStderr: !report,
-      );
+      final int code;
+      try {
+        code = await _streamDart(args, step.packageRoot, toStderr: !report);
+      } on ProcessException catch (e) {
+        throw FrxRefusal(
+          'build_runner did not run in $rel — ${couldNotStart(e)}. The files '
+          'are written; with dart on PATH, run:\n    $byHand',
+        );
+      }
       if (code != 0) {
         return (code: code, ran: true, handedToWatch: false, watchPid: null);
       }
@@ -228,28 +255,28 @@ String buildCommandLine(BuildStep step) =>
     'cd ${p.relative(step.packageRoot)} && '
     '${step.commands.map((c) => 'dart ${c.join(' ')}').join(' && ')}';
 
-/// Runs a process inheriting stdio; returns its exit code.
+/// Runs `dart <args>` in [cwd] inheriting stdio; returns its exit code.
 ///
 /// [toStderr] pipes both of the child's streams to this process's stderr —
 /// for a `--json` run, whose stdout is the one object a consumer parses. The
-/// child gets no stdin then; a build asked for by a machine has nobody to
-/// answer a prompt.
-Future<int> _streamProcess(
-  String exe,
+/// child gets no stdin then, closed rather than merely unwritten: a build
+/// asked for by a machine has nobody to answer a prompt, and a child that
+/// reads one would otherwise wait for input that never comes.
+Future<int> _streamDart(
   List<String> args,
   String cwd, {
   bool toStderr = false,
 }) async {
   if (!toStderr) {
-    final proc = await Process.start(
-      exe,
+    final proc = await startDart(
       args,
       workingDirectory: cwd,
       mode: .inheritStdio,
     );
     return proc.exitCode;
   }
-  final proc = await Process.start(exe, args, workingDirectory: cwd);
+  final proc = await startDart(args, workingDirectory: cwd);
+  unawaited(proc.stdin.close());
   final forwarded = Future.wait([
     proc.stdout.transform(utf8.decoder).forEach(console.err.write),
     proc.stderr.transform(utf8.decoder).forEach(console.err.write),

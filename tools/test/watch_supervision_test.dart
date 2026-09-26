@@ -1,5 +1,9 @@
+import 'dart:io';
+
 import 'package:test/test.dart';
+import 'package:tools/src/engine/dart_process.dart';
 import 'package:tools/src/engine/watch_supervision.dart';
+import 'package:tools/src/refusal.dart';
 
 /// Where a signal aimed at `build_runner watch` has to land.
 ///
@@ -151,5 +155,27 @@ void main() {
         allOf(contains('2>/dev/null'), isNot(contains('echo'))),
       );
     });
+  });
+
+  test('a dart that cannot be started is a refusal, not a crash', () async {
+    // A Flutter-only Windows install puts `dart.bat` on PATH, which
+    // `CreateProcess` cannot start: `frx watch` died on a stack trace there.
+    await expectLater(
+      withDartTool(
+        const DartTool('/frx-nonexistent/dart'),
+        () => WatchSupervision.run(const [
+          'run',
+          'build_runner',
+          'watch',
+        ], Directory.systemTemp.path),
+      ),
+      throwsA(
+        isA<FrxRefusal>().having(
+          (e) => e.message,
+          'message',
+          contains('/frx-nonexistent/dart'),
+        ),
+      ),
+    );
   });
 }
