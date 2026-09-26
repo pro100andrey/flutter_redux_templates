@@ -16,10 +16,11 @@ import 'connector_visitor.dart';
 import 'dispatch_visitor.dart';
 import 'flow_model.dart';
 
-/// Every `dispatch*(...)` in a file, paired with the action files its imports
-/// resolve to.
+/// Every `dispatch*(...)` in a file, the offsets of their call sites, and the
+/// action files the file's imports resolve to.
 typedef DispatchRead = ({
   List<DispatchStep> steps,
+  Set<int> callSites,
   Map<String, File> actionFiles,
 });
 
@@ -30,7 +31,10 @@ typedef DispatchRead = ({
 /// both arrive as a [MethodInvocation] with a null target. That's fine: frx
 /// already keys off the naming conventions it generates.
 class FlowReader {
-  FlowReader(this.workspace);
+  /// [composed] is the substates `AppState` composes, for a caller that has
+  /// read them already; left out, the reader asks `AppState` itself.
+  FlowReader(this.workspace, {Set<String>? composed})
+    : _givenComposed = composed;
 
   final FrxWorkspace workspace;
 
@@ -101,8 +105,7 @@ class FlowReader {
       // it makes attributions outnumber call sites — subtracting tallies then
       // reads as "nothing missing" and hides a genuinely unreachable dispatch
       // elsewhere in the same file.
-      final all = DispatchVisitor();
-      unit.accept(all);
+      final all = dispatchesIn(file);
       final missed = all.callSites.difference(vm.attributed);
       if (missed.isNotEmpty) {
         untraced.add(
@@ -112,10 +115,6 @@ class FlowReader {
           ),
         );
       }
-
-      // Resolve every `package:business/...` import to a file on disk so a
-      // dispatched action can be looked up by class name.
-      final actionFiles = _actionFilesFrom(unit, file.parent);
 
       for (final useCase in vm.useCases) {
         useCases.add(
@@ -127,7 +126,7 @@ class FlowReader {
           if (step.isNavigation || actions.containsKey(step.target)) {
             continue;
           }
-          actions[step.target] = _actionFor(step, actionFiles, file);
+          actions[step.target] = _actionFor(step, all.actionFiles, file);
         }
       }
 
@@ -180,18 +179,23 @@ class FlowReader {
   }
 
   /// Every `dispatch*(...)` in [file], paired with the action files its imports
-  /// resolve to.
+  /// resolve to — read once per scope, however many passes ask.
   ///
   /// The same read [read] performs on a connector, for a source that is not
   /// one. A service dispatcher dispatches into the store exactly as a
   /// view-model does, but it has no `_Vm` and no page — so a reader that only
   /// walks connectors reports its actions as dispatched by nobody.
-  DispatchRead dispatchesIn(File file) {
-    final unit = sourceIndex.unitFor(file);
-    final v = DispatchVisitor();
-    unit.accept(v);
-    return (steps: v.steps, actionFiles: _actionFilesFrom(unit, file.parent));
-  }
+  DispatchRead dispatchesIn(File file) =>
+      _scoped.dispatches[p.canonicalize(file.path)] ??= () {
+        final unit = sourceIndex.unitFor(file);
+        final v = DispatchVisitor();
+        unit.accept(v);
+        return (
+          steps: v.steps,
+          callSites: v.callSites,
+          actionFiles: _actionFilesOf(file, unit),
+        );
+      }();
 
   /// What [step], dispatched from [file] under its [imports], does — the
   /// action [ActionIndex.resolve] says it means, so a page's diagram and the
@@ -241,30 +245,41 @@ class FlowReader {
     final unit = sourceIndex.unitFor(file);
     return (
       infos: readActionsIn(unit, file, composed: _composed),
-      actionFiles: _actionFilesFrom(unit, file.parent),
+      actionFiles: _actionFilesOf(file, unit),
     );
   }
 
   /// The substates `AppState` composes, so a `copyWith` on anything else is
   /// not read as a write — or null when there is no `AppState` to ask, and
   /// every write the shapes match is kept.
-  late final Set<String>? _composed = () {
-    try {
-      return {
-        for (final s in AppStateSource.of(workspace).readSubstates()) s.field,
-      };
-    } on FrxRefusal {
-      return null;
-    }
-  }();
+  late final Set<String>? _composed =
+      _givenComposed ??
+      () {
+        try {
+          return {
+            for (final s in AppStateSource.of(workspace).readSubstates())
+              s.field,
+          };
+        } on FrxRefusal {
+          return null;
+        }
+      }();
 
-  /// Map of `ActionClassName` → file, built from the unit's `_action.dart`
-  /// imports. A `package:business/redux/x/actions/y_action.dart` import maps to
+  final Set<String>? _givenComposed;
+
+  /// Map of `ActionClassName` → file, built from the `_action.dart` imports of
+  /// [file], whose tree is [unit]. A
+  /// `package:business/redux/x/actions/y_action.dart` import maps to
   /// `<root>/business/lib/redux/x/actions/y_action.dart`.
-  Map<String, File> _actionFilesFrom(CompilationUnit unit, Directory from) => {
-    for (final (cls, file) in _importedClasses(unit, from, '_action.dart'))
-      cls: file,
-  };
+  Map<String, File> _actionFilesOf(File file, CompilationUnit unit) =>
+      _scoped.actionFiles[p.canonicalize(file.path)] ??= {
+        for (final (cls, file) in _importedClasses(
+          unit,
+          file.parent,
+          '_action.dart',
+        ))
+          cls: file,
+      };
 
   /// Every file an import of [unit] resolves to on disk, by canonical path.
   ///
@@ -337,27 +352,18 @@ class FlowReader {
     }
 
     if (uri.endsWith(suffix)) {
-      for (final cls in classesIn(sourceIndex.unitFor(file))) {
-        // A private class is the library's own: an import does not bring it
-        // in, so a `_Started` here is not the `_Started` the importer names.
-        final name = cls.namePart.typeName.lexeme;
-        if (!name.startsWith('_') && visible.allows(name)) {
+      for (final name in _publicClassesOf(file)) {
+        if (visible.allows(name)) {
           yield (name, file);
         }
       }
       return;
     }
 
-    // Checked on the text before it is parsed: most imports are not barrels,
-    // and a file with no `export` in it has nothing to follow.
     if (!seen.add(p.canonicalize(file.path))) {
       return;
     }
-    final unit = sourceIndex.unitIf(file, (s) => s.contains('export'));
-    if (unit == null) {
-      return;
-    }
-    for (final export in unit.directives.whereType<ExportDirective>()) {
+    for (final export in _exportsOf(file)) {
       final next = export.uri.stringValue;
       if (next == null) {
         continue;
@@ -371,6 +377,27 @@ class FlowReader {
       );
     }
   }
+
+  /// The public classes [file] declares, once per scope: every file importing
+  /// it asks. A private class is the library's own — an import does not bring
+  /// it in, so a `_Started` there is not the `_Started` the importer names.
+  List<String> _publicClassesOf(File file) =>
+      _scoped.publicClasses[p.canonicalize(file.path)] ??= [
+        for (final cls in classesIn(sourceIndex.unitFor(file)))
+          if (!cls.namePart.typeName.lexeme.startsWith('_'))
+            cls.namePart.typeName.lexeme,
+      ];
+
+  /// The `export`s of [file], once per scope. Checked on the text before it is
+  /// parsed: most imports are not barrels, and a file with no `export` in it
+  /// has nothing to follow.
+  List<ExportDirective> _exportsOf(File file) =>
+      _scoped.exports[p.canonicalize(file.path)] ??= [
+        ...?sourceIndex
+            .unitIf(file, (s) => s.contains('export'))
+            ?.directives
+            .whereType<ExportDirective>(),
+      ];
 
   /// The project file [uri], written in a file in [from], names — or null for
   /// a `dart:` library or a package that is not the project's.
@@ -392,9 +419,13 @@ class FlowReader {
   late final Map<String, String> _packages = workspace.packageLibs();
 }
 
-/// What one [FlowReader] has read in one index scope.
+/// What one [FlowReader] has read in one index scope, by canonical path.
 class _Scoped {
   ActionIndex? actionIndex;
+  final dispatches = <String, DispatchRead>{};
+  final actionFiles = <String, Map<String, File>>{};
+  final publicClasses = <String, List<String>>{};
+  final exports = <String, List<ExportDirective>>{};
 }
 
 /// Finds the `_Vm(...)` construction and treats each named argument as one

@@ -56,8 +56,12 @@ class _GraphRead {
   final FrxWorkspace workspace;
   final graph = GraphBuilder();
 
-  late final flowReader = FlowReader(workspace);
   late final appState = AppStateSource.of(workspace);
+  late final List<Substate> substates = appState.readSubstates();
+  late final flowReader = FlowReader(
+    workspace,
+    composed: {for (final s in substates) s.field},
+  );
   late final ActionIndex actions = flowReader.actionIndex;
 
   /// Every Dart file of the app's own packages, by canonical path, in listing
@@ -90,7 +94,7 @@ class _GraphRead {
 
   // ---- substates ----------------------------------------------------
   void _addSubstates() {
-    for (final s in appState.readSubstates()) {
+    for (final s in substates) {
       // Non-…State framework fields (async_redux's `wait`) have no folder
       // of ours — same rule `list-substates` applies to its `file` column.
       final file = s.isSubstate
@@ -299,7 +303,7 @@ class _GraphRead {
 
   // ---- pages, navigation, and what a screen dispatches ---------------
   void _addPages() {
-    final map = RouteMapReader(workspace).read();
+    final map = RouteMapReader(workspace, reader: flowReader).read();
     for (final page in map.pages) {
       graph.addNode(
         GraphNode(
@@ -374,7 +378,7 @@ class _GraphRead {
         final at = file ?? id;
         final imports = file == null
             ? const <String, File>{}
-            : _consumerAt(File(file)).dispatches.actionFiles;
+            : flowReader.dispatchesIn(File(file)).actionFiles;
         for (final step in useCase.steps) {
           if (step.isNavigation) {
             continue;
@@ -407,13 +411,12 @@ class _GraphRead {
   // ---- services ------------------------------------------------------
   void _addServices() {
     for (final file in sourceIndex.filesUnder(workspace.businessServices)) {
-      final consumer = _consumerAt(file);
-      final read = consumer.dispatches;
+      final read = flowReader.dispatchesIn(file);
       if (read.steps.isEmpty) {
         continue;
       }
 
-      final name = artifactNameIn(consumer.unit, file);
+      final name = artifactNameIn(_consumerAt(file).unit, file);
       final id = 'service:$name';
       graph
         ..addNode(
@@ -553,7 +556,7 @@ class _GraphRead {
       if (actions.inFile(consumer.file).isNotEmpty) {
         continue;
       }
-      final read = consumer.dispatches;
+      final read = flowReader.dispatchesIn(consumer.file);
       if (read.steps.isEmpty) {
         continue;
       }
@@ -1093,7 +1096,8 @@ class _GraphRead {
 /// Three passes sweep the same files — for what they dispatch, for the
 /// selectors they read, for the connectors they construct. Each fact is read
 /// on first use and kept, so the passes share one reading of the file rather
-/// than fetching its tree once per question.
+/// than fetching its tree once per question. What it dispatches is the flow
+/// reader's, which keeps it for the page walk too.
 class _Consumer {
   _Consumer(this.file, this._reader);
 
@@ -1102,7 +1106,6 @@ class _Consumer {
 
   late final String path = p.canonicalize(file.path);
   late final CompilationUnit unit = sourceIndex.unitFor(file);
-  late final DispatchRead dispatches = _reader.dispatchesIn(file);
   late final Set<String> builds = constructedNamesIn(
     unit,
     suffixes: const {'Connector', 'Dispatcher'},

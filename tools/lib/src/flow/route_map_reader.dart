@@ -11,17 +11,21 @@ import 'route_map.dart';
 ///
 /// Parse-only, like the rest of frx — see `flow_reader.dart` for why.
 class RouteMapReader {
-  RouteMapReader(this.workspace, {RoutesSource? routes})
-    : routes = routes ?? RoutesSource.of(workspace);
+  /// [reader] is the flow reader to walk each page with — a caller running
+  /// this inside a read of its own passes its reader, so what one has read the
+  /// other does not read again.
+  RouteMapReader(this.workspace, {RoutesSource? routes, FlowReader? reader})
+    : routes = routes ?? RoutesSource.of(workspace),
+      reader = reader ?? FlowReader(workspace);
 
   final FrxWorkspace workspace;
   final RoutesSource routes;
+  final FlowReader reader;
 
   RouteMap read() => inSourceIndex(_read);
 
   RouteMap _read() {
     final authArea = routes.readAuthArea();
-    final reader = FlowReader(workspace);
 
     final pages = <PageNode>[];
     final flows = <String, PageFlow>{};
