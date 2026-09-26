@@ -1,82 +1,67 @@
-import { fakeFrx, reset, stub, vscode } from './helpers';
+import { reset, stub, vscode } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
 import frx = require('../src/frx');
 import project = require('../src/project');
 import queries = require('../src/queries');
 import ui = require('../src/ui');
+import type { AppGraph } from '../src/queries';
 
-/** Script frx so list-substates / list-routes return the given payloads. */
-function stubList(map: Record<string, unknown>): void {
-  fakeFrx({ json: map });
+/** A graph holding [nodes], the rest empty — what the pickers read. */
+function graphOf(nodes: any[]): AppGraph {
+  return { nodes, edges: [], unresolved: [], orphans: [] };
 }
+
+const LOG_IN = { id: 'substate:logIn', kind: 'substate', name: 'logIn', type: 'LogInState', file: '/x' };
+/** async_redux's own slice: in AppState, with no folder of ours. */
+const WAIT = { id: 'substate:wait', kind: 'substate', name: 'wait', type: 'Wait' };
+const page = (name: string, path: string) => ({ id: `page:${name}`, kind: 'page', name, route: 'XRoute', path });
 
 test('pickSubstate: builds items, drops file-less wait, returns picked field', async () => {
   reset();
-  stubList({
-    'list-substates': {
-      substates: [
-        { field: 'logIn', type: 'LogInState', file: '/x' },
-        { field: 'wait', type: 'Wait', file: null },
-      ],
-    },
-  });
   vscode._quickPick = (items: any[]) => items[0];
-  const s = await ui.pickSubstate({} as any, '/r', 'T');
+  const s = await ui.pickSubstate(graphOf([LOG_IN, WAIT]), 'T');
   assert.deepStrictEqual(vscode._lastQuickPick!.items, [{ label: 'logIn', description: 'LogInState' }]);
   assert.strictEqual(vscode._lastQuickPick!.opts.matchOnDescription, true);
   assert.strictEqual(s, 'logIn');
 });
 
-test('pickSubstate: falls back to a free-text box when the list is empty', async () => {
-  reset();
-  stubList({ 'list-substates': { substates: [] } });
-  vscode._input = 'typedName';
-  const s = await ui.pickSubstate({} as any, '/r', 'T');
-  assert.strictEqual(vscode._lastQuickPick, null); // never offered a quick pick
-  assert.strictEqual(s, 'typedName');
+test('pickSubstate: falls back to a free-text box when there is nothing to list', async () => {
+  for (const graph of [graphOf([WAIT]), null]) {
+    reset();
+    vscode._input = 'typedName';
+    const s = await ui.pickSubstate(graph, 'T');
+    assert.strictEqual(vscode._lastQuickPick, null); // never offered a quick pick
+    assert.strictEqual(s, 'typedName');
+  }
 });
 
 test('pickSubstate: returns undefined when cancelled', async () => {
   reset();
-  stubList({ 'list-substates': { substates: [{ field: 'a', type: 'A', file: '/a' }] } });
   vscode._quickPick = undefined; // Esc
-  assert.strictEqual(await ui.pickSubstate({} as any, '/r', 'T'), undefined);
+  assert.strictEqual(await ui.pickSubstate(graphOf([LOG_IN]), 'T'), undefined);
 });
 
 test('pickArtifact: groups substates/pages with separators, returns { name, kind }', async () => {
   reset();
-  stubList({
-    'list-substates': { substates: [{ field: 'logIn', type: 'LogInState', file: '/x' }] },
-    'list-routes': {
-      routes: [
-        { route: 'LogInRoute', path: '/login', connector: '/c' },
-        { route: 'SplashRoute', path: '/splash', connector: '/s' },
-      ],
-    },
-  });
-  vscode._quickPick = (items: any[]) => items[3]; // the LogIn page row (after both separators)
-  const a = await ui.pickArtifact({} as any, '/r', 'T');
+  vscode._quickPick = (items: any[]) => items[3]; // the logIn page row (after both separators)
+  const a = await ui.pickArtifact(graphOf([LOG_IN, page('logIn', '/login'), page('splash', '/splash')]), 'T');
 
   assert.deepStrictEqual(vscode._lastQuickPick!.items, [
     { label: 'Substates', kind: -1 },
     { label: 'logIn', description: 'LogInState', frxKind: 'substate' },
     { label: 'Pages', kind: -1 },
-    { label: 'LogIn', description: '/login', frxKind: 'page' },
-    { label: 'Splash', description: '/splash', frxKind: 'page' },
+    { label: 'logIn', description: '/login', frxKind: 'page' },
+    { label: 'splash', description: '/splash', frxKind: 'page' },
   ]);
   // The artifact kind must NOT ride on `kind` — that's the reserved separator prop.
-  assert.deepStrictEqual(a, { name: 'LogIn', kind: 'page' });
+  assert.deepStrictEqual(a, { name: 'logIn', kind: 'page' });
 });
 
 test('pickArtifact: omits a group that has no rows', async () => {
   reset();
-  stubList({
-    'list-substates': { substates: [{ field: 'logIn', type: 'LogInState', file: '/x' }] },
-    'list-routes': { routes: [] },
-  });
   vscode._quickPick = (items: any[]) => items[1];
-  await ui.pickArtifact({} as any, '/r', 'T');
+  await ui.pickArtifact(graphOf([LOG_IN]), 'T');
   assert.deepStrictEqual(
     vscode._lastQuickPick!.items.map((i: any) => i.label),
     ['Substates', 'logIn'],
@@ -85,9 +70,19 @@ test('pickArtifact: omits a group that has no rows', async () => {
 
 test('pickArtifact: free-text fallback yields an unknown kind', async () => {
   reset();
-  stubList({ 'list-substates': { substates: [] }, 'list-routes': { routes: [] } });
   vscode._input = 'typedName';
-  assert.deepStrictEqual(await ui.pickArtifact({} as any, '/r', 'T'), { name: 'typedName', kind: undefined });
+  assert.deepStrictEqual(await ui.pickArtifact(graphOf([]), 'T'), { name: 'typedName', kind: undefined });
+});
+
+test('pickPage: the page nodes, by the name the CLI resolves', async () => {
+  reset();
+  vscode._quickPick = (items: any[]) => items[1];
+  const picked = await ui.pickPage(graphOf([LOG_IN, page('logIn', '/login'), page('home', '')]), 'T');
+  assert.deepStrictEqual(vscode._lastQuickPick!.items, [
+    { label: 'logIn', description: '/login' },
+    { label: 'home', description: 'XRoute' },
+  ]);
+  assert.strictEqual(picked, 'home');
 });
 
 /** Lets the event loop turn, the way a pause between two clicks does. */

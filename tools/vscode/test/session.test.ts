@@ -99,7 +99,7 @@ test('build_runner output does not refresh; a source change does, once', async (
   const session = new ProjectSession(context(), project());
   await session.refresh(); // the one at open
   let refreshes = 0;
-  session.tree.refresh = async () => void refreshes++;
+  session.graph.refresh = async () => (refreshes++, null);
 
   const change = handlers[1];
   for (const f of ['state.g.dart', 'state.freezed.dart', 'app_router.gr.dart']) {

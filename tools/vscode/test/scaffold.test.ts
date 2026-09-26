@@ -52,7 +52,14 @@ function buildMode(mode: 'always' | 'ask' | 'never'): void {
 
 /** An app whose watch is [watching], counting refreshes. */
 function app(watching = false) {
-  const a = { context: {} as any, watch: { running: watching } as any, doctor: null, refreshes: 0, refresh: () => {} };
+  const a = {
+    context: {} as any,
+    watch: { running: watching } as any,
+    doctor: null,
+    refreshes: 0,
+    refresh: () => {},
+    graph: async () => null,
+  };
   a.refresh = () => void a.refreshes++;
   return a;
 }

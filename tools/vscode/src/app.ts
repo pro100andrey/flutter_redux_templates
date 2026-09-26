@@ -9,6 +9,8 @@
 import type * as vscode from 'vscode';
 
 import type { FrxDoctor } from './doctor';
+import type { Target } from './project';
+import type { AppGraph } from './queries';
 import type { FrxWatch } from './watch';
 
 export interface App {
@@ -17,4 +19,11 @@ export interface App {
   readonly doctor: FrxDoctor | null;
   /** Refresh the tree and re-run doctor into the Problems panel. */
   refresh: () => void;
+  /**
+   * The app's graph for [target], for a picker to list: the live session's —
+   * read once per change and shared with the tree and the Map — when [target]
+   * is the session's project, and read afresh when a command acts on another
+   * (a file of a second project open in the editor).
+   */
+  graph: (target: Target) => Promise<AppGraph | null>;
 }

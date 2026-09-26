@@ -3,29 +3,24 @@
 // The pickers fall back to free text when the lists cannot be read, and what
 // was typed went to the CLI as-is — untrimmed, and as a positional that a
 // leading `-` turns into an option.
-import { reset, stub, vscode } from './helpers';
+import { reset, vscode } from './helpers';
 import { test, beforeEach } from 'node:test';
 import * as assert from 'node:assert';
-import queries = require('../src/queries');
 import ui = require('../src/ui');
 
-const inv = { cmd: 'frx', baseArgs: [], label: 'frx', source: 'installed' as const };
+// No graph: the pickers fall back to the input box.
+const none = null;
 
-beforeEach(() => {
-  reset();
-  // No lists: the pickers fall back to the input box.
-  stub(queries, 'listSubstates', async () => null);
-  stub(queries, 'listRoutes', async () => null);
-});
+beforeEach(reset);
 
 test('a typed substate comes back trimmed', async () => {
   vscode._input = '  profile  ';
-  assert.strictEqual(await ui.pickSubstate(inv, '/p', 'Add field'), 'profile');
+  assert.strictEqual(await ui.pickSubstate(none, 'Add field'), 'profile');
 });
 
 test('a typed substate that would read as an option is refused', async () => {
   vscode._input = undefined;
-  await ui.pickSubstate(inv, '/p', 'Add field');
+  await ui.pickSubstate(none, 'Add field');
   const validate = vscode._lastInput!.opts.validateInput;
   assert.ok(validate('-b'), '`-b` is a flag, not a substate');
   assert.ok(validate('   '));
@@ -34,7 +29,7 @@ test('a typed substate that would read as an option is refused', async () => {
 
 test('a typed artifact comes back trimmed, and a leading dash is refused', async () => {
   vscode._input = ' SetValueAction ';
-  assert.deepStrictEqual(await ui.pickArtifact(inv, '/p', 'Remove'), {
+  assert.deepStrictEqual(await ui.pickArtifact(none, 'Remove'), {
     name: 'SetValueAction',
     kind: undefined,
   });

@@ -394,6 +394,10 @@ const _notInTheEditor = {
   // The editor runs build_runner through its own watch control, which owns the
   // status bar item and the output channel.
   'watch',
+  // `graph` answers both, and more: the tree, the Map and the pickers read the
+  // one graph a session holds, once per change, rather than two lists beside it.
+  'list-substates',
+  'list-routes',
   // Its input is a declaration file — reviewable, diffable, committable, and
   // written by whoever wants a feature's worth of artifacts wired at once. The
   // editor's equivalent is the guided flows, one artifact at a time; a button

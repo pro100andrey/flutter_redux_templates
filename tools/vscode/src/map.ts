@@ -41,9 +41,8 @@ import * as vscode from 'vscode';
 
 import type { NodeKind } from './generated/contract';
 import * as frx from './frx';
-import * as paths from './paths';
+import type { GraphStore } from './graph_store';
 import * as project from './project';
-import * as queries from './queries';
 import { nesting, orderColumns } from './layout';
 import type { AppGraph, GraphNode } from './queries';
 // The picture's types live in `page/picture.d.ts`, which the page script reads
@@ -58,49 +57,83 @@ const ACTOR_KINDS: ReadonlySet<NodeKind> = new Set(['page', 'service', 'persisto
 
 let panel: vscode.WebviewPanel | null = null;
 
-/** Open (or reveal) the FRX Map and draw the current structure. */
-export async function showMap(context: vscode.ExtensionContext): Promise<void> {
-  const target = await project.resolveTarget(context, paths.findWorkspaceRoot());
-  if (!target) return;
-  const { inv, targetDir: root } = target;
+/**
+ * The store the open panel draws from, the subscription that redraws it, and
+ * the graph it last drew — so a graph drawn once is not drawn again.
+ */
+let source: { store: GraphStore; sub: vscode.Disposable; drawn: AppGraph | null | undefined } | null = null;
+
+/**
+ * Open (or reveal) the FRX Map on the session's graph, and keep it drawn.
+ *
+ * The Map reads nothing of its own. It draws from the session's `GraphStore` —
+ * the read the tree and the pickers share — and redraws as the store changes:
+ * after every change on disk, not only on the next open or ↻.
+ *
+ * @param store the live session's graph, or null when there is no session
+ */
+export async function showMap(context: vscode.ExtensionContext, store: GraphStore | null): Promise<void> {
+  // Resolved for what it explains, and for nothing else: no project, or no frx
+  // to read one with — with the Install and Settings buttons either way.
+  const target = await project.resolveTarget(context, store?.root ?? null);
+  if (!target || !store) return;
 
   const view = (panel ??= openPanel(context));
+  follow(context, view, store);
+  view.reveal();
+  // What is known now is drawn now; a read still in flight draws itself when
+  // it lands, through `follow`.
+  if (store.latest !== undefined) draw(context, view, store.latest);
+  explain(await store.current());
+}
 
-  // One read. The two list reads it replaces carried strictly less: no edges, no
-  // ownership, and nothing about what frx could not follow.
-  //
-  // What the read comes back to is checked, not assumed. The panel can be
-  // closed while `frx graph` runs — seconds on the `dart run` fallback — and
-  // drawing into it threw "Cannot read properties of null"; and a ↻ clicked
-  // twice starts two reads, of which the older may land last.
-  const read = ++_reads;
-  const graph = await queries.graph(inv, root);
-  if (panel !== view || read !== _reads) return;
+/** Redraw [view] whenever [store] changes, dropping the store it followed before. */
+function follow(context: vscode.ExtensionContext, view: vscode.WebviewPanel, store: GraphStore): void {
+  if (source?.store === store) return;
+  source?.sub.dispose();
+  source = {
+    store,
+    sub: store.onDidChange((graph) => draw(context, view, graph)),
+    drawn: undefined,
+  };
+}
 
+/**
+ * Draw [graph] into [view], or keep what is there when frx could not be read.
+ *
+ * A failed read used to be drawn as an app with nothing in it — the one
+ * picture that is certainly wrong, and indistinguishable from an empty
+ * project. The last picture stays; the first read has none to keep, and says
+ * why instead. Saying so out loud is [explain]'s, for a read someone asked for:
+ * the store also reads on every change on disk, and a failure nobody asked
+ * about is not worth a popup.
+ */
+function draw(context: vscode.ExtensionContext, view: vscode.WebviewPanel, graph: AppGraph | null): void {
+  // The panel can be closed while a read runs — seconds on the `dart run`
+  // fallback — and drawing into a disposed one throws.
+  if (panel !== view || !source || source.drawn === graph) return;
+  source.drawn = graph;
   if (!graph) {
-    // A failed read used to be drawn as an app with nothing in it — the one
-    // picture that is certainly wrong, and indistinguishable from an empty
-    // project. The last picture stays; the first read has none to keep.
     if (!view.webview.html) view.webview.html = unreadableHtml();
-    frx.output().show(true);
-    vscode.window.showErrorMessage(
-      'FRX: the Map could not read the app graph (`frx graph` failed) — see the FRX output.',
-    );
     return;
   }
-
   const asset = (name: string) =>
     view.webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', 'map', name)).toString();
-  view.webview.html = buildHtml(picture(graph, root), {
+  view.webview.html = buildHtml(picture(graph, source.store.root), {
     css: asset('map.css'),
     js: asset('map.js'),
     cspSource: view.webview.cspSource,
   });
-  view.reveal();
 }
 
-/** Bumped per graph read, so only the newest one draws. */
-let _reads = 0;
+/** Say that a read asked for — an open, a ↻ — came back empty-handed. */
+function explain(graph: AppGraph | null): void {
+  if (graph) return;
+  frx.output().show(true);
+  vscode.window.showErrorMessage(
+    'FRX: the Map could not read the app graph (`frx graph` failed) — see the FRX output.',
+  );
+}
 
 function openPanel(context: vscode.ExtensionContext): vscode.WebviewPanel {
   const created = vscode.window.createWebviewPanel(
@@ -116,7 +149,10 @@ function openPanel(context: vscode.ExtensionContext): vscode.WebviewPanel {
     },
   );
   created.onDidDispose(() => {
-    if (panel === created) panel = null;
+    if (panel !== created) return;
+    panel = null;
+    source?.sub.dispose();
+    source = null;
   });
   created.webview.onDidReceiveMessage((m) => {
     if (m?.type === 'open' && m.file) {
@@ -125,8 +161,9 @@ function openPanel(context: vscode.ExtensionContext): vscode.WebviewPanel {
         vscode.Uri.file(m.file),
         selectionAt({ line: m.line, column: m.column }),
       );
-    } else if (m?.type === 'refresh') {
-      showMap(context);
+    } else if (m?.type === 'refresh' && source) {
+      // Read again; the store tells the panel, and the tree, when it lands.
+      void source.store.refresh().then(explain);
     }
   });
   return created;

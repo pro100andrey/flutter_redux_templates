@@ -10,8 +10,8 @@ import * as vscode from 'vscode';
 import { KINDS, LAYOUT } from './generated/contract';
 import * as frx from './frx';
 import type { Invocation, RunResult } from './frx';
-import * as naming from './naming';
 import * as queries from './queries';
+import type { AppGraph, GraphNode } from './queries';
 
 /**
  * The kinds `frx remove --kind` accepts, in its order.
@@ -23,8 +23,8 @@ import * as queries from './queries';
  *
  * The first two are *wired* artifacts, resolved from what the project declares;
  * the rest are file sets resolved from disk. Only the first two can be picked
- * from a list, because only they have a `list-*` command that enumerates them —
- * the rest are reached by name, which is why `remove` auto-detects the kind.
+ * from a list, because only they are nodes of the graph the pickers read — the
+ * rest are reached by name, which is why `remove` auto-detects the kind.
  */
 export const ARTIFACT_KINDS = KINDS.remove;
 
@@ -97,24 +97,33 @@ export async function askName(title: string, placeHolder: string): Promise<strin
   return value === undefined ? undefined : value.trim();
 }
 
+/** The substates a picker offers: those with a folder, which excludes async_redux's `wait`. */
+function substatesOf(graph: AppGraph | null): GraphNode[] {
+  return graph?.nodes.filter((n) => n.kind === 'substate' && n.file) ?? [];
+}
+
+/** The pages a picker offers, by the name `remove`, `rename` and `add-nav` resolve. */
+function pagesOf(graph: AppGraph | null): GraphNode[] {
+  return graph?.nodes.filter((n) => n.kind === 'page') ?? [];
+}
+
 /**
- * Pick an EXISTING substate by name, with type-to-filter over the live list
- * (`frx list-substates`). Each row shows the AppState field + its state type;
- * `showQuickPick` filters by both as you type. Falls back to a free-text input
- * box when the list can't be built (frx unavailable / no substates) so nothing
- * is lost. Returns the chosen field (camelCase), the typed text, or undefined
- * if cancelled.
+ * Pick an EXISTING substate by name, with type-to-filter over the app's graph.
+ * Each row shows the AppState field + its state type; `showQuickPick` filters
+ * by both as you type. Falls back to a free-text input box when there is
+ * nothing to list (frx unavailable / no substates) so nothing is lost. Returns
+ * the chosen field (camelCase), the typed text, or undefined if cancelled.
+ *
+ * @param graph the app's, from the session that holds it (`App.graph`)
  */
 export async function pickSubstate(
-  inv: Invocation,
-  root: string,
+  graph: AppGraph | null,
   title: string,
 ): Promise<string | undefined> {
-  // Skip `wait` and other file-less pseudo-substates — they have no folder.
-  const subs = (await queries.listSubstates(inv, root))?.filter((s) => s.file);
-  if (subs && subs.length) {
+  const subs = substatesOf(graph);
+  if (subs.length) {
     const pick = await vscode.window.showQuickPick(
-      subs.map((s) => ({ label: s.field, description: s.type })),
+      subs.map((s) => ({ label: s.name, description: s.type })),
       {
         title: `FRX — ${title}`,
         placeHolder: 'Type to filter substates',
@@ -136,33 +145,27 @@ export async function pickSubstate(
 
 /**
  * Pick an EXISTING artifact — a substate OR a page — with type-to-filter over
- * the live lists (`list-substates` + `list-routes`), split into **Substates**
- * and **Pages** groups so the two kinds don't read as one flat list.
+ * the app's graph, split into **Substates** and **Pages** groups so the two
+ * kinds don't read as one flat list.
  *
  * Returns `{ name, kind }` — `kind` lets the caller pass `--kind`, so the CLI
- * never has to re-ask which one you meant. The free-text fallback (no lists
- * readable) returns `{ name, kind: undefined }`. Undefined if cancelled.
+ * never has to re-ask which one you meant. The free-text fallback (nothing to
+ * list) returns `{ name, kind: undefined }`. Undefined if cancelled.
  */
 export async function pickArtifact(
-  inv: Invocation,
-  root: string,
+  graph: AppGraph | null,
   title: string,
 ): Promise<PickedArtifact | undefined> {
-  const [subs, routes] = await Promise.all([
-    queries.listSubstates(inv, root),
-    queries.listRoutes(inv, root),
-  ]);
-  const substates: PickRow[] = (subs ?? [])
-    .filter((s) => s.file) // skip the file-less `wait` pseudo-substate
-    .map((s) => ({ label: s.field, description: s.type, frxKind: 'substate' }));
-  const pages: PickRow[] = (routes ?? [])
-    .filter((r) => r.route && r.route.endsWith('Route'))
-    // Strip the generated `Route` suffix — remove/rename expect the base name.
-    .map((r) => ({
-      label: naming.stripSuffix(r.route, 'Route'),
-      description: r.path || r.route,
-      frxKind: 'page',
-    }));
+  const substates: PickRow[] = substatesOf(graph).map((s) => ({
+    label: s.name,
+    description: s.type,
+    frxKind: 'substate',
+  }));
+  const pages: PickRow[] = pagesOf(graph).map((p) => ({
+    label: p.name,
+    description: p.path || p.route,
+    frxKind: 'page',
+  }));
 
   if (substates.length || pages.length) {
     const items: PickRow[] = [];
@@ -192,22 +195,15 @@ export async function pickArtifact(
 }
 
 /**
- * Pick an EXISTING page, with type-to-filter over `frx list-routes`. Rows show
- * the base name plus the route's path. Returns the base name (the casing the
- * CLI resolves), or undefined if cancelled / nothing to pick.
+ * Pick an EXISTING page, with type-to-filter over the app's graph. Rows show
+ * the page's name plus its route's path. Returns the name (the casing the CLI
+ * resolves), or undefined if cancelled / nothing to pick.
  */
 export async function pickPage(
-  inv: Invocation,
-  root: string,
+  graph: AppGraph | null,
   title: string,
 ): Promise<string | undefined> {
-  const routes = (await queries.listRoutes(inv, root)) ?? [];
-  const items = routes
-    .filter((r) => r.route && r.route.endsWith('Route'))
-    .map((r) => ({
-      label: naming.stripSuffix(r.route, 'Route'),
-      description: r.path || r.route,
-    }));
+  const items = pagesOf(graph).map((p) => ({ label: p.name, description: p.path || p.route }));
   if (!items.length) {
     vscode.window.showWarningMessage('FRX: no routes found — nothing to diagram.');
     return undefined;

@@ -7,17 +7,15 @@
 // One `graph` read backs the whole tree rather than a `list-*` call per group:
 // the graph carries the same rows plus the facts a flat list drops (what a
 // substate owns, whether a route is `initial`/`public`, which actions nothing
-// dispatches). The result is cached per refresh — VSCode calls getChildren once
-// per group and again per expanded node, and that is one process either way.
-// The read happens at the refresh, not at the first question (see refresh()).
+// dispatches). The read is the session's `GraphStore`, shared with the Map and
+// the pickers — VSCode calls getChildren once per group and again per expanded
+// node, and that is one process either way.
 import * as fs from 'fs';
 import * as vscode from 'vscode';
 
 import { pushInto } from './collections';
 import type { NodeKind } from './generated/contract';
-import * as frx from './frx';
-import * as naming from './naming';
-import * as queries from './queries';
+import type { GraphStore } from './graph_store';
 import type { AppGraph, GraphNode } from './queries';
 import type { ArtifactKind } from './ui';
 
@@ -65,41 +63,19 @@ export class FrxTreeProvider implements vscode.TreeDataProvider<FrxTreeItem> {
   /** Fired to make VSCode re-query the tree. */
   readonly onDidChangeTreeData = this._emitter.event;
 
-  /**
-   * The in-flight or resolved graph for this refresh cycle, or null until the
-   * first refresh. Holding the promise (not the value) means the several
-   * getChildren calls one expansion triggers share a single CLI run.
-   */
-  private _graph: Promise<Read | null> | null = null;
+  /** The lookups for the graph last drawn from, kept until the store moves on. */
+  private _last: { graph: AppGraph; read: Read } | null = null;
 
   /**
-   * @param root the project the tree shows — the session's, fixed for its life
-   *   (see `session.ts`); null draws nothing
-   * @param signal the session's: aborted when it closes, which stops a read
+   * @param _store the session's graph. The tree re-queries when it changes and
+   *   never reads on its own: the session refreshes the store at every change
+   *   rather than leaving the read to the next getChildren, because VSCode
+   *   only asks a section that is visible and expanded — a section collapsed
+   *   while the last change landed would read the whole graph on the click
+   *   that opened it. Read at the change, the rows are there when the section is.
    */
-  constructor(
-    private readonly context: vscode.ExtensionContext,
-    private readonly root: string | null,
-    private readonly signal?: AbortSignal,
-  ) {}
-
-  /**
-   * Re-read the graph now, and tell VSCode the tree has changed.
-   *
-   * Now, not when VSCode next asks. Dropping the cache and leaving the read to
-   * the next getChildren looked the same and was not: VSCode only asks a
-   * section that is visible and expanded, and holds a hidden one's refresh
-   * until it is opened. So a section collapsed at startup, or collapsed while
-   * the last change landed, read the whole graph on the click that opened it
-   * — a CLI run, then the rows — where the Dart extension's Dependencies beside
-   * it had its rows the moment it opened. Read at the change, the rows are
-   * there when the section is.
-   */
-  refresh(): Promise<void> {
-    this._graph = this._load();
-    this._emitter.fire(undefined);
-    // Settled when the rows are, so a caller can wait for them; never rejects.
-    return this._graph.then(() => undefined);
+  constructor(private readonly _store: GraphStore) {
+    _store.onDidChange(() => this._emitter.fire(undefined));
   }
 
   getTreeItem(element: FrxTreeItem): vscode.TreeItem {
@@ -107,7 +83,6 @@ export class FrxTreeProvider implements vscode.TreeDataProvider<FrxTreeItem> {
   }
 
   async getChildren(element?: FrxTreeItem): Promise<FrxTreeItem[]> {
-    if (!this.root) return [];
     if (!element) {
       return [
         this._group('Substates', 'substates', 'database'),
@@ -150,30 +125,12 @@ export class FrxTreeProvider implements vscode.TreeDataProvider<FrxTreeItem> {
     return [];
   }
 
-  /** The graph for this refresh cycle, read once and shared. */
-  private _read(): Promise<Read | null> {
-    return this._graph ?? (this._graph = this._load());
-  }
-
-  /**
-   * One CLI read of the graph; null when there is no project, no frx, or the
-   * read threw. A throw would otherwise be an unhandled rejection while the
-   * section is collapsed and nothing awaits it; the null draws the "(frx
-   * unavailable — see FRX output)" leaf, so the output is where the throw is
-   * written, or the leaf would send the reader to a channel that says the
-   * run went fine.
-   */
-  private async _load(): Promise<Read | null> {
-    const root = this.root;
-    if (!root) return null;
-    try {
-      const inv = await frx.resolveFrx(this.context, root);
-      const graph = inv ? await queries.graph(inv, root, this.signal) : null;
-      return graph ? read(graph) : null;
-    } catch (err) {
-      frx.output().appendLine(`FRX: the tree could not read the graph — ${err}`);
-      return null;
-    }
+  /** The store's newest graph, with its lookups — computed once per graph. */
+  private async _read(): Promise<Read | null> {
+    const graph = await this._store.current();
+    if (!graph) return null;
+    if (this._last?.graph !== graph) this._last = { graph, read: read(graph) };
+    return this._last.read;
   }
 
   /** Map rows to items, or a single "(none)" leaf when there are none. */
@@ -234,8 +191,8 @@ export class FrxTreeProvider implements vscode.TreeDataProvider<FrxTreeItem> {
     const item = new FrxTreeItem(n.route ?? n.name, vscode.TreeItemCollapsibleState.None);
     item.description = routeDescription(n);
     item.contextValue = 'frxRoute';
-    // Strip the generated `Route` suffix — `remove`/Casing expect the base name.
-    item.frxName = naming.stripSuffix(n.route ?? n.name, 'Route');
+    // The page's own name, which `remove` and `rename` resolve — not its route class.
+    item.frxName = n.name;
     item.frxKind = 'page';
     item.iconPath = new vscode.ThemeIcon('browser');
     this._openOn(item, n);

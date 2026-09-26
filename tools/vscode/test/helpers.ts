@@ -276,9 +276,21 @@ export const vscode: VscodeStub = {
   ThemeIcon: class {
     constructor(public id?: string) {}
   },
+  // A working emitter: the session's graph tells the tree and the Map when it
+  // changes, and a stub that swallowed `fire` would pass a test of a listener
+  // that never subscribed.
   EventEmitter: class {
-    event = noop;
-    fire() {}
+    private _listeners: ((e: any) => void)[] = [];
+    event = (listener: (e: any) => void) => {
+      this._listeners.push(listener);
+      return { dispose: () => (this._listeners = this._listeners.filter((l) => l !== listener)) };
+    };
+    fire(e?: any) {
+      for (const l of [...this._listeners]) l(e);
+    }
+    dispose() {
+      this._listeners = [];
+    }
   },
   // Keeps what it was constructed with, so a test can assert the label and the
   // expand state a row was built with (the real TreeItem does the same).

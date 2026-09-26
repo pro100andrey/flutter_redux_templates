@@ -85,18 +85,18 @@ export interface ArtifactArg {
 /**
  * Remove an artifact: preview the plan, confirm, then apply.
  *
- * The picker lists what `list-substates` and `list-routes` can enumerate; every
- * other kind is reached by typing its name, which is why the CLI auto-detects.
+ * The picker lists the substates and pages of the app's graph; every other
+ * kind is reached by typing its name, which is why the CLI auto-detects.
  */
 export async function removeArtifact(app: App, arg?: ArtifactArg): Promise<void> {
   const target = await project.resolveTarget(app.context);
   if (!target) return;
-  const { inv, targetDir } = target;
+  const { targetDir } = target;
 
   let name = arg?.frxName;
   let kind: string | undefined = arg?.frxKind;
   if (!name) {
-    const picked = await ui.pickArtifact(inv, targetDir, 'Remove — pick, or type any artifact name');
+    const picked = await ui.pickArtifact(await app.graph(target), 'Remove — pick, or type any artifact name');
     if (!picked) return;
     name = picked.name;
     kind = picked.kind ?? kind; // picked from a group → we already know which
@@ -151,7 +151,7 @@ export async function removeArtifact(app: App, arg?: ArtifactArg): Promise<void>
 export async function renameArtifact(app: App, arg?: ArtifactArg): Promise<void> {
   const target = await project.resolveTarget(app.context);
   if (!target) return;
-  const { inv, targetDir } = target;
+  const { targetDir } = target;
 
   let kind: string | undefined = arg?.kind ?? arg?.frxKind;
   let oldName = arg?.name ?? arg?.frxName;
@@ -163,7 +163,7 @@ export async function renameArtifact(app: App, arg?: ArtifactArg): Promise<void>
     }
   }
   if (!oldName) {
-    const picked = await ui.pickArtifact(inv, targetDir, 'Rename — current substate or page');
+    const picked = await ui.pickArtifact(await app.graph(target), 'Rename — current substate or page');
     if (!picked) return;
     oldName = picked.name;
     kind = picked.kind ?? kind; // picked from a group → we already know which

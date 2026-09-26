@@ -2,9 +2,9 @@ import { stub } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
 import frx = require('../src/frx');
-import paths = require('../src/paths');
 import queries = require('../src/queries');
 import tree = require('../src/tree');
+import { GraphStore } from '../src/graph_store';
 import type { AppGraph, GraphNode } from '../src/queries';
 
 const SUB = (name: string, type: string, file?: string): GraphNode => ({
@@ -55,16 +55,17 @@ function graphOf(partial: Partial<AppGraph>): AppGraph {
 
 function provider(graph: AppGraph | null): {
   p: tree.FrxTreeProvider;
+  store: GraphStore;
   reads: () => number;
 } {
   let reads = 0;
-  stub(paths, 'findWorkspaceRoot', () => '/repo');
   stub(frx, 'resolveFrx', async () => ({}));
   stub(queries, 'graph', async () => {
     reads++;
     return graph;
   });
-  return { p: new tree.FrxTreeProvider({} as any, '/repo'), reads: () => reads };
+  const store = new GraphStore({} as any, '/repo');
+  return { p: new tree.FrxTreeProvider(store), store, reads: () => reads };
 }
 
 const groups = (p: tree.FrxTreeProvider) => p.getChildren();
@@ -117,8 +118,8 @@ test('substates and routes come from the one graph', async () => {
   );
 });
 
-test('one CLI read backs the whole tree, and refresh() re-reads', async () => {
-  const { p, reads } = provider(graphOf({
+test('one CLI read backs the whole tree, and a refresh of the graph re-reads', async () => {
+  const { p, store, reads } = provider(graphOf({
     nodes: [SUB('logIn', 'LogInState'), ACTION('logIn', 'LogInAction')],
     orphans: [],
   }));
@@ -129,8 +130,11 @@ test('one CLI read backs the whole tree, and refresh() re-reads', async () => {
   await p.getChildren(subs[0]);
   assert.strictEqual(reads(), 1, 'the graph is read once per refresh cycle');
 
-  await p.refresh();
-  assert.strictEqual(reads(), 2, 'refresh() re-reads at once, before anything asks');
+  let asked = 0;
+  p.onDidChangeTreeData(() => asked++);
+  await store.refresh();
+  assert.strictEqual(reads(), 2, 'the refresh re-reads at once, before anything asks');
+  assert.strictEqual(asked, 1, 'and tells VSCode to ask again');
   await p.getChildren(g[0]);
   assert.strictEqual(reads(), 2, 'and that read is what the next getChildren serves');
 });
@@ -280,10 +284,10 @@ test('selectionAt: a line without a column lands at its start, not off it', () =
   assert.strictEqual(sel.selection.start.character, 0);
 });
 
-test('a route keeps the base name the CLI resolves, not the Route class', async () => {
+test('a route carries the page\'s own name, which the CLI resolves, not the Route class', async () => {
   const { p } = provider(graphOf({ nodes: [PAGE('logIn', { path: '/login' })] }));
   const [route] = await of(p, 1);
   assert.strictEqual(route.label, 'LogInRoute');
-  assert.strictEqual(route.frxName, 'LogIn');
+  assert.strictEqual(route.frxName, 'logIn');
   assert.strictEqual(route.frxKind, 'page');
 });

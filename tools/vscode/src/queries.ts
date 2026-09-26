@@ -3,8 +3,8 @@
 // Every `--json` read and every parse of frx's create/overwrite plan lives here,
 // so the CLI's contract (command names, JSON shapes, plan format) is encoded in
 // exactly one place. The tree, the map, the doctor diagnostics, the F2 rename
-// and the substate pickers all read through these helpers instead of each
-// re-spawning frx and re-parsing its output.
+// and the pickers all read through these helpers instead of each re-spawning
+// frx and re-parsing its output.
 import { EXIT } from './generated/contract';
 import type { ChangeOp, EdgeKind, FixId, NodeKind } from './generated/contract';
 import * as frx from './frx';
@@ -81,20 +81,6 @@ export function writtenFile(plan: WritePlan, suffix: string): string | null {
     (c) => (c.op === 'create' || c.op === 'overwrite') && c.path.endsWith(suffix),
   );
   return hit?.path ?? null;
-}
-
-/** A row of `frx list-substates --json`. */
-export interface SubstateRow {
-  field: string;
-  type: string;
-  file: string | null;
-}
-
-/** A row of `frx list-routes --json`. */
-export interface RouteRow {
-  route: string;
-  path: string | null;
-  connector: string | null;
 }
 
 /**
@@ -245,31 +231,13 @@ async function _json(
 }
 
 /**
- * All AppState substates, or null when frx couldn't be read. An empty array
- * means "read fine, no substates" — callers that need to distinguish
- * "unavailable" from "none" check for null.
- */
-export async function listSubstates(inv: Invocation, root: string): Promise<SubstateRow[] | null> {
-  const data = await _json(inv, ['list-substates'], root);
-  return Array.isArray(data?.substates) ? data.substates : null;
-}
-
-/**
- * All routes, or null when frx couldn't be read (empty array = read fine, no
- * routes).
- */
-export async function listRoutes(inv: Invocation, root: string): Promise<RouteRow[] | null> {
-  const data = await _json(inv, ['list-routes'], root);
-  return Array.isArray(data?.routes) ? data.routes : null;
-}
-
-/**
  * The whole app as one graph, or null when frx couldn't be read.
  *
- * Subsumes `listSubstates` + `listRoutes` — the same rows plus what belongs to
+ * What `list-substates` and `list-routes` answer, and more: what belongs to
  * each substate (its actions and selectors) and the facts the two list commands
- * don't carry (a route's `initial`/`public`, an action nothing dispatches). One
- * read instead of two, and the tree can go a level deeper.
+ * don't carry (a route's `initial`/`public`, an action nothing dispatches). The
+ * tree, the Map and the pickers all read it, once per change, through the
+ * session's `GraphStore`.
  */
 export async function graph(
   inv: Invocation,

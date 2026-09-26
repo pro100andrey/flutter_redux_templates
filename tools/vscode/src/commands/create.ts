@@ -121,16 +121,17 @@ export async function addPage(app: App): Promise<void> {
  *
  * Both pages must already be registered — `add-nav` refuses an unregistered
  * destination because auto_route generates no route class to push — so both
- * sides are picked from `list-routes` rather than typed.
+ * sides are picked from the app's graph rather than typed.
  */
 export async function addNav(app: App): Promise<void> {
   const target = await project.resolveTarget(app.context);
   if (!target) return;
   const { inv, targetDir } = target;
 
-  const from = await ui.pickPage(inv, targetDir, 'Navigate from');
+  const graph = await app.graph(target);
+  const from = await ui.pickPage(graph, 'Navigate from');
   if (from === undefined) return;
-  const to = await ui.pickPage(inv, targetDir, `Navigate from "${from}" to`);
+  const to = await ui.pickPage(graph, `Navigate from "${from}" to`);
   if (to === undefined) return;
   if (from === to) {
     vscode.window.showWarningMessage('FRX: a page cannot navigate to itself.');
@@ -173,7 +174,7 @@ export async function addAction(app: App, presetState?: string): Promise<void> {
 
   let state = presetState;
   if (!state) {
-    state = await ui.pickSubstate(inv, targetDir, 'Action — substate');
+    state = await ui.pickSubstate(await app.graph(target), 'Action — substate');
     if (state === undefined) return;
   }
 
@@ -221,7 +222,7 @@ export async function addField(app: App, presetState?: string): Promise<void> {
 
   let state = presetState;
   if (!state) {
-    state = await ui.pickSubstate(inv, targetDir, 'Add field — substate');
+    state = await ui.pickSubstate(await app.graph(target), 'Add field — substate');
     if (state === undefined) return;
   }
 
@@ -292,7 +293,7 @@ export async function addSelector(app: App, presetState?: string): Promise<void>
 
   let state = presetState;
   if (!state) {
-    state = await ui.pickSubstate(inv, targetDir, 'Add selector — substate');
+    state = await ui.pickSubstate(await app.graph(target), 'Add selector — substate');
     if (state === undefined) return;
   }
 

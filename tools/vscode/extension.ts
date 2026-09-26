@@ -20,6 +20,7 @@ import { showFlow, showRoutes } from './src/flow_view';
 import { showMap } from './src/map';
 import * as paths from './src/paths';
 import * as plan from './src/plan_view';
+import * as queries from './src/queries';
 import { ProjectSession, SessionHost } from './src/session';
 import type { FrxTreeItem } from './src/tree';
 
@@ -43,6 +44,12 @@ export function activate(context: vscode.ExtensionContext): void {
       return sessions.current?.doctor ?? null;
     },
     refresh: () => void sessions.current?.refresh(),
+    graph: (target) => {
+      const live = sessions.current;
+      return live?.root === target.targetDir
+        ? live.graph.current()
+        : queries.graph(target.inv, target.targetDir);
+    },
   };
 
   context.subscriptions.push(
@@ -59,8 +66,8 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('frx.planShow', () => plan.showPending()),
     vscode.commands.registerCommand('frx.doctor', () => app.doctor?.run()),
     vscode.commands.registerCommand('frx.doctorFix', () => app.doctor?.fix()),
-    vscode.commands.registerCommand('frx.map', () => showMap(context)),
-    vscode.commands.registerCommand('frx.flow', (arg?: { frxName?: string }) => showFlow(context, arg?.frxName)),
+    vscode.commands.registerCommand('frx.map', () => showMap(context, sessions.current?.graph ?? null)),
+    vscode.commands.registerCommand('frx.flow', (arg?: { frxName?: string }) => showFlow(app, arg?.frxName)),
     vscode.commands.registerCommand('frx.routes', () => showRoutes(context)),
     vscode.commands.registerCommand('frx.menu', () => menu.showMenu(app)),
     vscode.commands.registerCommand('frx.addTabs', () => create.addTabs(app)),

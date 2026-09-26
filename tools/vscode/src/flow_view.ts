@@ -13,6 +13,7 @@
 // package.json put the view-switching buttons in the preview's own toolbar.
 import * as vscode from 'vscode';
 
+import type { App } from './app';
 import * as frx from './frx';
 import * as paths from './paths';
 import * as project from './project';
@@ -35,14 +36,12 @@ const SCRATCH = 'frx-diagram.md';
  * Show the flow for [page]; prompts for one when omitted.
  * @param page base name, e.g. `logIn`
  */
-export async function showFlow(
-  context: vscode.ExtensionContext,
-  page: string | undefined,
-): Promise<void> {
+export async function showFlow(app: App, page: string | undefined): Promise<void> {
+  const { context } = app;
   const ready = await project.resolveTarget(context, paths.findWorkspaceRoot());
   if (!ready) return;
 
-  const target = page ?? (await ui.pickPage(ready.inv, ready.targetDir, 'Flow — page'));
+  const target = page ?? (await ui.pickPage(await app.graph(ready), 'Flow — page'));
   if (!target) return;
 
   // The CLI's own document for the page, which draws a large page in pieces

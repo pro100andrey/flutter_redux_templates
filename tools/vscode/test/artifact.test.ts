@@ -36,7 +36,7 @@ function script(answers: RunResult[], go = true) {
 }
 
 function app() {
-  const a = { context: {} as any, watch: null, doctor: null, refreshes: 0, refresh: () => {} };
+  const a = { context: {} as any, watch: null, doctor: null, refreshes: 0, refresh: () => {}, graph: async () => null };
   a.refresh = () => void a.refreshes++;
   return a;
 }

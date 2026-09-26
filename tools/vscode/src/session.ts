@@ -18,6 +18,7 @@ import { FrxCodeActionProvider } from './code_actions';
 import { FrxLensProvider } from './codelens';
 import { FrxDoctor } from './doctor';
 import * as frx from './frx';
+import { GraphStore } from './graph_store';
 import { RefreshScheduler, isGenerated } from './refresh';
 import { FrxRenameProvider } from './rename_provider';
 import { FrxTreeProvider } from './tree';
@@ -78,6 +79,8 @@ export class SessionHost<S extends Session> implements vscode.Disposable {
 export class ProjectSession implements Session {
   readonly watch: FrxWatch;
   readonly doctor: FrxDoctor;
+  /** The app's graph, read once per change — the tree's, the Map's and the pickers'. */
+  readonly graph: GraphStore;
   readonly tree: FrxTreeProvider;
   private readonly _refresh: RefreshScheduler;
   private readonly _disposables: vscode.Disposable[] = [];
@@ -93,14 +96,16 @@ export class ProjectSession implements Session {
     readonly root: string,
   ) {
     const signal = this._reads.signal;
-    this.tree = new FrxTreeProvider(context, root, signal);
-    this._refresh = new RefreshScheduler(() => Promise.all([this.tree.refresh(), this.doctor.refresh()]));
+    this.graph = new GraphStore(context, root, signal);
+    this.tree = new FrxTreeProvider(this.graph);
+    this._refresh = new RefreshScheduler(() => Promise.all([this.graph.refresh(), this.doctor.refresh()]));
     this.doctor = new FrxDoctor(context, root, () => this.refresh(), signal);
     this.watch = new FrxWatch(context, root, frx.resolveDart);
     this.watch.onBuilt = () => this._refresh.soon();
 
     this._disposables.push(
       this._refresh,
+      this.graph,
       this.watch,
       vscode.window.createTreeView('frx.tree', { treeDataProvider: this.tree }),
       ...this.doctor.disposables,
@@ -130,9 +135,9 @@ export class ProjectSession implements Session {
     // extension can reach it.
     const watch = this.watch;
     void watch.reapStaleWatch().catch(() => {}).then(() => watch.resume());
-    // The initial audit into the Problems panel, and the tree's first read —
+    // The initial audit into the Problems panel, and the graph's first read —
     // here, so the rows are there when the section is opened rather than read
-    // on the click (see FrxTreeProvider.refresh).
+    // on the click (see FrxTreeProvider).
     void this.refresh();
     // Whether the CLI and this extension are the pair that shipped together,
     // and once a day whether a newer release exists. After the audit rather

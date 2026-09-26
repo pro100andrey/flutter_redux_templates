@@ -9,24 +9,9 @@ function stubRun(result: { code: number; stdout: string; stderr: string }): void
   stub(frx, 'run', async () => result);
 }
 
-test('listSubstates: array on success', async () => {
-  stubRun({ code: 0, stdout: JSON.stringify({ substates: [{ field: 'a', type: 'A', file: '/a' }] }), stderr: '' });
-  assert.deepStrictEqual(await queries.listSubstates({} as any, '/r'), [{ field: 'a', type: 'A', file: '/a' }]);
-});
-
-test('listSubstates: [] on read-fine-but-empty', async () => {
-  stubRun({ code: 0, stdout: JSON.stringify({ substates: [] }), stderr: '' });
-  assert.deepStrictEqual(await queries.listSubstates({} as any, '/r'), []);
-});
-
-test('listSubstates: null on non-zero exit (unavailable)', async () => {
+test('graph: null on a non-zero exit (unavailable)', async () => {
   stubRun({ code: 70, stdout: '', stderr: 'no project' });
-  assert.strictEqual(await queries.listSubstates({} as any, '/r'), null);
-});
-
-test('listSubstates: null on malformed JSON (missing key) — not []', async () => {
-  stubRun({ code: 0, stdout: '{}', stderr: '' });
-  assert.strictEqual(await queries.listSubstates({} as any, '/r'), null);
+  assert.strictEqual(await queries.graph({} as any, '/r'), null);
 });
 
 test('graph: nodes and orphans on success', async () => {
