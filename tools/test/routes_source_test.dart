@@ -2,7 +2,9 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:tools/src/model/page_artifact.dart';
 import 'package:tools/src/routing/routes_source.dart';
+import 'package:tools/src/workspace/frx_workspace.dart';
 
 import 'support/parses.dart';
 
@@ -30,6 +32,17 @@ class _AuthGuard extends AutoRouteGuard {
   };
 }
 ''';
+
+/// Unwires [routeType] with the connector `add-page` writes for it, beside
+/// [source]'s router — imported by the path the router's own imports spell.
+RouteUnwireResult _unwire(RoutesSource source, String routeType) =>
+    source.unwirePage(
+      routeType: routeType,
+      connector: PageArtifact.fromRouteType(
+        routeType,
+      )!.connectorFile(source.connectorsDir),
+      repo: FrxWorkspace(source.file.parent),
+    );
 
 void main() {
   _fullPathTests();
@@ -101,10 +114,7 @@ void main() {
     );
     source.file.writeAsStringSync(wired.source);
 
-    final unwired = source.unwirePage(
-      routeType: 'IntroRoute',
-      connectorImport: '../connectors/intro_page_connector.dart',
-    );
+    final unwired = _unwire(source, 'IntroRoute');
     expect(unwired.found, isTrue);
     source.file.writeAsStringSync(unwired.source);
 
@@ -286,10 +296,7 @@ $routes
     AutoRoute(page: HomeRoute.page, path: '/home'),
     CustomRoute<void>(page: SettingsRoute.page, path: '/settings', opaque: false),
 ''');
-      final unwired = source.unwirePage(
-        routeType: 'SettingsRoute',
-        connectorImport: '../connectors/settings_page_connector.dart',
-      );
+      final unwired = _unwire(source, 'SettingsRoute');
       // `remove` reads through the same predicate, so a screen frx could not
       // see was also one it could not delete.
       expect(unwired.found, isTrue);
@@ -315,10 +322,7 @@ $routes
       );
       expect(wired.alreadyWired, isTrue);
 
-      final unwired = source.unwirePage(
-        routeType: 'FeedRoute',
-        connectorImport: '../connectors/feed_page_connector.dart',
-      );
+      final unwired = _unwire(source, 'FeedRoute');
       expect(unwired.found, isTrue);
       expect(unwired.source, isNot(contains('FeedRoute')));
       expect(unwired.source, contains('ProfileRoute.page'));

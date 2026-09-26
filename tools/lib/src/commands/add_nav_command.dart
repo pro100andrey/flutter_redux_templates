@@ -1,6 +1,7 @@
 import 'dart:io';
 
 import 'package:args/args.dart';
+import 'package:path/path.dart' as p;
 
 import '../ast/source_index.dart';
 import '../engine/changeset.dart';
@@ -9,6 +10,7 @@ import '../routing/nav_source.dart';
 import '../routing/routes_source.dart';
 import '../util/console.dart';
 import '../workspace/frx_workspace.dart';
+import '../workspace/workspace_uri.dart';
 import 'wiring.dart';
 import 'writing_command.dart';
 
@@ -72,17 +74,18 @@ class AddNavCommand extends WritingCommand {
     final from = PageArtifact(fromName);
     final to = PageArtifact(toName);
 
-    final fromConnector = from.connectorFile(routes.connectorsDir);
+    // Where the router finds each connector, a subfolder included — the
+    // lookup doctor and the route map use — and the flat path `add-page`
+    // writes named when there is none.
+    File connectorOf(PageArtifact page, String role) =>
+        routes.connectorFor(page, repo) ??
+        refuse(
+          'Not found: ${page.connectorClass} (the page you navigate $role)\n'
+          '  ${page.connectorFile(routes.connectorsDir).path}',
+        );
+    final fromConnector = connectorOf(from, 'from');
     final fromPage = from.pageFile(repo.uiPages);
-    final toConnector = to.connectorFile(routes.connectorsDir);
-    for (final (file, what) in [
-      (fromConnector, '${from.connectorClass} (the page you navigate from)'),
-      (toConnector, '${to.connectorClass} (the page you navigate to)'),
-    ]) {
-      if (!file.existsSync()) {
-        refuse('Not found: $what\n  ${file.path}');
-      }
-    }
+    final toConnector = connectorOf(to, 'to');
 
     // The destination has to be a registered route: `GoAction.push` takes the
     // generated `<Page>Route`, and auto_route only generates one for a route
@@ -120,6 +123,9 @@ class AddNavCommand extends WritingCommand {
       args: params.map((p) => '${p.name}: ${p.name}').join(', '),
       params: params,
       pageClass: from.pageClass,
+      navigation: uriPath(
+        p.relative(routes.file.parent.path, from: fromConnector.parent.path),
+      ),
     );
     final pageResult = fromPage.existsSync()
         ? nav.wirePage(

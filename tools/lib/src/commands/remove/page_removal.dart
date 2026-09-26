@@ -25,14 +25,17 @@ mixin PageRemoval on WritingCommand {
     required bool apply,
   }) {
     final a = PageArtifact(name);
-    final files = [
-      a.pageFile(routes.pagesDir),
-      a.connectorFile(routes.connectorsDir),
-    ];
+    // Where the router finds it, which is where doctor and the route map look:
+    // a connector moved into a subfolder is the page's all the same. The flat
+    // path when there is none, so the report names where it was looked for.
+    final connector =
+        routes.connectorFor(a, repo) ?? a.connectorFile(routes.connectorsDir);
+    final files = [a.pageFile(routes.pagesDir), connector];
 
     final unwire = routes.unwirePage(
       routeType: a.routeType,
-      connectorImport: a.connectorImport,
+      connector: connector,
+      repo: repo,
     );
     final wiring = [
       Wiring.of(

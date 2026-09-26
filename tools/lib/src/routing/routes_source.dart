@@ -82,6 +82,29 @@ class RoutesSource extends FileSource {
     return null;
   }
 
+  /// The directive among [imports] that resolves to [target], relative or
+  /// `package:` alike — or null when none does.
+  ImportDirective? _importOf(
+    List<ImportDirective> imports,
+    File target,
+    FrxWorkspace repo,
+  ) {
+    final wanted = p.normalize(target.absolute.path);
+    final packages = repo.packageLibs();
+    for (final d in imports) {
+      if (d.uri.stringValue case final uri?
+          when workspaceTarget(
+                uri,
+                from: file.absolute.path,
+                packages: packages,
+              ) ==
+              wanted) {
+        return d;
+      }
+    }
+    return null;
+  }
+
   /// The `ui/lib/pages` directory that holds the dumb pages.
   Directory get pagesDir =>
       Directory(p.join(repoRoot.path, 'ui', 'lib', 'pages'));
@@ -232,14 +255,15 @@ class RoutesSource extends FileSource {
   }
 
   /// Removes a page from `AppRouter`: drops its
-  /// `AutoRoute(page: <routeType> .page, …)` entry, the connector import
-  /// [connectorImport], and `<routeType>.name` from the guard's `_authArea` set
-  /// when present. The inverse of [wirePage]; `found: false` when no such route
-  /// is registered. A removed entry carrying nested `children` (a tab shell) is
+  /// `AutoRoute(page: <routeType> .page, …)` entry, the import that resolves to
+  /// [connector], and `<routeType>.name` from the guard's `_authArea` set when
+  /// present. The inverse of [wirePage]; `found: false` when no such route is
+  /// registered. A removed entry carrying nested `children` (a tab shell) is
   /// flagged so the caller can note the child pages were left in place.
   RouteUnwireResult unwirePage({
     required String routeType,
-    required String connectorImport,
+    required File connector,
+    required FrxWorkspace repo,
   }) {
     final (source: content, :unit) = snapshot;
     final list = _routesList(unit);
@@ -263,12 +287,14 @@ class RoutesSource extends FileSource {
       );
     }
 
-    // The connector import, matched exactly against the path add-page used.
+    // The connector import, by the file it names rather than by its text: a
+    // connector moved into a subfolder is not imported by the path add-page
+    // writes, and matched on text its import would stay behind naming nothing.
     final imports = importsOf(unit);
-    final imp = importNamed(imports, connectorImport);
+    final imp = _importOf(imports, connector, repo);
     if (imp != null) {
       edits.add(removeDirective(content, imp));
-      changes.add("import '$connectorImport'");
+      changes.add("import '${imp.uri.stringValue}'");
     }
 
     // Auth-area membership, if the page was reachable while logged out.

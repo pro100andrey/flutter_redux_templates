@@ -158,6 +158,13 @@ class RenameCommand extends Command<int> with NameArg {
   ) {
     final oldA = PageArtifact(oldN);
     final newA = PageArtifact(newN);
+    final repo = FrxWorkspace(Directory(repoRoot));
+    // The connector where the router finds it, renamed in the folder it is
+    // in: one moved into `connectors/auth/` stays there under its new name.
+    final oldConnector =
+        routes.connectorFor(oldA, repo) ??
+        oldA.connectorFile(routes.connectorsDir);
+    final newConnector = newA.connectorFile(oldConnector.parent);
     // Only the files that are there. A tab shell has a connector and no ui
     // page — `add-tabs` writes an `AutoTabsRouter` host, not a screen — and a
     // move of a file that does not exist was previewed as though it would
@@ -165,10 +172,7 @@ class RenameCommand extends Command<int> with NameArg {
     final moves = <Move>[
       for (final (from, to) in [
         (oldA.pageFile(routes.pagesDir), newA.pageFile(routes.pagesDir)),
-        (
-          oldA.connectorFile(routes.connectorsDir),
-          newA.connectorFile(routes.connectorsDir),
-        ),
+        (oldConnector, newConnector),
       ])
         if (from.existsSync()) (from: from.path, to: to.path),
     ];
@@ -183,7 +187,7 @@ class RenameCommand extends Command<int> with NameArg {
       // The files that moved: URIs naming them follow.
       relocation: Relocation(
         moveOf: (path) => moved[p.normalize(path)],
-        packages: FrxWorkspace(Directory(repoRoot)).packageLibs(),
+        packages: repo.packageLibs(),
       ),
       // The two strings a page rename owns: the route path auto_route derives
       // from the page name (a custom one does not match and is kept), and the

@@ -8,6 +8,7 @@ import '../flow/mermaid.dart';
 import '../flow/route_map.dart';
 import '../model/page_artifact.dart';
 import '../refusal.dart';
+import '../routing/routes_source.dart';
 import '../util/console.dart';
 import '../workspace/frx_workspace.dart';
 import 'frx_command.dart';
@@ -130,10 +131,14 @@ class FlowCommand extends Command<int> with NameArg {
   }) {
     final input = requireName();
     final artifact = PageArtifact(input);
-    final connector = artifact.connectorFile(workspace.appConnectors);
-    if (!connector.existsSync()) {
+    // Found as `--routes` finds it, so a page the map draws is one this reads:
+    // a connector the router imports from a subfolder counts.
+    final routes = RoutesSource.of(workspace);
+    final connector = routes.connectorFor(artifact, workspace);
+    if (connector == null) {
       console.err.writeln(
-        'frx: no page "${input.camel}" — expected ${connector.path}.\n'
+        'frx: no page "${input.camel}" — expected '
+        '${artifact.connectorFile(workspace.appConnectors).path}.\n'
         'Run `frx list-routes` to see the pages that exist.',
       );
       return 70;

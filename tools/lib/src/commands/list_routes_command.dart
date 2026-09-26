@@ -5,6 +5,7 @@ import 'package:args/command_runner.dart';
 import '../model/page_artifact.dart';
 import '../routing/routes_source.dart';
 import '../util/console.dart';
+import '../workspace/frx_workspace.dart';
 import 'inventory.dart';
 import 'options.dart';
 
@@ -37,8 +38,8 @@ class ListRoutesCommand extends Command<int> {
 
   @override
   Future<int> run() async {
-    final root = argResults?['root'] as String?;
-    final source = RoutesSource.locate(startDir: root);
+    final repo = FrxWorkspace.locate(startDir: argResults?['root'] as String?);
+    final source = RoutesSource.of(repo);
     final routes = source.readRoutes();
 
     if (argResults!.flag('json')) {
@@ -49,9 +50,12 @@ class ListRoutesCommand extends Command<int> {
               {
                 'route': r.routeType,
                 'path': r.fullPath,
-                'connector': PageArtifact.fromRouteType(
-                  r.routeType,
-                )?.connectorFile(source.connectorsDir).path,
+                // The file the editor opens, so the one that is there: where
+                // the router finds it, a subfolder included — or null.
+                'connector': switch (PageArtifact.fromRouteType(r.routeType)) {
+                  final page? => source.connectorFor(page, repo)?.path,
+                  null => null,
+                },
               },
           ],
         }),

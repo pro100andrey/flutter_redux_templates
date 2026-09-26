@@ -64,6 +64,10 @@ class NavSource {
   /// [args] is what the route constructor is handed, already spelled — `id: id`
   /// for a callback that takes the id, `productId: connector.id` for one the
   /// connector already holds.
+  ///
+  /// [navigation] is `app/lib/navigation/` as the connector reaches it: one
+  /// folder up from where `add-page` writes it, one more for a connector moved
+  /// into a subfolder.
   Edited wireConnector({
     required String original,
     required String callback,
@@ -72,14 +76,15 @@ class NavSource {
     required String args,
     required List<NavParam> params,
     required String pageClass,
+    String navigation = '../navigation',
   }) {
     // The imports go in first, one re-parse each — see [addImports] for why
     // two computed against the same parse both aim at the spot the other is
     // about to take. Every structural offset below is then read off the text
     // they are already in.
-    final added = addImports(original, const [
-      '../navigation/app_router.dart',
-      '../navigation/go_action.dart',
+    final added = addImports(original, [
+      '$navigation/app_router.dart',
+      '$navigation/go_action.dart',
     ]);
     final content = added.source;
     final changes = [...added.changes];
