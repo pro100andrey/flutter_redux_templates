@@ -1,3 +1,4 @@
+import '../scaffold/package_kind.dart';
 import 'situation.dart';
 
 /// The name rule every artifact whose class carries a suffix shares, with the
@@ -93,7 +94,16 @@ before it is handed over.
 /// Authored: how each job sounds in the moment, plus what its help omits.
 /// `create`, `new` and `completions` are deliberately absent — they are not
 /// reached for mid-task, and the router names them.
-const situations = <String, Situation>{
+///
+/// `add-package` joins outside the literal: its skill carries a table of the
+/// packages it can create, rendered from [PackageKind.values], which no
+/// `const` can hold — and the rest of the map stays one.
+final Map<String, Situation> situations = {
+  ..._situations,
+  'add-package': _addPackage,
+};
+
+const _situations = <String, Situation>{
   'add-substate': Situation.wired(
     'A new slice of application state — a list or table of things, a search, '
     'or a single value the app holds onto.',
@@ -352,9 +362,7 @@ class LogInWithEmailAction extends Action with WaitingAction {
 
 `with WaitingAction` raises a wait barrier for the duration — `before()` puts it
 up, `after()` takes it down — and a screen asks about it through a selector,
-`isWaiting => _state.wait.isWaitingForType<LogInWithEmailAction>()`. With
-behaviour mixins alongside it, `WaitingAction` goes **last**: several of them
-end the `after()` chain, so anything before one never takes the barrier down.
+`isWaiting => _state.wait.isWaitingForType<LogInWithEmailAction>()`.
 
 **How it is dispatched**, from a connector's `_Factory`: `dispatchSync` for a
 synchronous setter, `dispatchAndWait` when the next step depends on the result,
@@ -530,50 +538,6 @@ Three answers as three cases beat a nullable field with a flag beside it.''',
     'A service and the Redux dispatcher that lets it reach the store.',
     traps: [_SuffixTrap('Sync', 'SyncService')],
   ),
-  'add-package': Situation.wired(
-    'A whole workspace member is missing — `add-model` or `add-retrofit` '
-    'refused because the package it writes into is not in this project.',
-    paths: ['pubspec.yaml'],
-    context: '''
-## Which packages are optional
-
-`models` and `http_client` are optional, and a project may have been created
-without them — `frx create --without models,http_client` is what leaves them
-out. `app`, `business`, `ui` and `localization` are not — the app does not
-compile without them, so there is nothing to add.
-
-| kind | holds | written into by |
-| --- | --- | --- |
-| `models` | freezed models and JSON converters shared between packages | `add-model` |
-| `http_client` | Dio + Retrofit clients and interceptors | `add-retrofit` |
-| `storage` | key-value persistence behind `BaseKeyValueStorage` | nothing — `AppPersistor` uses it |
-
-## What it writes
-
-Five files and two kinds of edit, applied together or not at all: the package's
-`pubspec.yaml` (with `resolution: workspace`, the line that makes it a member),
-`analysis_options.yaml`, `build.yaml` where a builder runs, `.gitignore`,
-`lib/.gitkeep` — one entry spliced into the root pubspec's `workspace:` list,
-and the path dependency spliced into each package that declares it (`business`
-for all three, and `http_client` for `models`).
-
-## After it runs
-
-**`flutter pub get` from the workspace root, before anything else.** A new
-member changes what pub resolves, and until it has run the package is a
-directory the analyzer cannot see. That is why this command runs no codegen of
-its own — build_runner needs the resolution it just invalidated.
-''',
-    traps: [
-      '''
-It declares the dependency in the packages the template declares it in, and
-nowhere else. A **different** package that wants to import `package:models/…`
-still needs the entry in its own `pubspec.yaml`.''',
-      '''
-Asking for a package that is already a member is not an error: it writes
-nothing and says so.''',
-    ],
-  ),
   'add-retrofit': Situation.wired(
     'An HTTP API client — endpoints against a base URL.',
   ),
@@ -716,3 +680,69 @@ not. Never hand-edit that folder.''',
     'Running codegen continuously while working, instead of after each write.',
   ),
 };
+
+final _addPackage = Situation.wired(
+  'A whole workspace member is missing — `add-model` or `add-retrofit` '
+  'refused because the package it writes into is not in this project.',
+  paths: const ['pubspec.yaml'],
+  context:
+      '''
+## Which packages are optional
+
+Each package below is optional, and a project may have been created without it
+— `frx create --without <kind>,…` is what leaves one out. `app`, `business`,
+`ui` and `localization` are not — the app does not compile without them, so
+there is nothing to add.
+
+${_packageTable()}
+
+## What it writes
+
+Five files and two kinds of edit, applied together or not at all: the package's
+`pubspec.yaml` (with `resolution: workspace`, the line that makes it a member),
+`analysis_options.yaml`, `build.yaml` where a builder runs, `.gitignore`,
+`lib/.gitkeep` — one entry spliced into the root pubspec's `workspace:` list,
+and the path dependency spliced into each package that declares it
+(${_declarers()}).
+
+## After it runs
+
+**`flutter pub get` from the workspace root, before anything else.** A new
+member changes what pub resolves, and until it has run the package is a
+directory the analyzer cannot see. That is why this command runs no codegen of
+its own — build_runner needs the resolution it just invalidated.
+''',
+  traps: const [
+    '''
+It declares the dependency in the packages the template declares it in, and
+nowhere else. A **different** package that wants to import `package:models/…`
+still needs the entry in its own `pubspec.yaml`.''',
+    '''
+Asking for a package that is already a member is not an error: it writes
+nothing and says so.''',
+  ],
+);
+
+/// One row per package `add-package` can create, read off the catalogue it
+/// creates from: a table typed out beside an enum is one that drifts a kind at
+/// a time.
+String _packageTable() => [
+  '| kind | holds | written into by |',
+  '| --- | --- | --- |',
+  for (final kind in PackageKind.values) _packageRow(kind),
+].join('\n');
+
+String _packageRow(PackageKind kind) {
+  final writer = kind.writtenBy;
+  return '| `${kind.dir}` | ${kind.summary} | '
+      '${writer == null ? 'nothing' : '`$writer`'} |';
+}
+
+/// Which packages declare each one — [PackageKind.dependents], in words.
+String _declarers() => [
+  for (final kind in PackageKind.values)
+    '`${kind.dir}` in ${_quoted(kind.dependents).join(' and ')}',
+].join('; ');
+
+Iterable<String> _quoted(Set<String> names) =>
+    (names.toList()..sort()).map((n) => '`$n`');

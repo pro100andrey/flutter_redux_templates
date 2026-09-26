@@ -93,12 +93,11 @@ ${viewModelSeam('${n.pascal}Connector')}''';
     // `Action extends ReduxAction<AppState>` pins it.
     //
     // `WaitingAction` goes **last**, after the behaviour mixins. Dart calls one
-    // `after()` — the last mixin's — and [ActionMixin.swallowsAfter] marks the
-    // three that override it without calling `super.after()`. Emitted first, as
-    // this used to, `WaitingAction` sat behind one of those and its `after()`
-    // never ran: the wait barrier went up and never came down, and every widget
-    // reading `isWaitingForType<T>()` stayed disabled for good. The generated
-    // file compiled, analyzed clean, and was wrong at runtime.
+    // `after()` — the last mixin's — and [ActionMixin.swallowsAfter] marks a
+    // mixin that overrides it without calling `super.after()`. None does since
+    // async_redux 28.3.1; one that did, placed after `WaitingAction`, would
+    // keep the wait barrier up for good, in a file that compiles and analyzes
+    // clean. Last is safe whether or not such a mixin is present.
     //
     // Last works only because the app's `WaitingAction` chains `super` in both
     // hooks — see `business/lib/redux/common/action.dart`, and the

@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/command_runner.dart';
+import 'package:tools/src/scaffold/package_kind.dart';
 import 'package:tools/src/skills/skill_gen.dart';
 
 /// `.claude/skills/` must be what the CLI's commands currently say.
@@ -115,5 +116,26 @@ void main() {
           'one. Add it to the situations map in skill_gen.dart, or to the '
           'exclusion list here with why.',
     );
+  });
+
+  group('a skill says a thing once, and says it right', () {
+    String skill(String dir) =>
+        SkillGen().generate()['.claude/skills/$dir/SKILL.md']!;
+
+    test('add-action states the WaitingAction-last rule once', () {
+      // Stated in the context and again in a trap, the two disagreed: one said
+      // several mixins end the `after()` chain, the other that none has since
+      // async_redux 28.3.1.
+      final text = skill('frx-add-action');
+      expect('goes **last**'.allMatches(text), hasLength(1));
+      expect(text, isNot(contains('several of them end')));
+    });
+
+    test('add-package lists every package it can create', () {
+      final text = skill('frx-add-package');
+      for (final kind in PackageKind.values) {
+        expect(text, contains('| `${kind.dir}` | ${kind.summary} |'));
+      }
+    });
   });
 }
