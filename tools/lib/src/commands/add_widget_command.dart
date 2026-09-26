@@ -85,18 +85,28 @@ class AddWidgetCommand extends WritingCommand {
         'A name that does not exist yet creates the folder.',
       );
     }
+    if (folderProblem(raw, kind, repo) case final problem?) {
+      usageException(problem);
+    }
+    return raw;
+  }
+
+  /// Why [raw] cannot be the folder under `ui/lib/` a [kind] widget is
+  /// written into, or null when it can.
+  ///
+  /// The rule `frx new` asks too, so the wizard cannot accept a folder the
+  /// command it builds then refuses.
+  static String? folderProblem(String raw, WidgetKind kind, FrxWorkspace repo) {
     if (FrxWorkspace.notWidgetDirs.contains(raw)) {
-      usageException(
-        '--dir "$raw" is not a widget folder. ${_whyNot(raw)}\n'
-        'Name the folder the widget belongs in, e.g. '
-        '${kind.homeDir ?? 'cards'}.',
-      );
+      return '--dir "$raw" is not a widget folder. ${_whyNot(raw)}\n'
+          'Name the folder the widget belongs in, e.g. '
+          '${kind.homeDir ?? 'cards'}.';
     }
     // An existing folder is targetable as it is named. Only a folder about to
     // be created has to follow the convention — otherwise completion and the
     // picker would offer names (`myWidgets`) that this then refuses.
     if (repo.widgetDirs().contains(raw)) {
-      return raw;
+      return null;
     }
 
     // One path segment: a folder, not a path. Keeps `--dir ../../etc` and
@@ -106,15 +116,13 @@ class AddWidgetCommand extends WritingCommand {
     try {
       parsed = Casing.parse(raw);
     } on FormatException catch (e) {
-      usageException('Invalid --dir "$raw": ${e.message}');
+      return 'Invalid --dir "$raw": ${e.message}';
     }
     if (parsed.snake != raw) {
-      usageException(
-        'Invalid --dir "$raw": a new folder needs a single lower_snake_case '
-        'name (did you mean "${parsed.snake}"?).',
-      );
+      return 'Invalid --dir "$raw": a new folder needs a single '
+          'lower_snake_case name (did you mean "${parsed.snake}"?).';
     }
-    return parsed.snake;
+    return null;
   }
 
   static String _whyNot(String dir) => switch (dir) {

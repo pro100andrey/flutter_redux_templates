@@ -7,6 +7,7 @@ import '../util/console.dart';
 import '../util/exit_codes.dart';
 import '../util/prompt.dart' as prompt;
 import '../workspace/frx_workspace.dart';
+import 'add_widget_command.dart';
 import 'options.dart';
 
 /// `frx new` — an interactive wizard over the scaffolders: pick an artifact,
@@ -94,7 +95,7 @@ class NewCommand extends Command<int> {
     );
 
     final flags = switch (type) {
-      'substate' => _kind(command),
+      'substate' => _kind(command, config).flags,
       'page' => [
         if (prompt.confirm('Public (reachable while logged out)?')) '--public',
       ],
@@ -105,7 +106,7 @@ class NewCommand extends Command<int> {
           pattern: _name,
           hint: _nameHint,
         ),
-        ..._kind(command),
+        ..._kind(command, config).flags,
         for (final m in prompt.askList(
           'Mixins, comma-separated '
           '(${ActionMixin.values.map((m) => m.name).join(', ')})',
@@ -131,7 +132,7 @@ class NewCommand extends Command<int> {
           hint: 'e.g. pending, done',
         )) ...['-v', v],
       ],
-      'widget' => _widget(command, root),
+      'widget' => _widget(command, config, root),
       // connector, service, retrofit, theme-extension: the name is all.
       _ => const <String>[],
     };
@@ -143,35 +144,57 @@ class NewCommand extends Command<int> {
   Command<int> _target(String name) => runner!.commands[name]!;
 
   /// `-k <kind>`, chosen from [command]'s own `--kind` — its values and the
-  /// help `--help` prints for each. The default is listed first, so an empty
-  /// answer means what leaving the flag off would.
-  List<String> _kind(Command<int> command) {
+  /// help `--help` prints for each — with the kind itself for a caller that
+  /// needs it.
+  ///
+  /// The default is listed first, so an empty answer takes it, and taking it
+  /// leaves the flag off: the runner then applies what the project says, as
+  /// it does for a line typed without one. The default shown is that one —
+  /// `.frxrc`'s `substateKind` for `add-substate`, read off the same
+  /// [FrxConfig.applyTo] the runner calls — so the menu's "1" is what runs.
+  ({String kind, List<String> flags}) _kind(
+    Command<int> command,
+    FrxConfig config,
+  ) {
     final option = command.argParser.options['kind']!;
     final help = option.allowedHelp!;
-    final byDefault = option.defaultsTo as String;
+    final defaults = config.applyTo(
+      const [],
+      command.name,
+      command.argParser.options,
+    );
+    final at = defaults.indexOf('--kind');
+    final configured = at < 0 ? null : defaults[at + 1];
+    final byDefault = help.containsKey(configured)
+        ? configured!
+        : option.defaultsTo as String;
     final kind = prompt.choose('Kind', {byDefault: help[byDefault]!, ...help});
-    return ['-k', kind];
+    return (kind: kind, flags: kind == byDefault ? const [] : ['-k', kind]);
   }
 
   /// `add-widget`'s kind and folder. The folder is required, and the ones in
   /// use are what `list-widget-dirs` and completion offer; the kind comes first
   /// because it decides the folder a widget of it usually lives in.
-  List<String> _widget(Command<int> command, String? root) {
-    final kind = _kind(command);
-    final inUse = FrxWorkspace.locate(startDir: root).widgetDirs();
-    final home = WidgetKind.values.byName(kind.last).homeDir;
-    final dir = prompt.ask(
-      'Folder under ui/lib'
-      '${inUse.isEmpty ? '' : ' (in use: ${inUse.join(', ')})'}',
-      def: home,
-      // One in use as it is spelled, or a new lower_snake_case one — the two
-      // `add-widget --dir` accepts.
-      pattern: RegExp(
-        '^(?:${[...inUse.map(RegExp.escape), '[a-z][a-z0-9_]*'].join('|')})\$',
-      ),
-      hint: 'a folder in use, or a new lower_snake_case name',
-    );
-    return [...kind, '--dir', dir];
+  ///
+  /// The answer is checked by [AddWidgetCommand.folderProblem], the rule the
+  /// command itself applies, and asked again with its reason.
+  List<String> _widget(Command<int> command, FrxConfig config, String? root) {
+    final (:kind, :flags) = _kind(command, config);
+    final widgetKind = WidgetKind.values.byName(kind);
+    final repo = FrxWorkspace.locate(startDir: root);
+    final inUse = repo.widgetDirs();
+    while (true) {
+      final dir = prompt.ask(
+        'Folder under ui/lib'
+        '${inUse.isEmpty ? '' : ' (in use: ${inUse.join(', ')})'}',
+        def: widgetKind.homeDir,
+      );
+      final problem = AddWidgetCommand.folderProblem(dir, widgetKind, repo);
+      if (problem == null) {
+        return [...flags, '--dir', dir];
+      }
+      console.out.writeln('  (invalid — ${problem.replaceAll('\n', ' ')})');
+    }
   }
 
   /// Asks whether to run codegen, when [command] can. Not when `.frxrc` has

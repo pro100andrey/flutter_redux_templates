@@ -17,15 +17,15 @@ import 'support/in_process.dart';
 void main() {
   final fx = useFixture();
 
-  test('substate: kind and no build_runner become add-substate -k', () async {
+  test('substate: a kind other than the default becomes -k', () async {
     final r = await runInProcess(
       fx,
       ['new'],
-      input: '1\nuser profile\n1\nn\n',
+      input: '1\nuser profile\n2\nn\n',
     );
 
     expect(r.exitCode, 0, reason: '${r.stdout}\n${r.stderr}');
-    expect(r.stdout, contains('> frx add-substate user profile -k value'));
+    expect(r.stdout, contains('> frx add-substate user profile -k search'));
     final stateFile = fx.file(
       'business/lib/redux/user_profile/models/user_profile_state.dart',
     );
@@ -35,6 +35,24 @@ void main() {
       reason: 'the echoed command line is the one that ran',
     );
   });
+
+  test(
+    'substate: the default kind is left to .frxrc, and offered first',
+    () async {
+      // Passing `-k value` for an accepted default overrode the project's own
+      // `substateKind`, which the runner applies only to a flag left unset.
+      fx.put('.frxrc', '{"substateKind": "table", "format": false}');
+      final r = await runInProcess(fx, ['new'], input: '1\ncart\n\nn\n');
+
+      expect(r.exitCode, 0, reason: '${r.stdout}\n${r.stderr}');
+      expect(r.stdout, contains('  1. table'));
+      expect(r.stdout, contains('> frx add-substate cart --root'));
+      expect(
+        fx.read('business/lib/redux/cart/models/cart_state.dart'),
+        contains('IMap<int, Object> table'),
+      );
+    },
+  );
 
   test('page: a yes to public becomes --public', () async {
     final r = await runInProcess(fx, ['new'], input: '2\nsettings\ny\nn\n');
@@ -96,9 +114,13 @@ void main() {
     setUp(() => fx.file('.frxrc').writeAsStringSync('{"format": false}'));
 
     const entries = <(String, String, String)>[
-      ('substate', '1\ncart\n1\nn\n', 'add-substate cart -k value'),
+      ('substate', '1\ncart\n1\nn\n', 'add-substate cart'),
       ('page', '2\nsettings\nn\nn\n', 'add-page settings'),
-      ('action', '3\nping\nlog_in\n1\n\n', 'add-action ping -s log_in -k sync'),
+      (
+        'action',
+        '3\nping\nlog_in\n2\n\n',
+        'add-action ping -s log_in -k async',
+      ),
       (
         'tabs',
         '4\nshell\nfeed, profile\nn\n',
@@ -109,7 +131,7 @@ void main() {
       (
         'widget',
         '7\navatar\n1\ncards\n',
-        'add-widget avatar -k view --dir cards',
+        'add-widget avatar --dir cards',
       ),
       ('connector', '8\navatar\n', 'add-connector avatar'),
       ('service', '9\nclock\n', 'add-service clock'),
@@ -174,6 +196,24 @@ void main() {
         expect(r.exitCode, 0, reason: '${r.stdout}\n${r.stderr}');
         expect(r.stdout, contains('(invalid'));
         expect(r.stdout, contains('--dir cards'));
+      },
+    );
+
+    test(
+      'a folder add-widget refuses is asked again, with its reason',
+      () async {
+        // `pages`, `theme` and `abc_` matched the wizard's own pattern, so the
+        // interview finished and the command it built exited 64.
+        final r = await runInProcess(
+          fx,
+          ['new'],
+          input: '7\navatar\n1\npages\ntheme\nabc_\ncards\n',
+        );
+
+        expect(r.exitCode, 0, reason: '${r.stdout}\n${r.stderr}');
+        expect(r.stdout, contains('add-page'));
+        expect(r.stdout, contains('did you mean "abc"'));
+        expect(r.stdout, contains('> frx add-widget avatar --dir cards'));
       },
     );
   });
