@@ -37,6 +37,7 @@ import 'commands/which_command.dart';
 import 'config/frx_config.dart';
 import 'engine/write_path.dart';
 import 'util/console.dart';
+import 'util/exit_codes.dart' as codes;
 import 'util/refusal.dart';
 import 'util/version.dart';
 
@@ -102,19 +103,13 @@ class FrxRunner extends CommandRunner<int> {
     return super.runCommand(topLevelResults);
   }
 
-  /// You used it wrong: bad flags, an unknown kind, an ambiguous name.
-  ///
-  /// sysexits.h's `EX_USAGE`. Named because the editor reads it back —
-  /// `artifact.ts` raises a disambiguation picker on it — so it travels into
-  /// `contract.ts` rather than being spelled as a bare number on both sides.
-  static const exitUsage = 64;
+  /// [exitUsage] from `util/exit_codes.dart`, kept here for the callers that
+  /// read it off the runner.
+  static const int exitUsage = codes.exitUsage;
 
-  /// It could not be done: not inside a project, a shape frx cannot wire, a
-  /// changeset that failed and was rolled back.
-  ///
-  /// sysexits.h's `EX_SOFTWARE`. `scaffold.ts` keys on it to offer an
-  /// overwrite.
-  static const exitFailure = 70;
+  /// [exitFailure] from `util/exit_codes.dart`, kept here for the callers that
+  /// read it off the runner.
+  static const int exitFailure = codes.exitFailure;
 
   /// Runs the CLI, mapping argument-parsing problems to [exitUsage] and
   /// "cannot be done here" to [exitFailure], so shells and CI can distinguish
