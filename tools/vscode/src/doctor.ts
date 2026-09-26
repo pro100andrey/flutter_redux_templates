@@ -7,6 +7,7 @@ import * as vscode from 'vscode';
 
 import * as diag from './diagnostics';
 import * as frx from './frx';
+import { EXIT } from './generated/contract';
 import * as queries from './queries';
 import type { DoctorFinding } from './queries';
 import * as ui from './ui';
@@ -143,7 +144,7 @@ export class FrxDoctor {
 
     const res = await frx.runWithProgress('FRX: doctor…', inv, ['doctor', '--root', targetDir], targetDir);
     frx.output().show(true); // findings streamed here; exit 1 just means "issues found"
-    if (res.code > 1) ui.fail(res);
+    if (couldNotAudit(res.code)) ui.fail(res);
     this._onChange(); // mirror the same findings into the Problems panel
   }
 
@@ -159,11 +160,22 @@ export class FrxDoctor {
       ['doctor', '--fix', '--root', targetDir],
       targetDir,
     );
-    if (res.code > 1) {
+    if (couldNotAudit(res.code)) {
       ui.fail(res);
       return;
     }
     vscode.window.showInformationMessage('FRX: doctor --fix applied.');
     this._onChange(); // re-audit: cleared findings drop out of the Problems panel
   }
+}
+
+/**
+ * Whether a doctor run stopped short of a verdict.
+ *
+ * Its verdicts are small numbers — 0, and 1 for errors found. What could not
+ * audit at all exits with one of frx's sysexits.h codes, which start at
+ * `EXIT.usage`, or is -1: a spawn that failed or was stopped.
+ */
+function couldNotAudit(code: number): boolean {
+  return code < 0 || code >= EXIT.usage;
 }

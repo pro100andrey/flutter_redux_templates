@@ -88,3 +88,11 @@ test('build_runner output is recognised by name', () => {
     assert.strictEqual(isGenerated(f), false, f);
   }
 });
+
+test('build_runner output is every suffix the CLI calls generated, not three of them', () => {
+  // A theme extension's part and flutter_gen's asset table each set off a
+  // refresh while the editor kept its own, shorter list.
+  for (const f of ['ui/lib/theme/extensions/spacing.g.theme.dart', 'ui/lib/gen/assets.gen.dart']) {
+    assert.strictEqual(isGenerated(f), true, f);
+  }
+});

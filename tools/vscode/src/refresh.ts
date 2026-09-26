@@ -11,6 +11,7 @@
 // started again but marked due, and runs once more when the current one ends —
 // however many times it was asked meanwhile, because one run after the last
 // request sees everything those requests were about.
+import { GENERATED_SUFFIXES } from './generated/contract';
 
 /** Runs [work] one at a time, coalescing requests that arrive while it runs. */
 export class RefreshScheduler {
@@ -73,7 +74,11 @@ export class RefreshScheduler {
  * and a build cycle writes dozens: each one re-read the graph and re-ran the
  * audit. What codegen *does* change — a "missing part" finding cleared — is
  * picked up once per cycle instead, from the watch's own "Built with" line.
+ *
+ * The suffixes are the CLI's (`FrxWorkspace.isGenerated`), through the
+ * contract. The copy this kept had three of its five, so a theme extension's
+ * `.g.theme.dart` and flutter_gen's `.gen.dart` each set off a refresh.
  */
 export function isGenerated(file: string): boolean {
-  return /\.(g|freezed|gr)\.dart$/.test(file);
+  return GENERATED_SUFFIXES.some((suffix) => file.endsWith(suffix));
 }

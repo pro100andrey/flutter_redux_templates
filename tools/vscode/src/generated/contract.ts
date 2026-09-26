@@ -3,9 +3,10 @@
 //
 // The CLI is the author of everything here: the `--kind` sets
 // come off each command's own ArgParser, the marker off
-// FrxWorkspace, the fix ids off the sealed Fix hierarchy. Edit
-// the Dart and re-run; contract_freshness_test.dart fails on a
-// stale copy, so `dart run :xtask check` and CI catch it.
+// FrxWorkspace, the fix ids off the sealed Fix hierarchy, the
+// graph's kinds off its enums. Edit the Dart and re-run;
+// contract_freshness_test.dart fails on a stale copy, so
+// `dart run :xtask check` and CI catch it.
 
 /**
  * The file `frx` keys on to decide where a project begins.
@@ -93,6 +94,41 @@ export const LAYOUT = {
   widgetConnectorSuffix: '_connector.dart',
   stateSuffix: '_state.dart',
 } as const;
+
+/**
+ * What a node of `frx graph --json` is — `NodeKind` in
+ * graph_model.dart.
+ *
+ * `field` is never a node: the orphan list names one by the
+ * same record every other orphan has.
+ */
+export const NODE_KINDS = ['substate', 'action', 'page', 'selector', 'service', 'persistor', 'consumer', 'field'] as const;
+
+export type NodeKind = (typeof NODE_KINDS)[number];
+
+/** How two nodes relate — `EdgeKind` in graph_model.dart. */
+export const EDGE_KINDS = ['writes', 'dispatches', 'navigates', 'reads', 'restores', 'builds', 'waitsFor', 'uses'] as const;
+
+export type EdgeKind = (typeof EDGE_KINDS)[number];
+
+/**
+ * The operations a writing command's `--json` changeset names,
+ * as `operationOf` in changeset.dart decides them.
+ *
+ * Additive only, like the rest of the format: a consumer meets
+ * an operation newer than itself by its name.
+ */
+export const CHANGE_OPS = ['create', 'overwrite', 'edit', 'delete', 'delete-directory', 'move'] as const;
+
+export type ChangeOp = (typeof CHANGE_OPS)[number];
+
+/**
+ * What build_runner writes, by suffix — `FrxWorkspace.isGenerated`.
+ *
+ * A change to one says nothing its source did not, so the
+ * editor does not refresh on them.
+ */
+export const GENERATED_SUFFIXES = ['.freezed.dart', '.g.dart', '.g.theme.dart', '.gr.dart', '.gen.dart'] as const;
 
 /**
  * What the CLI's `Casing` answers, for `naming.test.ts`.

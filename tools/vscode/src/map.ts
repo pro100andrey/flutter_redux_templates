@@ -39,6 +39,7 @@
 import * as crypto from 'crypto';
 import * as vscode from 'vscode';
 
+import type { NodeKind } from './generated/contract';
 import * as frx from './frx';
 import * as paths from './paths';
 import * as queries from './queries';
@@ -52,7 +53,7 @@ import { OWNED_KINDS, actionLabel, ownedBySubstate, selectionAt } from './tree';
 export type { Picture, PictureNode } from './page/picture';
 
 /** Node kinds that act on state rather than being state. */
-const ACTOR_KINDS = new Set(['page', 'service', 'persistor', 'consumer']);
+const ACTOR_KINDS: ReadonlySet<NodeKind> = new Set(['page', 'service', 'persistor', 'consumer']);
 
 let panel: vscode.WebviewPanel | null = null;
 

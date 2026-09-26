@@ -5,13 +5,15 @@
 // programs that emit to different places: the extension (CommonJS, into `out/`)
 // and the page (a plain script, into `media/map/`). A `.d.ts` is included by
 // both and emitted by neither, so the page's build cannot leave a stray
-// `picture.js` beside the page.
+// `picture.js` beside the page. The graph's kinds come the same way, from the
+// generated `graph.d.ts`: the page cannot import `contract.ts`, which has values.
+import type { EdgeKind, NodeKind } from '../generated/graph';
 
 /** One drawable node: what it says, and what opening it reveals. */
 export interface PictureNode {
   id: string;
   /** The graph's kind — `page`, `consumer`, `service`, `persistor`, `substate`, `action`, `selector`. */
-  kind: string;
+  kind: NodeKind;
   title: string;
   subtitle: string;
   file: string | null;
@@ -28,7 +30,7 @@ export type Side = 'across' | 'left' | 'right';
 
 /** One relation between two nodes: what kind, what triggers it, which way it runs. */
 export interface Relation {
-  kind: string;
+  kind: EdgeKind;
   /** A view-model callback, a `copyWith` field list, a getter name — or ''. */
   via: string;
   /** True when it runs against the direction the line is drawn in. */

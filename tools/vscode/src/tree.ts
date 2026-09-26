@@ -14,6 +14,7 @@ import * as fs from 'fs';
 import * as vscode from 'vscode';
 
 import { pushInto } from './collections';
+import type { NodeKind } from './generated/contract';
 import * as frx from './frx';
 import * as naming from './naming';
 import * as queries from './queries';
@@ -323,7 +324,7 @@ export function actionLabel(n: GraphNode): string {
  * spell the rule out, and a kind added to one alone either went unlisted or
  * threw on the page.
  */
-export const OWNED_KINDS: ReadonlySet<string> = new Set(['action', 'selector']);
+export const OWNED_KINDS: ReadonlySet<NodeKind> = new Set(['action', 'selector']);
 
 /**
  * Each substate's actions and selectors, in the graph's order, by the

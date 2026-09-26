@@ -234,6 +234,30 @@ void main() {
     );
   });
 
+  test('the editor types graph and changeset by the generated kinds', () {
+    // The unions in `queries.ts`, the op labels in `plan_view.ts` and the Map
+    // page's edge classes were each hand-kept, and the page's two sets sent a
+    // kind they did not know down a default branch. `tsc` holds a
+    // `Record<EdgeKind, …>` complete — but only while the editor still names
+    // the generated type rather than a list of its own, which is this check.
+    final expectations = {
+      'queries.ts': ['kind: NodeKind;', 'kind: EdgeKind;', 'op: ChangeOp;'],
+      'plan_view.ts': ['Record<ChangeOp,'],
+      p.join('page', 'map.ts'): ['Record<EdgeKind,'],
+      'refresh.ts': ['GENERATED_SUFFIXES'],
+    };
+    for (final MapEntry(key: file, value: needles) in expectations.entries) {
+      final text = File(p.join(vscode.path, 'src', file)).readAsStringSync();
+      for (final needle in needles) {
+        expect(
+          text,
+          contains(needle),
+          reason: '$file no longer reads `$needle` from the generated contract',
+        );
+      }
+    }
+  });
+
   test('the editor keeps no second statement of the file layout', () {
     // `codelens.ts` matched `\\connectors\\(\\w+)_page_connector.dart` and
     // joined `ui/lib/pages` by hand. Renaming a directory in Dart does not

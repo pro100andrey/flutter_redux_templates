@@ -40,6 +40,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 
 import { scratchDir } from './flow_view';
+import type { ChangeOp } from './generated/contract';
 import type { PlanChange, WritePlan } from './queries';
 
 /**
@@ -130,10 +131,12 @@ export function buildPlanMarkdown(plan: WritePlan, heading: PlanHeading): string
  * How each operation reads, singular and plural.
  *
  * Spelled out rather than pluralised by rule, because the rule gets
- * `delete-directory` wrong and the format may grow an operation at any time — an
- * unknown one falls back to its own name rather than to a mangling of it.
+ * `delete-directory` wrong. A `Record` over the generated operations, so one the
+ * CLI adds stops this compiling until it reads; one newer than this build — the
+ * format is additive, and an old extension meets a new CLI — falls back to its
+ * own name rather than to a mangling of it.
  */
-const LABEL: Record<string, [string, string]> = {
+const LABEL: Record<ChangeOp, [string, string]> = {
   create: ['file created', 'files created'],
   overwrite: ['file overwritten', 'files overwritten'],
   edit: ['file edited', 'files edited'],
@@ -148,7 +151,7 @@ export function summarize(changes: PlanChange[]): string {
   const counts = new Map<string, number>();
   for (const c of changes) counts.set(c.op, (counts.get(c.op) ?? 0) + 1);
   const parts = [...counts.entries()].map(([op, n]) => {
-    const label = LABEL[op];
+    const label = (LABEL as Partial<Record<string, [string, string]>>)[op];
     return `${n} ${label ? label[n === 1 ? 0 : 1] : op}`;
   });
   return `**${parts.join(' · ')}**`;

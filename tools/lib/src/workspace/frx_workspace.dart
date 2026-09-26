@@ -333,12 +333,18 @@ class FrxWorkspace {
   /// `.gen.dart` is flutter_gen's `assets.gen.dart`, and it was missing: a
   /// `rename theme` rewrote the generated asset table as though it were
   /// somebody's source, and the next build put it back.
-  static bool isGenerated(String path) =>
-      path.endsWith('.freezed.dart') ||
-      path.endsWith('.g.dart') ||
-      path.endsWith('.g.theme.dart') ||
-      path.endsWith('.gr.dart') ||
-      path.endsWith('.gen.dart');
+  static bool isGenerated(String path) => generatedSuffixes.any(path.endsWith);
+
+  /// The suffixes [isGenerated] matches, as data — so the editor, which skips
+  /// build_runner output when deciding what to refresh on, reads this list
+  /// through the generated contract instead of keeping a shorter one.
+  static const generatedSuffixes = [
+    '.freezed.dart',
+    '.g.dart',
+    '.g.theme.dart',
+    '.gr.dart',
+    '.gen.dart',
+  ];
 
   static final _pubspecName = RegExp(r'^name:\s*(\S+)', multiLine: true);
 

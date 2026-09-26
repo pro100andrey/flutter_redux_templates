@@ -21,13 +21,29 @@ type Picture = import('./picture').Picture;
 type PictureNode = import('./picture').PictureNode;
 type PictureEdge = import('./picture').PictureEdge;
 type PageState = import('./picture').PageState;
+type EdgeKind = import('../generated/graph').EdgeKind;
 
 const vscode = acquireVsCodeApi();
 /** The picture, handed over as a JSON block so a value can never be code. */
 const DATA: Picture = JSON.parse(document.getElementById('picture')!.textContent!);
-/** What a relation does to state, by its kind. */
-const CHANGES = new Set(['dispatches', 'writes', 'restores']);
-const READS = new Set(['uses', 'reads']);
+/**
+ * What a relation does to state, by its kind: changes it, reads it, or neither.
+ *
+ * A `Record` over the generated kinds rather than two sets of the ones this page
+ * happened to know, which sent any other down the "neither" branch unremarked:
+ * a kind the CLI adds now stops the page compiling until it is classified here.
+ * One newer than this build still arrives at runtime, and reads as neither.
+ */
+const EFFECT: Record<EdgeKind, 'changes' | 'reads' | 'other'> = {
+  dispatches: 'changes',
+  writes: 'changes',
+  restores: 'changes',
+  uses: 'reads',
+  reads: 'reads',
+  navigates: 'other',
+  builds: 'other',
+  waitsFor: 'other',
+};
 /** A row with more of them than this starts folded — see fold(). */
 const FOLD_OVER = 3;
 const boxes = new Map<string, HTMLElement>();
@@ -257,7 +273,7 @@ function lines(): Line[] {
     line.edges.push(e);
     for (const r of e.relations) {
       line.kinds.add(r.kind);
-      if (CHANGES.has(r.kind)) line.changes = true;
+      if (EFFECT[r.kind] === 'changes') line.changes = true;
     }
   }
   return [...byPair.values()];
@@ -510,8 +526,8 @@ function describe(id: string | null): void {
       const out = (e.from === id) !== r.reversed;
       const what = r.through ? nodes.get(r.through) ?? null : null;
       const entry: Entry = { far, what, via: r.via, kind: r.kind };
-      if (CHANGES.has(r.kind)) add(out ? 'Changes' : 'Changed by', entry);
-      else if (READS.has(r.kind)) add(out ? 'Reads' : 'Read by', entry);
+      if (EFFECT[r.kind] === 'changes') add(out ? 'Changes' : 'Changed by', entry);
+      else if (EFFECT[r.kind] === 'reads') add(out ? 'Reads' : 'Read by', entry);
       else add(out ? r.kind : r.kind + ' ← from', entry);
     }
   }

@@ -7,7 +7,8 @@
 // re-spawning frx and re-parsing its output.
 import * as path from 'path';
 
-import type { FixId } from './generated/contract';
+import { EXIT } from './generated/contract';
+import type { ChangeOp, EdgeKind, FixId, NodeKind } from './generated/contract';
 import * as frx from './frx';
 import type { Invocation } from './frx';
 
@@ -16,9 +17,12 @@ import type { Invocation } from './frx';
  *
  * An open shape on purpose: the format's compatibility rule is additive-only with
  * no version number, and a consumer must ignore fields it does not recognise.
+ * `op` is typed by the operations this build was generated against; a newer CLI
+ * may name one it has not heard of, which is why every reader of it falls back
+ * to the name.
  */
 export interface PlanChange {
-  op: 'create' | 'overwrite' | 'edit' | 'delete' | 'delete-directory' | 'move';
+  op: ChangeOp;
   /** Absolute path the operation is about — a move's destination. */
   path: string;
   /** A move's source. */
@@ -83,7 +87,7 @@ export interface RouteRow {
 export interface GraphNode {
   /** `substate:session`, `action:logIn.SetEmailAction`, `page:home`. */
   id: string;
-  kind: 'substate' | 'action' | 'page' | 'selector' | 'service' | 'persistor' | 'consumer';
+  kind: NodeKind;
   /** The bare name — qualified ids keep `SetEmailAction` distinguishable. */
   name: string;
   /** Set on actions and selectors: the substate they belong to. */
@@ -120,15 +124,7 @@ export interface GraphGap {
 export interface GraphEdge {
   from: string;
   to: string;
-  kind:
-    | 'writes'
-    | 'dispatches'
-    | 'navigates'
-    | 'reads'
-    | 'restores'
-    | 'builds'
-    | 'waitsFor'
-    | 'uses';
+  kind: EdgeKind;
   /**
    * What triggers it — a callback, or for an edge into a substate the place
    * touched: `session.token`, or `session` for the whole slice.
@@ -303,7 +299,7 @@ export async function flowDoc(
   root: string,
 ): Promise<string | null | undefined> {
   const res = await frx.run(inv, ['flow', page, '--doc', '--root', root], root, { quiet: true });
-  if (res.code === 64) return undefined;
+  if (res.code === EXIT.usage) return undefined;
   return res.code === 0 ? res.stdout.trim() : null;
 }
 
