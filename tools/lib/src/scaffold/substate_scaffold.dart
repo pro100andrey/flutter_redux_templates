@@ -176,15 +176,23 @@ class SubstateScaffold {
   /// here and it is the only read `frx graph` can see; `state.tasks.table` is
   /// the shape the router tells an agent not to write.
   ///
-  /// **Except when the name is taken.** Inside `reduce()` the `byId` local and
-  /// the base class's `state`/`deps`/`env` are in scope, and a substate named
-  /// for one of them shadows the facade getter — `byId.table` would resolve to
-  /// the local `IMap` and not to the slice. There the qualified form is the
-  /// correct one. (The action's own payload field is `_items`, which is why it
-  /// is not on this list: a leading underscore is not a name a substate can
-  /// have.)
+  /// **Except when the name is taken.** Inside `reduce()` the `byId` and
+  /// `updated` locals and the base class's `state`/`deps`/`env` are in scope,
+  /// and a substate named for one of them shadows the facade getter —
+  /// `byId.table` would resolve to the local `IMap` and not to the slice, and
+  /// `final updated = updated.table…` reads a local before it is declared.
+  /// There the qualified form is the correct one. (The action's own payload
+  /// field is `_items`, which is why it is not on this list: a leading
+  /// underscore is not a name a substate can have.)
   String get _tableRead =>
-      const {'byId', 'state', 'deps', 'env', 'store'}.contains(_camel)
+      const {
+        'byId',
+        'updated',
+        'state',
+        'deps',
+        'env',
+        'store',
+      }.contains(_camel)
       ? 'state.$_camel'
       : _camel;
 

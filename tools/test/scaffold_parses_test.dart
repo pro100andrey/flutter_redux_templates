@@ -93,10 +93,12 @@ void main() {
       });
 
       test('unless the substate name is one the reducer already binds', () {
-        // `byId` is the reducer's own local and `state` comes from the base
-        // class; a substate named for either shadows the facade getter, and
-        // `byId.table` would resolve to the local `IMap` rather than the slice.
-        for (final taken in const ['byId', 'state']) {
+        // `byId` and `updated` are the reducer's own locals and `state` comes
+        // from the base class; a substate named for any of them shadows the
+        // facade getter, and `byId.table` would resolve to the local `IMap`
+        // rather than the slice — `final updated = updated.table…` reads the
+        // local before it is declared.
+        for (final taken in const ['byId', 'updated', 'state']) {
           final source = substate(taken, SubstateKind.table)
               .files(redux)
               .entries
