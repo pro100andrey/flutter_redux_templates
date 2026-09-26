@@ -53,7 +53,7 @@ The tasks are **data**, in [`xtask.yaml`](../xtask.yaml) at the repository
 root, run by [`package:xtask`](https://pub.dev/packages/xtask): a body is argv,
 no shell sees it, so a task is the same command on Windows; `--dry-run` says
 what would run and `--why` says what put it in the plan. The handful with real
-logic in them — the version bump across three files, the VS Code profile check
+logic in them — the version bump across six files, the VS Code profile check
 — are **verbs**, Dart functions in `bin/xtask.dart` that the file names by
 `do:`; that is why the command is spelled from `tools/`, the package whose
 entry point carries them. CI names no command of its own: each job runs one
@@ -106,7 +106,7 @@ Every command has a short alias (in parentheses).
 | `add-service` | `asvc` | Service + Redux dispatcher pair |
 | `add-retrofit` | `ar` | Retrofit `@RestApi` client |
 | `add-widget` | `aw` | Widget in `ui` — `-k` picks the archetype, `--dir` the folder |
-| `add-connector` | `ac` | A `StoreConnector` in `app` for a dumb widget |
+| `add-connector` | `ac` | A `StoreConnector` in `app` that builds a widget `add-widget` wrote |
 | `add-nav` | `an` | Wire a navigation hop between two pages — callback, dispatch, params |
 | `add-theme-extension` | `ate` | `ThemeExtension` in `ui` |
 | `new` | `i` | Interactive wizard over all of the above |
@@ -115,7 +115,7 @@ Every command has a short alias (in parentheses).
 | `add-field` | `af` | Add a field to a substate's `@freezed` state (+ setter) |
 | `add-selector` | `asel` | Add a computed getter to a substate's `Select<Pascal>` |
 | `rename` | `mv` | Rename a substate/page — files, classes, **every** wiring reference |
-| `remove` | `rm` | Delete any artifact — substate, page, state field, action, model, widget, connector, service — **and unwire it** |
+| `remove` | `rm` | Delete any artifact — substate, page, state field, selector, action, model, widget, connector, service — **and unwire it** |
 | **Inspect** | | |
 | `list-substates` | `ls` | Substates composed into `AppState` (table or `--json`) |
 | `list-routes` | `lr` | Routes registered in `AppRouter` (table or `--json`) |
@@ -151,7 +151,11 @@ Every command has a short alias (in parentheses).
 | `--root <dir>` | all | Repo root to resolve from (default: walk up from cwd) |
 
 Exit codes: `0` ok · `64` usage error · `70` "can't do this here" (not in a
-project, collision, not wired) · `1` (doctor) issues found.
+project, collision, not wired, rolled back) · `1` a check found what it looks
+for — `doctor` errors, `graph --fail-on-orphans`, `flow --md --check`,
+`upgrade --check`, and `which` when nothing wired answers. The arguments are
+checked before the project is looked for, so a missing name is `64` even
+outside one.
 
 **A write applies completely or not at all.** Wiring a navigation hop is five
 edits across two packages, four of which alone leave code that does not compile,
@@ -551,7 +555,6 @@ frx add-model result -c loading -c success -c failure   # sealed union (≥2 --c
 frx add-enum status -v pending -v running -v done
 frx add-service sync                             # service + Redux dispatcher pair
 frx add-retrofit users -b                        # Retrofit @RestApi client
-frx add-connector avatar                         # a StoreConnector (app)
 frx add-theme-extension spacing -b               # ThemeExtension (ui)
 ```
 
@@ -580,10 +583,12 @@ has nothing to say about a service that never got composed.
 ```bash
 frx add-widget exercise_card -k view --dir cards   # → ExerciseCard
 frx add-widget pin -k field --dir inputs           # → PinFormField
+frx add-connector exercise_card                    # → ExerciseCardConnector (app)
 frx list-widget-dirs                               # folders already in use
 ```
 
-One file per widget, in `ui/lib/<dir>/`.
+One file per widget, in `ui/lib/<dir>/`, named with every word of the name —
+`x_axis_label` writes `x_axis_label.dart` and `XAxisLabel`.
 
 `-k` picks what the widget takes in and which primitive it wraps:
 
@@ -605,6 +610,14 @@ Completion and the editor's picker list the folders already in use; a name that
 does not exist yet creates one (`lower_snake_case`), and the folders that hold
 something other than widgets — `theme`, `models`, `generated`, `l10n`, `pages`
 — are refused.
+
+**A connector builds a widget that exists**, so `add-widget` comes first.
+`add-connector` finds the widget of that name in whichever `ui/lib/<dir>/` holds
+it — the kind's suffix included, so `add-connector pin` builds `PinFormField` —
+then imports it and constructs it in `builder:`. Not `const`, and with a `TODO`
+where the arguments go: every kind takes one, and which `_Vm` field feeds it is
+yours to say. No widget of that name, or two, is refused with the candidates or
+the `add-widget` line to run.
 
 ### A feature at a time — `frx batch`
 
@@ -731,9 +744,10 @@ frx remove TaskTile --kind widget --apply        # the widget file
 frx remove Task --kind model --apply             # model/enum + its .freezed.dart and .g.dart
 frx remove Sync --kind service --apply           # the service folder and its dispatcher
 frx remove value --kind field --state boot --apply   # a field, its getter and its setter
+frx remove SelectTheme.mode --kind selector --apply  # one getter on the facade
 ```
 
-`remove` takes eight kinds, resolved three ways. A **substate** and a **page**
+`remove` takes nine kinds, resolved three ways. A **substate** and a **page**
 are found by what the project declares — an `AppState` field, an `AppRouter`
 route — and removing one is mostly unwiring. An **action**, **model** (or enum),
 **widget**, **connector** and **service** are file sets found on disk, because
@@ -747,17 +761,25 @@ service's dispatcher sits beside it, and a model leaves `.freezed.dart` /
 `.g.dart` siblings that are `part of` a file that no longer exists — so the
 package stops compiling on files nobody deleted.
 
-A **field** is the third way and the only kind `rm` cannot even attempt: it is a
-line inside a file that stays, and the guard refuses the hand edit that would
-take it out. It is addressed by slice and name rather than detected — `--kind
-field` every time, and `--state` unless exactly one slice has a field of that
-name — because a field is spelled like a substate's own field, and detecting one
-would put `--kind page` between you and a page whose name a field happens to
-share. It takes the factory parameter, the `Select…` getter (and the accessors
-derived from it), the `Set<Field>Action`, and an import nothing else needs. It
-**refuses** when a member still reads the field — a computed getter on the state
-class, a hand-written selector — because those two files are not equally
-repairable afterwards: the facade may be edited by hand, the state file may not.
+A **field** and a **selector** are the third way, and the kinds `rm` cannot even
+attempt: each is a declaration inside a file that stays, and the guard refuses
+the hand edit that would take it out. Both are asked for rather than detected —
+`--kind field` / `--kind selector` every time — because each is spelled in camel
+case like a substate's own field, and detecting one would put `--kind page`
+between you and a page whose name it happens to share.
+
+A field is addressed by slice and name, with `--state` unless exactly one slice
+has a field of that name. It takes the factory parameter, the `Select…` getter
+(and the accessors derived from it), the `Set<Field>Action`, and an import
+nothing else needs. It **refuses** when a member still reads the field — a
+computed getter on the state class, a hand-written selector — because those two
+files are not equally repairable afterwards: the facade may be edited by hand,
+the state file may not.
+
+A selector, the inverse of `add-selector`, is addressed as `graph` and `doctor`
+print it — `SelectTheme.mode` — or as `mode --state theme`. The files that still
+read it are named in the preview, marked as what will not compile, since
+nothing rewrites them.
 
 `--kind` is otherwise only needed when a name matches more than one kind;
 `--state` also disambiguates an action name used under more than one substate.

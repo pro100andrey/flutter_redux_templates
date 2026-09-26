@@ -172,14 +172,14 @@ dart run bin/frx.dart <command>     # or `dart install .` to get `frx` on PATH
 | `add-field` | Add a field to an existing substate's `@freezed` state (`--default`, `--action` scaffolds its setter, and a `Select` getter unless `--no-selector`) |
 | `add-selector` | Add a computed getter to a substate's `Select<Pascal>` facade (`--type`, `--expr`) |
 | `add-widget` | Widget in `ui` — `-k field\|choice\|action\|view\|container` picks what it takes in and which primitive it wraps; `--dir` names the folder (required) |
-| `add-connector` | A `StoreConnector` in `app` for a dumb widget |
+| `add-connector` | A `StoreConnector` in `app` that builds a widget `add-widget` wrote |
 | `add-nav` | Wire a navigation hop between two pages — the `_Vm` callback, the `GoAction` dispatch, the page parameter, typed route args |
 | `add-model` / `add-retrofit` | freezed model (`--case` ×N → sealed union) / Retrofit client |
 | `add-enum` | Plain enum in `models` (`-v` per value) |
 | `add-service` | Service + Redux dispatcher pair |
 | `add-theme-extension` | `ThemeExtension` in `ui` |
 | `batch` | Wire a declared list of artifacts (JSON file or stdin) in **one transaction** |
-| `remove` | Delete an artifact **and unwire it** — substate, page, action, model, widget, connector, service, or a state field (`--kind field`, which takes its `Select` getter and setter action too); previews first, `--apply` applies |
+| `remove` | Delete an artifact **and unwire it** — substate, page, action, model, widget, connector, service, a state field (`--kind field`, which takes its `Select` getter and setter action too), or one selector (`--kind selector`); previews first, `--apply` applies |
 | `rename` | Rename a substate/page — files, classes, **every wiring reference** (previews first) |
 | `list-substates` / `list-routes` | Inventory, human table or `--json` |
 | `list-widget-dirs` | The `ui/lib` folders that hold widgets — what `add-widget --dir` suggests |
@@ -390,7 +390,9 @@ class _Vm extends Vm {
 }
 ```
 
-For standalone widgets (not pages) use `frx add-widget` + `frx add-connector`.
+For standalone widgets (not pages) run `frx add-widget`, then `frx add-connector`
+with the same name: the connector finds that widget, imports and constructs it,
+and leaves a `TODO` where its arguments go.
 
 `add-widget` writes the widget into `ui/lib/<dir>/`. `--dir` is required: the
 folder says what the widget *is*, and the old default left `ui/lib/widgets/`
