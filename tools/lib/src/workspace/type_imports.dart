@@ -64,6 +64,21 @@ abstract final class TypeImports {
   /// The imports a single type expression needs.
   static List<String> forType(String type) => forAll([type]);
 
+  /// For each import [forAll] names, the names in [snippets] it is there for —
+  /// what `addImports` makes an existing `show` of it list, since a file
+  /// importing the package `show IList` resolves no `ISet`.
+  static Map<String, Set<String>> namesIn(Iterable<String?> snippets) {
+    final names = <String, Set<String>>{};
+    for (final snippet in snippets.nonNulls) {
+      for (final (pattern, import) in _rules) {
+        for (final match in pattern.allMatches(snippet)) {
+          names.putIfAbsent(import, () => {}).add(match[0]!);
+        }
+      }
+    }
+    return names;
+  }
+
   /// What proves an import this module supplies is still needed, for the edit
   /// that takes a type *away*.
   ///

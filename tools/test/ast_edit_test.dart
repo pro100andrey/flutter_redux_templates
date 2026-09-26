@@ -297,6 +297,127 @@ void main() {
       expect(out.source, src);
       expect(out.changes, isEmpty);
     });
+
+    group('an import that does not expose the name is not the import', () {
+      const fic = 'package:fic/fic.dart';
+      const wants = {
+        fic: {'ISet'},
+      };
+
+      test('a `show` without the name grows it', () {
+        final out = addImports(
+          "import '$fic' show IList;\n",
+          [fic],
+          names: wants,
+        );
+        expect(out.source, "import '$fic' show IList, ISet;\n");
+        expect(out.changes, hasLength(1));
+      });
+
+      test('a `hide` of the name lets go of it', () {
+        expect(
+          addImports(
+            "import '$fic' hide ISet, IMap;\n",
+            [fic],
+            names: wants,
+          ).source,
+          isNot(contains('ISet')),
+        );
+        expect(
+          addImports("import '$fic' hide ISet;\n", [fic], names: wants).source,
+          "import '$fic';\n",
+        );
+      });
+
+      test('one already exposing it is left alone', () {
+        const src = "import '$fic' show IList, ISet;\n";
+        final out = addImports(src, [fic], names: wants);
+        expect(out.source, src);
+        expect(out.changes, isEmpty);
+      });
+
+      test('a prefixed one exposes nothing bare, so a plain one joins it', () {
+        // frx writes every name unqualified; `fic.ISet` is not `ISet`.
+        final out = addImports("import '$fic' as fic;\n", [fic]).source;
+        expect(out, contains("import '$fic';"));
+        expect(out, contains("import '$fic' as fic;"));
+        expectParses(out);
+      });
+    });
+
+    test("an import added after the last keeps that one's comment", () {
+      // Spliced at the directive's end, the new line took the comment with it
+      // — and an `// ignore:` then silenced the wrong import.
+      const src =
+          "import 'package:a/a.dart'; // ignore: depend_on_referenced_packages\n"
+          '\nclass A {}\n';
+      final out = addImports(src, ['package:b/b.dart']).source;
+      expect(
+        out,
+        "import 'package:a/a.dart'; // ignore: depend_on_referenced_packages\n"
+        "import 'package:b/b.dart';\n"
+        '\nclass A {}\n',
+      );
+    });
+
+    test('a first import goes below a library doc, not above it', () {
+      // With no `library;`, the doc attaches to the first import, and an
+      // offset read off that import is the doc's.
+      const src = "/// The models.\nimport 'package:b/b.dart';\n";
+      final out = addImports(src, ['package:a/a.dart']).source;
+      expect(
+        out,
+        "/// The models.\nimport 'package:a/a.dart';\n"
+        "import 'package:b/b.dart';\n",
+      );
+    });
+
+    group('a file with no directives keeps what has to open it', () {
+      test('a language version override', () {
+        // Above an import, `// @dart=` is no longer an override at all.
+        const src = '// @dart=3.5\nenum E { a }\n';
+        final out = addImports(src, ['package:a/a.dart']).source;
+        expect(out, startsWith('// @dart=3.5\n'));
+        expect(out, contains("import 'package:a/a.dart';"));
+        expectParses(out);
+      });
+
+      test('a script line', () {
+        const src = '#!/usr/bin/env dart\nvoid main() {}\n';
+        final out = addImports(src, ['package:a/a.dart']).source;
+        expect(out, startsWith('#!/usr/bin/env dart\n'));
+        expectParses(out);
+      });
+
+      test('a licence header set apart by a blank line', () {
+        const src = '// Copyright 2026.\n// MIT.\n\nclass A {}\n';
+        final out = addImports(src, ['package:a/a.dart']).source;
+        expect(out, startsWith('// Copyright 2026.\n// MIT.\n'));
+        expect(
+          out.indexOf('import'),
+          greaterThan(out.indexOf('MIT')),
+        );
+      });
+
+      test('but not a comment that belongs to the declaration', () {
+        const src = '// Why A exists.\nclass A {}\n';
+        final out = addImports(src, ['package:a/a.dart']).source;
+        expect(out, "import 'package:a/a.dart';\n$src");
+      });
+    });
+  });
+
+  group('removeDirective', () {
+    test('leaves the library doc the first import carried', () {
+      const src =
+          "/// The models.\nimport 'package:a/a.dart';\n"
+          "import 'package:b/b.dart';\n";
+      final unit = parseString(content: src, throwIfDiagnostics: false).unit;
+      final out = applyEdits(src, [
+        removeDirective(src, unit.directives.first),
+      ]);
+      expect(out, "/// The models.\nimport 'package:b/b.dart';\n");
+    });
   });
 
   group('removeListItem', () {

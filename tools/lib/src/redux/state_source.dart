@@ -5,6 +5,7 @@ import '../ast/declarations.dart';
 import '../ast/file_source.dart';
 import '../util/identifier_text.dart';
 import '../util/refusal.dart';
+import '../workspace/type_imports.dart';
 
 /// Reads and edits a substate's `@freezed` state model — inserting a new field
 /// into its redirecting factory constructor, the same AST-splice approach
@@ -48,7 +49,11 @@ class StateSource extends FileSource {
 
       final edits = <Edit>[Edit.replace(existing.offset, existing.end, wanted)];
       // The new type may need an import the old one did not.
-      final added = addImports(applyEdits(content, edits), imports);
+      final added = addImports(
+        applyEdits(content, edits),
+        imports,
+        names: TypeImports.namesIn([type, defaultExpr]),
+      );
       return Edited(
         source: added.source,
         changes: ['field: ${existing.toSource()} → $wanted', ...added.changes],
@@ -71,7 +76,11 @@ class StateSource extends FileSource {
     ];
 
     // Imports the field's type needs, each in sorted position in its section.
-    final added = addImports(applyEdits(content, edits), imports);
+    final added = addImports(
+      applyEdits(content, edits),
+      imports,
+      names: TypeImports.namesIn([type, defaultExpr]),
+    );
     return Edited(
       source: added.source,
       changes: [...added.changes, 'field: $decl'],

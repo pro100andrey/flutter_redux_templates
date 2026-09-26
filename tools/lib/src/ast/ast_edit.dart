@@ -213,8 +213,48 @@ Edit appendMember(ClassBody body, String member) {
 
 /// Removes a whole top-level [directive] (e.g. an `import`), consuming the line
 /// break that follows so no blank line is left behind.
-Edit removeDirective(String source, Directive directive) =>
-    Edit.replace(directive.offset, _pastLineBreak(source, directive.end), '');
+///
+/// From [directiveStart], so a doc comment above it stays: with no `library;`
+/// the library's own doc is attached to the first directive, and the first
+/// import going took the doc with it.
+Edit removeDirective(String source, Directive directive) => Edit.replace(
+  directiveStart(directive),
+  _pastLineBreak(source, directive.end),
+  '',
+);
+
+/// Where [directive] itself begins — its annotations included, the doc comment
+/// above it not.
+///
+/// `offset` is the doc comment's, and a doc on the first directive of a file
+/// with no `library;` is the library's doc: dartdoc reads it that way, and an
+/// edit anchored there splices above or through it.
+int directiveStart(Directive directive) =>
+    directive.metadata.firstOrNull?.offset ??
+    directive.firstTokenAfterCommentAndMetadata.offset;
+
+/// Where the last line of [node] stops being [node]'s: past any comment that
+/// begins on that line.
+///
+/// What an insertion after a directive anchors on. At `end` the new line came
+/// out between `import 'a.dart';` and its `// ignore: …`, and the comment then
+/// annotated the import that arrived instead of the one it was written for.
+int _endOfLastLine(CompilationUnit unit, AstNode node) {
+  final lines = unit.lineInfo;
+  final line = lines.getLocation(node.end).lineNumber;
+  var end = node.end;
+  for (
+    Token? c = node.endToken.next?.precedingComments;
+    c != null;
+    c = c.next
+  ) {
+    if (lines.getLocation(c.offset).lineNumber != line) {
+      break;
+    }
+    end = c.end;
+  }
+  return end;
+}
 
 /// Removes a whole declaration [node] (a class member or a top-level
 /// declaration) along with the indentation before it on its line and the line
@@ -276,12 +316,15 @@ Edit _importInsertion(CompilationUnit unit, String uri) {
   // Before the first same-section import that sorts after us.
   for (final d in section) {
     if ((d.uri.stringValue ?? '').compareTo(uri) > 0) {
-      return Edit.insert(d.offset, "import '$uri';\n");
+      return Edit.insert(directiveStart(d), "import '$uri';\n");
     }
   }
   // Otherwise after the last import already in our section.
   if (section.isNotEmpty) {
-    return Edit.insert(section.last.end, "\nimport '$uri';");
+    return Edit.insert(
+      _endOfLastLine(unit, section.last),
+      "\nimport '$uri';",
+    );
   }
   // Section empty: no imports at all → see [_firstImport]; a package import
   // leads the existing (relative-only) block; a relative import starts a new
@@ -291,29 +334,63 @@ Edit _importInsertion(CompilationUnit unit, String uri) {
   }
 
   return incomingIsPackage
-      ? Edit.insert(imports.first.offset, "import '$uri';\n")
-      : Edit.insert(imports.last.end, "\n\nimport '$uri';");
+      ? Edit.insert(directiveStart(imports.first), "import '$uri';\n")
+      : Edit.insert(_endOfLastLine(unit, imports.last), "\n\nimport '$uri';");
 }
 
 /// Where the first import of [unit] goes: after its `library` directive and
-/// ahead of any export or part, or at the top when it has no directives.
+/// ahead of any export or part, or below the file's preamble when it has no
+/// directives — see [_preambleEnd].
 ///
-/// Offset 0 is right only for that last case: an import above `library;`
-/// does not parse — the directive has to come first — and nor does one below
-/// a `part`. Exports may legally precede an import, but the lints this
-/// repository runs keep them in a section after.
+/// An import above `library;` does not parse — the directive has to come
+/// first — and nor does one below a `part`. Exports may legally precede an
+/// import, but the lints this repository runs keep them in a section after.
 Edit _firstImport(CompilationUnit unit, String uri) {
   final directives = unit.directives;
   final follower = directives
       .where((d) => d is ExportDirective || d is PartDirective)
       .firstOrNull;
   if (follower != null) {
-    return Edit.insert(follower.offset, "import '$uri';\n\n");
+    return Edit.insert(directiveStart(follower), "import '$uri';\n\n");
   }
   final leader = directives.lastOrNull;
-  return leader == null
+  if (leader != null) {
+    return Edit.insert(_endOfLastLine(unit, leader), "\n\nimport '$uri';");
+  }
+  final preamble = _preambleEnd(unit);
+  return preamble == 0
       ? Edit.insert(0, "import '$uri';\n")
-      : Edit.insert(leader.end, "\n\nimport '$uri';");
+      : Edit.insert(preamble, "\n\nimport '$uri';");
+}
+
+/// The end of what has to stay above a directive-less file's first import, or
+/// 0 when nothing does.
+///
+/// Three things open a file and are not the declaration below them: a `#!`
+/// line, which the language only accepts first; a `// @dart=` override, which
+/// stops being one once anything but a comment precedes it — an import above
+/// it silently put the file back on the package's language version; and a
+/// header comment — a licence, say — which the blank line under it sets apart
+/// from the code. A comment with no blank line under it is about the
+/// declaration it sits on, and a doc comment always is, so both stay with it.
+int _preambleEnd(CompilationUnit unit) {
+  final script = unit.scriptTag;
+  var end = script?.end ?? 0;
+  final first = script?.endToken.next ?? unit.beginToken;
+  final lines = unit.lineInfo;
+  for (Token? c = first.precedingComments; c != null; c = c.next) {
+    if (c.lexeme.startsWith('///') || c.lexeme.startsWith('/**')) {
+      break;
+    }
+    final next = c.next?.offset ?? first.offset;
+    final gap =
+        lines.getLocation(next).lineNumber -
+        lines.getLocation(c.end).lineNumber;
+    if (identical(c, unit.languageVersionToken) || gap > 1) {
+      end = c.end;
+    }
+  }
+  return end;
 }
 
 /// Whether an import is still needed by the source it was pruned from, given
@@ -388,19 +465,87 @@ typedef ImportProbe = bool Function(String body);
 /// Runs *after* the structural edits, never before: every structural offset in
 /// this tier points into a body below the import block, and an import spliced
 /// in first moves it.
+///
+/// **An import of the URI is not always the import.** Every name frx writes is
+/// bare, so an import reached only through a prefix supplies none of them, and
+/// a plain one is added beside it. [names] says, per URI, which names the edit
+/// wrote that it supplies: an import whose `show` leaves one out grows it, one
+/// whose `hide` names it lets go of it. Without that, `ISet` written into a
+/// file importing the package `show IList` was reported as imported and did
+/// not compile. A URI with no entry in [names] is taken at its word — which
+/// names a `show` must list is not something the URI alone can say.
 ({String source, List<String> changes}) addImports(
   String source,
-  Iterable<String> uris,
-) {
+  Iterable<String> uris, {
+  Map<String, Set<String>> names = const {},
+}) {
   var result = source;
   final changes = <String>[];
   for (final uri in uris) {
     final unit = parseText(result);
-    if (importNamed(importsOf(unit), uri) != null) {
+    final wanted = names[uri] ?? const <String>{};
+    final bare = [
+      for (final d in importsOf(unit))
+        if (d.uri.stringValue == uri && d.prefix == null) d,
+    ];
+    if (bare.any((d) => _keptOut(d, wanted).isEmpty)) {
+      continue;
+    }
+    if (bare.firstOrNull case final d?) {
+      final missing = _keptOut(d, wanted);
+      result = applyEdits(result, _exposing(result, d, missing));
+      changes.add("import '$uri' exposes ${missing.join(', ')}");
       continue;
     }
     result = applyEdits(result, [_importInsertion(unit, uri)]);
     changes.add("import '$uri';");
   }
   return (source: result, changes: changes);
+}
+
+/// The names among [wanted] that [import]'s `show` and `hide` keep out.
+Set<String> _keptOut(ImportDirective import, Set<String> wanted) {
+  var visible = wanted;
+  for (final combinator in import.combinators) {
+    switch (combinator) {
+      case ShowCombinator(:final shownNames):
+        final shown = {for (final n in shownNames) n.name};
+        visible = visible.intersection(shown);
+      case HideCombinator(:final hiddenNames):
+        final hidden = {for (final n in hiddenNames) n.name};
+        visible = visible.difference(hidden);
+    }
+  }
+  return wanted.difference(visible);
+}
+
+/// The edits that make [import] expose [missing]: each `show` lists them, and
+/// each `hide` stops naming them — the whole clause going when nothing is
+/// left in it, since an empty `hide` does not parse.
+List<Edit> _exposing(
+  String source,
+  ImportDirective import,
+  Set<String> missing,
+) {
+  final edits = <Edit>[];
+  for (final combinator in import.combinators) {
+    switch (combinator) {
+      case ShowCombinator(:final shownNames):
+        final absent = missing.where(
+          (n) => !shownNames.any((s) => s.name == n),
+        );
+        if (absent.isNotEmpty) {
+          edits.add(Edit.insert(shownNames.last.end, ', ${absent.join(', ')}'));
+        }
+      case HideCombinator(:final hiddenNames):
+        final named = hiddenNames.where((h) => missing.contains(h.name));
+        if (named.length == hiddenNames.length) {
+          final start = combinator.beginToken.previous!.end;
+          edits.add(Edit.replace(start, combinator.end, ''));
+        } else if (named.isNotEmpty) {
+          edits.addAll(removeListItems(source, named));
+        }
+    }
+  }
+  return edits;
 }

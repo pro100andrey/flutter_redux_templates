@@ -63,6 +63,25 @@ void main() {
     },
   );
 
+  test('an import that shows other names is made to show this one', () async {
+    // The URI was there, so nothing was added, and `ISet` did not resolve.
+    const path = 'business/lib/redux/log_in/models/log_in_state.dart';
+    fx.put(
+      path,
+      "import 'package:$_fic/$_fic.dart' show IList;\n${fx.read(path)}",
+    );
+    final res = await runInProcess(fx, [
+      'add-field',
+      'log_in',
+      'tags:ISet<String>',
+      '--default',
+      'ISetConst({})',
+    ]);
+    expect(res.exitCode, 0, reason: res.stderr);
+    expect(state(), contains('show IList, ISet, ISetConst;'));
+    expect(RegExp(_fic).allMatches(state()), hasLength(2), reason: state());
+  });
+
   test('adding the same field twice is idempotent', () async {
     await runInProcess(fx, ['add-field', 'log_in', 'nickname:String?']);
     final before = state();

@@ -202,7 +202,11 @@ class SelectorsSource extends FileSource {
       edits.addAll(
         accessorRetypeEdits(ext, getterName, from: declared, to: returnType),
       );
-      final added = addImports(applyEdits(content, edits), imports);
+      final added = addImports(
+        applyEdits(content, edits),
+        imports,
+        names: TypeImports.namesIn([returnType]),
+      );
 
       return SelectorsAddResult(
         source: added.source,
@@ -230,7 +234,11 @@ class SelectorsSource extends FileSource {
       ),
     ];
 
-    final added = addImports(applyEdits(content, edits), imports);
+    final added = addImports(
+      applyEdits(content, edits),
+      imports,
+      names: TypeImports.namesIn([returnType]),
+    );
     return SelectorsAddResult(
       source: added.source,
       changes: ['$selectorType.$getterName => $expr', ...added.changes],
