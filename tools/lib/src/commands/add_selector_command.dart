@@ -73,16 +73,20 @@ class AddSelectorCommand extends WritingCommand {
     }
 
     final returnType = results['type'] as String;
+    final expr = results['expr'] as String?;
     final result = selectors.addSelector(
       selectorType: artifact.selectorType,
       getterName: getter.camel,
       returnType: returnType,
-      expr:
-          (results['expr'] as String?) ??
-          '_state.${artifact.name.camel}.${getter.camel}',
+      expr: expr ?? '_state.${artifact.name.camel}.${getter.camel}',
       // `--type 'IList<String>'` names a package type in a library that need
-      // not already import it — the same hole `add-field --action` had.
-      imports: TypeImports.forType(returnType),
+      // not already import it — the same hole `add-field --action` had — and
+      // `--type 'Task?'` a type this repository declares, which only the
+      // project's own packages can answer for, as they do for add-field.
+      imports: [
+        ...TypeImports.forType(returnType),
+        ...ProjectTypeImports.forAll(repo, [returnType, expr]),
+      ],
     );
 
     final wiring = [

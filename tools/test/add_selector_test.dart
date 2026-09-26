@@ -66,6 +66,23 @@ void main() {
     );
   });
 
+  test('--type pulls in the project model that supplies it', () async {
+    // What add-field asks too: a type this repository declares has no entry
+    // in the package table, so selectors.dart got `Task?` and no import.
+    fx.put('models/lib/task.dart', 'class Task {}\n');
+    final res = await runInProcess(fx, [
+      'add-selector',
+      'log_in',
+      'pinned',
+      '--type',
+      'Task?',
+      '--expr',
+      'null',
+    ]);
+    expect(res.exitCode, 0, reason: res.stderr);
+    expect(selectors(), contains("import 'package:models/task.dart';"));
+  });
+
   test('honours a custom --expr', () async {
     final res = await runInProcess(fx, [
       'add-selector',
