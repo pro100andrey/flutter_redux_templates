@@ -2,14 +2,23 @@ import 'package:args/command_runner.dart';
 
 import '../config/frx_config.dart';
 import '../scaffold/artifact_templates.dart';
+import '../scaffold/widget_scaffold.dart';
 import '../util/console.dart';
 import '../util/prompt.dart' as prompt;
+import '../workspace/frx_workspace.dart';
 import 'options.dart';
 
 /// `frx new` — an interactive wizard over the scaffolders: pick an artifact,
 /// answer a few prompts, and the equivalent flag-driven command runs. The
 /// built command line is echoed first, so the wizard doubles as a tutor for
 /// the direct CLI.
+///
+/// **What a command takes is read off the command**, not restated here: the
+/// menu's descriptions, each `--kind` menu and whether to ask about codegen
+/// come from the target's own parser. A copy drifts: a flag renamed on the
+/// command stays spelled the old way here, and one the command comes to
+/// require is never asked for. What cannot be read off — which prompt maps to
+/// which flag — is pinned by a test per entry that runs the built line.
 class NewCommand extends Command<int> {
   NewCommand() {
     argParser.addOption('root', help: kRootHelp);
@@ -28,6 +37,21 @@ class NewCommand extends Command<int> {
   @override
   List<String> get aliases => ['i'];
 
+  /// What the wizard offers, in menu order: each is `add-<entry>`.
+  static const _entries = [
+    'substate',
+    'page',
+    'action',
+    'tabs',
+    'model',
+    'enum',
+    'widget',
+    'connector',
+    'service',
+    'retrofit',
+    'theme-extension',
+  ];
+
   static final _name = RegExp(r'^[A-Za-z][A-Za-z0-9 _-]*$');
   static const _nameHint = 'letters/digits/spaces/_/-, starting with a letter';
 
@@ -36,7 +60,7 @@ class NewCommand extends Command<int> {
     final root = argResults?['root'] as String?;
     final List<String> args;
     try {
-      args = _build(FrxConfig.load(startDir: root));
+      args = _build(FrxConfig.load(startDir: root), root);
     } on prompt.AbortException {
       console.out.writeln('\nAborted.');
       return 64;
@@ -56,20 +80,11 @@ class NewCommand extends Command<int> {
   }
 
   /// Prompts for one artifact and returns the argv for its command.
-  List<String> _build(FrxConfig config) {
+  List<String> _build(FrxConfig config, String? root) {
     final type = prompt.choose('What to scaffold', {
-      'substate': 'AsyncRedux substate wired into AppState',
-      'page': 'Page + @RoutePage() connector + route',
-      'action': 'ReduxAction into a substate',
-      'tabs': 'AutoTabsScaffold shell + tab pages',
-      'model': 'freezed model (or sealed union)',
-      'enum': 'plain enum',
-      'widget': 'dumb StatelessWidget',
-      'connector': 'StoreConnector for a widget',
-      'service': 'service + Redux dispatcher pair',
-      'retrofit': 'Retrofit @RestApi client',
-      'theme-extension': 'ThemeExtension',
+      for (final entry in _entries) entry: _target('add-$entry').description,
     });
+    final command = _target('add-$type');
 
     final name = prompt.ask(
       'Name (any casing)',
@@ -77,99 +92,94 @@ class NewCommand extends Command<int> {
       hint: _nameHint,
     );
 
-    switch (type) {
-      case 'substate':
-        final kind = prompt.choose('Kind', {
-          'value': 'single nullable value + SetValueAction',
-          'search': 'query + IList<int> view + SetQueryAction',
-          'table': 'byId IMap table + view + Add…/Retrieve… actions',
-        });
-        return ['add-substate', name, '-k', kind, ..._buildRunner(config)];
-
-      case 'page':
-        final public = prompt.confirm('Public (reachable while logged out)?');
-        return [
-          'add-page',
-          name,
-          if (public) '--public',
-          ..._buildRunner(config),
-        ];
-
-      case 'action':
-        final state = prompt.ask(
+    final flags = switch (type) {
+      'substate' => _kind(command),
+      'page' => [
+        if (prompt.confirm('Public (reachable while logged out)?')) '--public',
+      ],
+      'action' => [
+        '-s',
+        prompt.ask(
           'Substate (its folder under redux)',
           pattern: _name,
           hint: _nameHint,
-        );
-        final kind = prompt.choose('Kind', {
-          'sync': 'AppState? reduce()',
-          'async': 'Future<AppState?> reduce() async',
-          'waiting': 'extends Action with WaitingAction',
-        });
-        final mixins = prompt.askList(
+        ),
+        ..._kind(command),
+        for (final m in prompt.askList(
           'Mixins, comma-separated '
           '(${ActionMixin.values.map((m) => m.name).join(', ')})',
-        );
-        return [
-          'add-action',
-          name,
-          '-s',
-          state,
-          '-k',
-          kind,
-          for (final m in mixins) ...['-m', m],
-        ];
-
-      case 'tabs':
-        final tabs = prompt.askList(
+        )) ...['-m', m],
+      ],
+      'tabs' => [
+        for (final t in prompt.askList(
           'Tab pages, comma-separated (≥2)',
           min: 2,
           hint: 'e.g. home, profile',
-        );
-        return [
-          'add-tabs',
-          name,
-          for (final t in tabs) ...['-t', t],
-          ..._buildRunner(config),
-        ];
-
-      case 'model':
-        final cases = prompt.askList(
+        )) ...['-t', t],
+      ],
+      'model' => [
+        for (final c in prompt.askList(
           'Union cases, comma-separated (empty = plain model)',
-        );
-        final json = prompt.confirm('With fromJson/toJson?');
-        return [
-          'add-model',
-          name,
-          if (json) '--json',
-          for (final c in cases) ...['-c', c],
-          ..._buildRunner(config),
-        ];
-
-      case 'enum':
-        final values = prompt.askList(
+        )) ...['-c', c],
+        if (prompt.confirm('With fromJson/toJson?')) '--serializable',
+      ],
+      'enum' => [
+        for (final v in prompt.askList(
           'Values, comma-separated (≥1)',
           min: 1,
           hint: 'e.g. pending, done',
-        );
-        return [
-          'add-enum',
-          name,
-          for (final v in values) ...['-v', v],
-        ];
+        )) ...['-v', v],
+      ],
+      'widget' => _widget(command, root),
+      // connector, service, retrofit, theme-extension: the name is all.
+      _ => const <String>[],
+    };
 
-      case 'retrofit' || 'theme-extension':
-        return ['add-$type', name, ..._buildRunner(config)];
-      default: // widget, connector, service — name-only.
-        return ['add-$type', name];
-    }
+    return [command.name, name, ...flags, ..._buildRunner(command, config)];
   }
 
-  /// Asks whether to run codegen — unless `.frxrc` has already turned it on,
-  /// when a "no" could not be honoured: `build-runner` has no negation, so the
-  /// runner would add the default to the built command anyway.
-  List<String> _buildRunner(FrxConfig config) {
-    if (config.buildRunner ?? false) {
+  /// The scaffolder [name] registers as.
+  Command<int> _target(String name) => runner!.commands[name]!;
+
+  /// `-k <kind>`, chosen from [command]'s own `--kind` — its values and the
+  /// help `--help` prints for each. The default is listed first, so an empty
+  /// answer means what leaving the flag off would.
+  List<String> _kind(Command<int> command) {
+    final option = command.argParser.options['kind']!;
+    final help = option.allowedHelp!;
+    final byDefault = option.defaultsTo as String;
+    final kind = prompt.choose('Kind', {byDefault: help[byDefault]!, ...help});
+    return ['-k', kind];
+  }
+
+  /// `add-widget`'s kind and folder. The folder is required, and the ones in
+  /// use are what `list-widget-dirs` and completion offer; the kind comes first
+  /// because it decides the folder a widget of it usually lives in.
+  List<String> _widget(Command<int> command, String? root) {
+    final kind = _kind(command);
+    final inUse = FrxWorkspace.locate(startDir: root).widgetDirs();
+    final home = WidgetKind.values.byName(kind.last).homeDir;
+    final dir = prompt.ask(
+      'Folder under ui/lib'
+      '${inUse.isEmpty ? '' : ' (in use: ${inUse.join(', ')})'}',
+      def: home,
+      // One in use as it is spelled, or a new lower_snake_case one — the two
+      // `add-widget --dir` accepts.
+      pattern: RegExp(
+        '^(?:${[...inUse.map(RegExp.escape), '[a-z][a-z0-9_]*'].join('|')})\$',
+      ),
+      hint: 'a folder in use, or a new lower_snake_case name',
+    );
+    return [...kind, '--dir', dir];
+  }
+
+  /// Asks whether to run codegen, when [command] can. Not when `.frxrc` has
+  /// already turned it on: a "no" could not be honoured, because
+  /// `build-runner` has no negation and the runner would add the default to
+  /// the built command anyway.
+  List<String> _buildRunner(Command<int> command, FrxConfig config) {
+    if (!command.argParser.options.containsKey('build-runner') ||
+        (config.buildRunner ?? false)) {
       return const [];
     }
     return prompt.confirm('Run build_runner after?', def: true)

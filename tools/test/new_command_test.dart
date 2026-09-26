@@ -1,4 +1,5 @@
 import 'package:test/test.dart';
+import 'package:tools/src/command_runner.dart';
 
 import 'support/fixture.dart';
 import 'support/in_process.dart';
@@ -88,6 +89,83 @@ void main() {
       expect(r.stdout, isNot(contains('> frx')));
     },
   );
+
+  group('every entry builds a line its command accepts', () {
+    // The wizard spells each target's flags, and a spelling can outlive the
+    // flag: `add-model --json` became machine output, and `add-widget` came to
+    // require a `--dir` the wizard never asked for. So each entry is run, and
+    // its echoed line parsed by the command it names.
+    setUp(() => fx.file('.frxrc').writeAsStringSync('{"format": false}'));
+
+    const entries = <(String, String, String)>[
+      ('substate', '1\ncart\n1\nn\n', 'add-substate cart -k value'),
+      ('page', '2\nsettings\nn\nn\n', 'add-page settings'),
+      ('action', '3\nping\nlog_in\n1\n\n', 'add-action ping -s log_in -k sync'),
+      (
+        'tabs',
+        '4\nshell\nfeed, profile\nn\n',
+        'add-tabs shell -t feed -t profile',
+      ),
+      ('model', '5\nuser\n\ny\nn\n', 'add-model user --serializable'),
+      ('enum', '6\npriority\nlow\n', 'add-enum priority -v low'),
+      (
+        'widget',
+        '7\navatar\n1\ncards\n',
+        'add-widget avatar -k view --dir cards',
+      ),
+      ('connector', '8\navatar\n', 'add-connector avatar'),
+      ('service', '9\nclock\n', 'add-service clock'),
+      ('retrofit', '10\ncatalog\nn\n', 'add-retrofit catalog'),
+      ('theme-extension', '11\nspacing\nn\n', 'add-theme-extension spacing'),
+    ];
+
+    for (final (entry, input, line) in entries) {
+      test(entry, () async {
+        final r = await runInProcess(fx, ['new'], input: input);
+
+        expect(r.exitCode, 0, reason: '${r.stdout}\n${r.stderr}');
+        expect(r.stdout, contains('> frx $line --root'));
+        final [command, ...rest] = line.split(' ');
+        expect(
+          () => FrxRunner().commands[command]!.argParser.parse(rest),
+          returnsNormally,
+        );
+      });
+    }
+
+    test('a yes to fromJson/toJson is a serializable model', () async {
+      // `--json` parses too — as machine output — so the line alone would not
+      // tell the two apart; the model does.
+      final r = await runInProcess(fx, ['new'], input: '5\nuser\n\ny\nn\n');
+
+      expect(r.exitCode, 0, reason: '${r.stdout}\n${r.stderr}');
+      expect(fx.read('models/lib/user.dart'), contains('fromJson'));
+    });
+
+    test('a widget kind offers the folder it usually lives in', () async {
+      // 2 is `field` — the default, `view`, is listed first — and an empty
+      // answer takes the folder a field lives in.
+      final r = await runInProcess(fx, ['new'], input: '7\npin\n2\n\n');
+
+      expect(r.exitCode, 0, reason: '${r.stdout}\n${r.stderr}');
+      expect(r.stdout, contains('> frx add-widget pin -k field --dir inputs'));
+    });
+
+    test(
+      'a widget folder that is neither in use nor a name is asked again',
+      () async {
+        final r = await runInProcess(
+          fx,
+          ['new'],
+          input: '7\navatar\n1\nMy Cards\ncards\n',
+        );
+
+        expect(r.exitCode, 0, reason: '${r.stdout}\n${r.stderr}');
+        expect(r.stdout, contains('(invalid'));
+        expect(r.stdout, contains('--dir cards'));
+      },
+    );
+  });
 
   test('--root travels to the command it builds', () async {
     // `runInProcess` appends `--root <fixture>`; the wizard has to hand it on,
