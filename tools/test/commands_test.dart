@@ -591,41 +591,49 @@ mixin MarksRowBusy on Action {
       'add-connector': ['add-widget', 'avatar', '--dir', 'avatars'],
     };
 
+    // A group per case, so a case's setUp runs before its own tests only: one
+    // registered in the loop itself belongs to the enclosing group, and runs
+    // before every test of every case.
     for (final (name, args, expected) in cases) {
-      setUp(() async {
+      group(name, () {
         if (given[name] case final setup?) {
-          final r = await runInProcess(fx, [...setup, '--no-format']);
-          expect(r.exitCode, 0, reason: r.stderr);
+          setUp(() async {
+            final r = await runInProcess(fx, [...setup, '--no-format']);
+            expect(r.exitCode, 0, reason: r.stderr);
+          });
         }
-      });
 
-      test('$name writes what it says it wrote', () async {
-        final r = await runInProcess(fx, [...args, '--no-format']);
-        expect(r.exitCode, 0, reason: r.stderr);
-        // The plan and the disk have to agree — the plan is what the editor
-        // parses to decide which file to open.
-        expect(r.stdout, contains('create'));
-        expect(
-          File(fx.path(expected)).existsSync(),
-          isTrue,
-          reason:
-              '$name said it created files; $expected is not there.\n'
-              '${r.stdout}',
-        );
-      });
+        test('writes what it says it wrote', () async {
+          final r = await runInProcess(fx, [...args, '--no-format']);
+          expect(r.exitCode, 0, reason: r.stderr);
+          // The plan and the disk have to agree — the plan is what the editor
+          // parses to decide which file to open.
+          expect(r.stdout, contains('create'));
+          expect(
+            File(fx.path(expected)).existsSync(),
+            isTrue,
+            reason:
+                '$name said it created files; $expected is not there.\n'
+                '${r.stdout}',
+          );
+        });
 
-      test('$name refuses to clobber without --force', () async {
-        expect((await runInProcess(fx, [...args, '--no-format'])).exitCode, 0);
-        final again = await runInProcess(fx, [...args, '--no-format']);
-        expect(again.exitCode, 70);
-        expect(again.stderr, contains('already exists'));
+        test('refuses to clobber without --force', () async {
+          expect(
+            (await runInProcess(fx, [...args, '--no-format'])).exitCode,
+            0,
+          );
+          final again = await runInProcess(fx, [...args, '--no-format']);
+          expect(again.exitCode, 70);
+          expect(again.stderr, contains('already exists'));
 
-        final forced = await runInProcess(fx, [
-          ...args,
-          '--no-format',
-          '--force',
-        ]);
-        expect(forced.exitCode, 0, reason: forced.stderr);
+          final forced = await runInProcess(fx, [
+            ...args,
+            '--no-format',
+            '--force',
+          ]);
+          expect(forced.exitCode, 0, reason: forced.stderr);
+        });
       });
     }
   });
