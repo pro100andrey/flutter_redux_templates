@@ -52,6 +52,24 @@ void main() {
       ));
     });
 
+    test('a comma inside a record or a function type splits nothing', () {
+      // Split on every depth-0 comma outside `<>` alone, `(int, String)` was
+      // two arguments, the map had three, and the action was silently left
+      // building the placeholder.
+      expect(TableAddAction.tableTypes('IMap<int, (int, String)>'), (
+        key: 'int',
+        value: '(int, String)',
+      ));
+      expect(TableAddAction.tableTypes('IMap<int, ({int a, int b})>'), (
+        key: 'int',
+        value: '({int a, int b})',
+      ));
+      expect(
+        TableAddAction.tableTypes('IMap<int, void Function(int, String)>'),
+        (key: 'int', value: 'void Function(int, String)'),
+      );
+    });
+
     test('anything but a map has no action shape', () {
       expect(TableAddAction.tableTypes('IList<Task>'), isNull);
       expect(TableAddAction.tableTypes('IMap<int, Task>?'), isNull);

@@ -178,7 +178,10 @@ bool indexesGetter(String source, String getter) {
 /// `IMap<int, Task>` → `['int', 'Task']`; null when [type] is not generic.
 ///
 /// Split on depth, not on every comma: `IMap<int, IList<Task>>` has two
-/// arguments and three commas' worth of nesting between them.
+/// arguments and three commas' worth of nesting between them. Every bracket
+/// nests — a record `(int, String)` and a `void Function(int, String)` carry
+/// commas inside `()`, a named record's fields inside `{}` — and counting
+/// `<>` alone split them into arguments of the map's own.
 List<String>? typeArgumentsOf(String type) {
   final open = type.indexOf('<');
   if (open < 0 || !type.trimRight().endsWith('>')) {
@@ -191,11 +194,11 @@ List<String>? typeArgumentsOf(String type) {
   var depth = 0;
   for (final rune in inner.runes) {
     final ch = String.fromCharCode(rune);
-    if (ch == '<') {
+    if ('<([{'.contains(ch)) {
       depth++;
     }
 
-    if (ch == '>') {
+    if ('>)]}'.contains(ch)) {
       depth--;
     }
 
