@@ -1,4 +1,5 @@
 import '../util/casing.dart';
+import 'widget_artifact.dart' show WidgetArtifact;
 
 /// The word an artifact kind's class name ends in, and the one place that says
 /// so.
@@ -23,9 +24,10 @@ import '../util/casing.dart';
 /// one normalisation at the front makes every downstream spelling agree
 /// without touching any of them.
 ///
-/// `WidgetScaffold` states the same rule for widgets, where it is richer — the
+/// [WidgetArtifact] states the same rule for widgets, where it is richer — the
 /// `--kind` decides the suffix, and `field` answers to both `Field` and
-/// `FormField`. This is the flat case: one kind, one word.
+/// `FormField`. This is the flat case: one kind, one word. Both strip through
+/// [Casing.withoutTrailing], so "ends in the suffix" means one thing.
 class ArtifactName {
   const ArtifactName._();
 
@@ -60,9 +62,9 @@ class ArtifactName {
   /// `frx add-action Action` is a strange thing to type, but stripping it to
   /// nothing would scaffold `_action.dart` with an empty class name, and a
   /// crash or a nameless file is a worse answer than `ActionAction`. It still
-  /// round-trips, which is the property that matters.
+  /// round-trips, which is the property that matters —
+  /// [Casing.withoutTrailing] declines to strip a name to nothing for exactly
+  /// this reason.
   static Casing _stem(Casing name, String word) =>
-      name.words.length > 1 && name.words.last == word
-      ? Casing(name.words.sublist(0, name.words.length - 1))
-      : name;
+      name.withoutTrailing([word]) ?? name;
 }

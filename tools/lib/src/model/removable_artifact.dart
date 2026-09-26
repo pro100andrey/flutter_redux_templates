@@ -2,13 +2,13 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-import '../scaffold/widget_scaffold.dart';
 import '../util/casing.dart';
 import '../workspace/frx_workspace.dart';
 import 'artifact_files.dart';
 import 'artifact_name.dart';
 import 'substate_artifact.dart';
 import 'target_resolver.dart' show TargetResolver;
+import 'widget_artifact.dart';
 
 /// The artifacts `remove` can delete that are *file sets* rather than wiring.
 ///
@@ -197,7 +197,7 @@ class RemovableResolver {
 
   // --- widget ----------------------------------------------------------------
 
-  /// The backward read of [WidgetScaffold.fileNameFor].
+  /// The backward read of [WidgetArtifact.fileName].
   ///
   /// A widget's file is named after its *class*, not after the argument:
   /// `-k field` turns `Pin` into `PinFormField` and writes
@@ -208,8 +208,7 @@ class RemovableResolver {
   /// because `remove` is not told which one built it.
   RemovableArtifact? _widget(Casing name) {
     final spellings = {
-      for (final kind in WidgetKind.values)
-        WidgetScaffold.fileNameFor(name, kind),
+      for (final kind in WidgetKind.values) WidgetArtifact(name, kind).fileName,
     };
 
     final hits = <({String dir, String file})>[];

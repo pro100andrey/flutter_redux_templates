@@ -2,6 +2,7 @@ import 'package:args/args.dart';
 import 'package:path/path.dart' as p;
 
 import '../engine/changeset.dart';
+import '../model/widget_artifact.dart';
 import '../scaffold/widget_scaffold.dart';
 import '../util/casing.dart';
 import '../workspace/frx_workspace.dart';
@@ -52,7 +53,7 @@ class AddWidgetCommand extends WritingCommand {
     final kind = WidgetKind.values.byName(results['kind'] as String);
     final dir = _requireDir(results['dir'] as String?, kind, repo);
 
-    final scaffold = WidgetScaffold(name: name, kind: kind, dir: dir);
+    final scaffold = WidgetScaffold(WidgetArtifact(name, kind), dir: dir);
     if (WidgetScaffold.referencedClasses(kind).contains(scaffold.className)) {
       usageException(
         'Invalid name "${name.snake}": a ${kind.name} widget is built from '

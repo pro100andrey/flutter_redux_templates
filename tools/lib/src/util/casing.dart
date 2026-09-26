@@ -56,5 +56,27 @@ class Casing {
     return p[0].toLowerCase() + p.substring(1);
   }
 
+  /// These words without a trailing run of [suffix] — `pin` from `pin form
+  /// field` — or null when they do not end in it.
+  ///
+  /// Also null when [suffix] is all there is: stripping a name to no words
+  /// leaves nothing to name a class or a file after, and every caller would
+  /// rather keep the doubled name than scaffold a nameless one.
+  ///
+  /// Word by word, never on the rendered text, which is the point of having
+  /// words: `transaction` ends in the letters `action` and not in the word.
+  Casing? withoutTrailing(List<String> suffix) {
+    final keep = words.length - suffix.length;
+    if (suffix.isEmpty || keep < 1) {
+      return null;
+    }
+    for (var i = 0; i < suffix.length; i++) {
+      if (words[keep + i] != suffix[i]) {
+        return null;
+      }
+    }
+    return Casing(words.sublist(0, keep));
+  }
+
   static String _capitalize(String w) => w[0].toUpperCase() + w.substring(1);
 }

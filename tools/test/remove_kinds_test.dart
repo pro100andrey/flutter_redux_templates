@@ -4,6 +4,7 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import 'support/fixture.dart';
+import 'support/in_process.dart';
 
 /// `remove` for the kinds that wire nothing central.
 ///
@@ -32,6 +33,33 @@ void main() {
 
     await ok(['remove', 'TaskTile', '--kind', 'widget', '--apply']);
     expect(fx.file('ui/lib/tiles/task_tile.dart').existsSync(), isFalse);
+  });
+
+  test('a widget named with a one-letter word keeps it, both ways', () async {
+    // The class read back off the file has to be the class in the file:
+    // `x_axis_label.dart` holds `XAxisLabel`, where a file named by re-parsing
+    // the Pascal class (`xaxis_label.dart`) read back as `XaxisLabel`.
+    final add = await runInProcess(fx, [
+      'add-widget',
+      'x_axis_label',
+      '--dir',
+      'tiles',
+      '--no-format',
+    ]);
+    expect(add.exitCode, 0, reason: add.stderr);
+    expect(
+      fx.read('ui/lib/tiles/x_axis_label.dart'),
+      contains('class XAxisLabel extends StatelessWidget'),
+    );
+
+    final remove = await runInProcess(fx, [
+      'remove',
+      'x_axis_label',
+      '--kind',
+      'widget',
+    ]);
+    expect(remove.exitCode, 0, reason: remove.stderr);
+    expect(remove.stdout, contains('Remove widget "XAxisLabel"'));
   });
 
   test('a model goes with its generated siblings', () async {

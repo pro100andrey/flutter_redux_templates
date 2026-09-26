@@ -38,4 +38,26 @@ void main() {
       }
     });
   });
+
+  group('Casing.withoutTrailing', () {
+    List<String>? strip(String name, List<String> suffix) =>
+        Casing.parse(name).withoutTrailing(suffix)?.words;
+
+    test('drops a trailing run of words', () {
+      expect(strip('pin_form_field', ['form', 'field']), ['pin']);
+      expect(strip('archive_task_action', ['action']), ['archive', 'task']);
+    });
+
+    test('is null when the words do not end in it', () {
+      expect(strip('pin_field', ['form', 'field']), isNull);
+      expect(strip('actions_list', ['action']), isNull);
+      expect(strip('pin', const []), isNull);
+    });
+
+    test('is null rather than empty when the suffix is the whole name', () {
+      // Stripped to no words there is nothing left to name a class after.
+      expect(strip('action', ['action']), isNull);
+      expect(strip('form_field', ['form', 'field']), isNull);
+    });
+  });
 }
