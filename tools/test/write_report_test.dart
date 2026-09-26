@@ -4,11 +4,14 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/engine/changeset.dart';
+import 'package:tools/src/engine/dart_process.dart';
 import 'package:tools/src/engine/write_report.dart';
+import 'package:tools/src/util/exit_codes.dart';
 
 import 'support/fixture.dart';
 import 'support/in_process.dart';
 import 'support/shape.dart';
+import 'support/temp_tree.dart';
 
 /// The machine write format: **one shape in two states**.
 ///
@@ -228,6 +231,100 @@ void main() {
     test('the command names itself, so a log of results is readable', () async {
       final out = await write(['add-substate', 'cart', '--dry-run', '--json']);
       expect(out['command'], 'add-substate');
+    });
+  });
+
+  group('a build that fails after the write', () {
+    // The changeset has landed by then. A build that threw took the report
+    // with it: files written, empty stdout, exit 70 — and the editor said
+    // "FRX failed" over a write that had happened.
+    const missing = DartTool('/frx-nonexistent/dart');
+
+    Future<Ran> build(List<String> args, {DartTool tool = missing}) =>
+        withDartTool(
+          tool,
+          () => runInProcess(fx, [...args, '-b', '--no-format']),
+        );
+
+    Map<String, Object?> buildOf(Ran r) =>
+        (jsonDecode(r.stdout) as Map<String, Object?>)['build']!
+            as Map<String, Object?>;
+
+    test('still prints the result, the build marked failed', () async {
+      final r = await build(['add-substate', 'cart', '--json']);
+      expect(r.exitCode, exitFailure, reason: 'dart could not start');
+      final out = jsonDecode(r.stdout) as Map<String, Object?>;
+      expect(out['applied'], isTrue);
+      final built = buildOf(r);
+      expect(built['ran'], isFalse);
+      expect(built['failed'], isTrue);
+      expect(built['error'], contains('/frx-nonexistent/dart'));
+      expect(
+        fx.file('business/lib/redux/cart/models/cart_state.dart').existsSync(),
+        isTrue,
+      );
+    });
+
+    test("keeps build_runner's own exit code when it ran", () async {
+      final bin = TempTree('frx_failing_dart_');
+      final dart = bin.put('dart', '#!/bin/sh\n[ "\$1" = run ] && exit 3\n');
+      Process.runSync('chmod', ['+x', dart.path]);
+
+      final r = await build([
+        'add-substate',
+        'cart',
+        '--json',
+      ], tool: DartTool(dart.path));
+      expect(r.exitCode, 3);
+      final built = buildOf(r);
+      expect(built['ran'], isTrue);
+      expect(built['failed'], isTrue);
+      expect(built['error'], contains('exit 3'));
+    }, testOn: 'posix');
+
+    test(
+      'the human report says the files landed and the build did not',
+      () async {
+        final r = await build(['add-substate', 'cart']);
+        expect(r.exitCode, exitFailure);
+        expect(r.stdout, contains('✓ Wrote'));
+        expect(r.stderr, contains('✗ build_runner did not run'));
+        expect(r.stderr, contains('The files are written'));
+        expect(r.stderr, contains('build_runner build'));
+      },
+    );
+
+    test(
+      'a build that worked, or was never asked for, has not failed',
+      () async {
+        final planned = await write([
+          'add-model',
+          'money',
+          '--dry-run',
+          '--json',
+        ]);
+        final applied = await write(['add-model', 'money', '--json']);
+        for (final out in [planned, applied]) {
+          final built = out['build']! as Map<String, Object?>;
+          expect(built['failed'], isFalse);
+          expect(built.containsKey('error'), isTrue);
+          expect(built['error'], isNull);
+        }
+        expectSameShape(planned, applied);
+      },
+    );
+
+    test('a batch keeps its combined report', () async {
+      final declaration = TempTree('frx_batch_').put(
+        'batch.json',
+        '{"intents": [{"command": "add-substate", "args": ["cart"]}]}',
+      );
+      final r = await build(['batch', declaration.path, '--json']);
+      expect(r.exitCode, exitFailure);
+      final out = jsonDecode(r.stdout) as Map<String, Object?>;
+      expect(out['applied'], isTrue);
+      expect(buildOf(r)['failed'], isTrue);
+      expect(r.stderr, contains('The files are written'));
     });
   });
 

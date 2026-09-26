@@ -10,7 +10,7 @@ import 'package:test/test.dart';
 import 'package:tools/src/engine/build_step.dart';
 import 'package:tools/src/engine/dart_process.dart';
 import 'package:tools/src/util/console.dart';
-import 'package:tools/src/util/refusal.dart';
+import 'package:tools/src/util/exit_codes.dart';
 
 import 'support/temp_tree.dart';
 
@@ -201,23 +201,17 @@ void main() {
       expect(captured.errors, contains('/frx-nonexistent/dart'));
     });
 
-    test('a build is a refusal that names the command to run', () async {
-      await expectLater(
-        withDartTool(
-          missing,
-          () => runBuild(step(), enabled: true, watching: false),
-        ),
-        throwsA(
-          isA<FrxRefusal>().having(
-            (e) => e.message,
-            'message',
-            allOf(
-              contains('/frx-nonexistent/dart'),
-              contains('build_runner build'),
-            ),
-          ),
-        ),
+    test('a build is a failed result, not a throw', () async {
+      // Thrown, it took the write's report with it: no `--json` object over a
+      // changeset that had landed, a batch without its combined report, and
+      // `doctor --fix` abandoning the repairs after it.
+      final built = await withDartTool(
+        missing,
+        () => runBuild(step(), enabled: true, watching: false),
       );
+      expect(built.code, exitFailure);
+      expect(built.ran, isFalse);
+      expect(built.error, contains('/frx-nonexistent/dart'));
     });
   });
 
@@ -261,6 +255,21 @@ void main() {
         );
       },
     );
+
+    test("a build that ran and failed keeps build_runner's code", () async {
+      final built = await withDartTool(
+        standIn(then: 'exit 3'),
+        () => runBuild(
+          BuildStep.build(tree.root.path, nextHint: 'regenerate the parts'),
+          enabled: true,
+          watching: false,
+          report: false,
+        ),
+      );
+      expect(built.code, 3);
+      expect(built.ran, isTrue);
+      expect(built.error, contains('exit 3'));
+    });
 
     test('a machine-asked build gives the child no stdin to wait on', () async {
       // `cat` reads until end of input. With stdin left open it never sees

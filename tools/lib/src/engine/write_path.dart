@@ -190,6 +190,20 @@ class WriteOptions {
 ///
 /// [repoRoot] anchors every diff, human and machine; [refresh] runs after
 /// every write it applies.
+///
+/// **A build that fails after the write keeps the report.** The files are
+/// written by then, so the run reports an applied write whatever the build
+/// did: `--json` prints its one object with `build.failed` true and
+/// `build.error` saying why, and the human report keeps its closing line and
+/// adds a `✗` line saying the build is what did not happen, with the command
+/// that runs it. The exit is non-zero — build_runner's own code when it ran,
+/// [exitFailure] when `dart` could not be started — and `batch` ends the same
+/// way over its combined report.
+///
+/// **A preview that the run would refuse is refused.** The collision guard
+/// runs in both, and a preview that passed what `--apply` then refused was a
+/// promise the command did not keep: exit [exitFailure], the human preview
+/// showing its plan with the blocked changes marked first.
 Future<int> runChangeset(
   WritePlan plan,
   WriteOptions options, {
@@ -534,6 +548,10 @@ BuildReport? plannedBuilds(List<BuildStep> steps) {
 
 /// Runs each package's build once, stopping at the first that fails, and
 /// reports what they did with the exit code of the one that failed.
+///
+/// A failure is said here, on stderr in both modes, because this is where
+/// the one fact a failed build's own message cannot know is known: the write
+/// before it landed.
 Future<BuildOutcome?> _runBuilds(
   List<BuildStep> steps, {
   required bool enabled,
@@ -551,6 +569,7 @@ Future<BuildOutcome?> _runBuilds(
   var handedToWatch = false;
   int? watchPid;
   var code = 0;
+  String? error;
   for (final step in byPackage) {
     final built = await runBuild(step, enabled: enabled, report: report);
     ran |= built.ran;
@@ -558,8 +577,17 @@ Future<BuildOutcome?> _runBuilds(
     watchPid ??= built.watchPid;
     // A package built on one that failed would fail on its account, and bury
     // the first failure under its own.
-    if (built.code != 0) {
+    if (built.error case final failed?) {
       code = built.code;
+      error = failed;
+      console.err
+        ..writeln('✗ $failed.')
+        ..writeln(
+          '  The files are written; the build is what did not happen. '
+          '${built.ran ? 'Once the error above is fixed' : 'With dart on PATH'}'
+          ', run:',
+        )
+        ..writeln('    ${buildCommandLine(step)}');
       break;
     }
   }
@@ -570,6 +598,8 @@ Future<BuildOutcome?> _runBuilds(
       ran: ran,
       handedToWatch: handedToWatch,
       watchPid: watchPid,
+      failed: error != null,
+      error: error,
     ),
     code: code,
   );

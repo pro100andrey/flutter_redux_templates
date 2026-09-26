@@ -5,7 +5,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 
 import '../util/console.dart';
-import '../util/refusal.dart';
+import '../util/exit_codes.dart';
 import '../workspace/frx_workspace.dart';
 import 'dart_process.dart';
 import 'watch_processes.dart';
@@ -122,8 +122,15 @@ String? _workspaceOf(BuildStep step) {
 ///
 /// A record rather than the bare exit code it used to return, because the
 /// hand-off to a live watch is reported in the result of the command that
-/// triggered it — and only [runBuild] knows whether it happened.
-typedef Built = ({int code, bool ran, bool handedToWatch, int? watchPid});
+/// triggered it — and only [runBuild] knows whether it happened. `error` says
+/// why the build did not succeed, and is null exactly when `code` is 0.
+typedef Built = ({
+  int code,
+  bool ran,
+  bool handedToWatch,
+  int? watchPid,
+  String? error,
+});
 
 /// Runs [step] when [enabled] (`--build-runner`), streaming each command's
 /// output and stopping at the first non-zero exit; otherwise prints the
@@ -143,9 +150,13 @@ typedef Built = ({int code, bool ran, bool handedToWatch, int? watchPid});
 /// build_runner's output to stderr, where it stays readable without landing in
 /// the parse.
 ///
-/// A `dart` that cannot be started is an [FrxRefusal] naming the command to
-/// run once it can: the files are already written, so what is owed is that
-/// sentence, not a stack trace.
+/// **A failure is a result, not a throw**, because the files are written by
+/// the time a build runs: what a caller owes is the report of that write with
+/// the failure in it, and a batch or an audit repair with more to do owes the
+/// rest of its work. A build_runner that exits non-zero keeps its own code; a
+/// `dart` that cannot be started at all is [exitFailure]. Either way [Built]
+/// carries the sentence that says which, and nothing is printed about it here
+/// — the caller knows what came before the build, and so what to say.
 Future<Built> runBuild(
   BuildStep step, {
   required bool enabled,
@@ -175,7 +186,13 @@ Future<Built> runBuild(
         ..writeln('  If it does not ${step.nextHint}, run:')
         ..writeln('    $byHand');
     }
-    return (code: 0, ran: false, handedToWatch: true, watchPid: watchPid);
+    return (
+      code: 0,
+      ran: false,
+      handedToWatch: true,
+      watchPid: watchPid,
+      error: null,
+    );
   }
   if (enabled) {
     if (report) {
@@ -184,21 +201,38 @@ Future<Built> runBuild(
         ..writeln('Running build_runner in $rel …');
     }
 
+    var ran = false;
     for (final args in step.commands) {
       final int code;
       try {
         code = await _streamDart(args, step.packageRoot, toStderr: !report);
       } on ProcessException catch (e) {
-        throw FrxRefusal(
-          'build_runner did not run in $rel — ${couldNotStart(e)}. The files '
-          'are written; with dart on PATH, run:\n    $byHand',
+        return (
+          code: exitFailure,
+          ran: ran,
+          handedToWatch: false,
+          watchPid: null,
+          error: 'build_runner did not run in $rel — ${couldNotStart(e)}',
         );
       }
+      ran = true;
       if (code != 0) {
-        return (code: code, ran: true, handedToWatch: false, watchPid: null);
+        return (
+          code: code,
+          ran: true,
+          handedToWatch: false,
+          watchPid: null,
+          error: 'build_runner failed in $rel (exit $code)',
+        );
       }
     }
-    return (code: 0, ran: true, handedToWatch: false, watchPid: null);
+    return (
+      code: 0,
+      ran: true,
+      handedToWatch: false,
+      watchPid: null,
+      error: null,
+    );
   }
 
   if (report) {
@@ -208,7 +242,13 @@ Future<Built> runBuild(
       ..writeln('  $byHand');
   }
 
-  return (code: 0, ran: false, handedToWatch: false, watchPid: null);
+  return (
+    code: 0,
+    ran: false,
+    handedToWatch: false,
+    watchPid: null,
+    error: null,
+  );
 }
 
 /// The shell command [step] amounts to, as a consumer would have to type it.

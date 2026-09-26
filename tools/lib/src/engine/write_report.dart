@@ -53,6 +53,13 @@ typedef BuildReport = ({
 
   /// The watch's pid, when one was found by process scan.
   int? watchPid,
+
+  /// Whether the build was asked for and did not succeed — it could not start,
+  /// or it exited non-zero. The write before it stands either way.
+  bool failed,
+
+  /// Why, in a sentence; null when it has not failed.
+  String? error,
 });
 
 /// The build step as a planned result: named, with nothing done to it yet.
@@ -65,6 +72,8 @@ BuildReport plannedBuild(BuildStep step) => (
   ran: false,
   handedToWatch: false,
   watchPid: null,
+  failed: false,
+  error: null,
 );
 
 /// The operation [c] amounts to, by the name the machine write format emits.
@@ -183,6 +192,11 @@ class WriteReport {
         // breaks the one thing this format promises: the same shape in both
         // states.
         'watchPid': build.watchPid,
+        // Event fields too, and always present for the same reason: a build
+        // that fails after the write is reported here, over an applied
+        // changeset, with the exit code saying so as well.
+        'failed': build.failed,
+        'error': build.error,
       },
   });
 }

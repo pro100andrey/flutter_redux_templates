@@ -8,8 +8,10 @@
 ///
 /// What a start that *fails* becomes is left to the caller, because it differs:
 /// a format that cannot run is a warning over files already written, a build
-/// that cannot run is a refusal. Each catches the [ProcessException] that
-/// [runDart] and [startDart] let through, and words it with [couldNotStart].
+/// that cannot run is a failed build reported with the write it follows, and a
+/// watch that cannot start is a refusal. Each catches the [ProcessException]
+/// that [runDart] and [startDart] let through, and words it with
+/// [couldNotStart].
 library;
 
 import 'dart:async';
