@@ -31,15 +31,11 @@ import 'writing_command.dart';
 /// could not ask `remove` for — and `rm` deletes the file it was given and
 /// leaves the rest of the set behind.
 ///
-/// Each kind's plan is its own mixin under `remove/`; what is here is the
-/// surface — the options, and deciding which kind the name is.
-class RemoveCommand extends WritingCommand
-    with
-        FileRemoval,
-        SelectorRemoval,
-        FieldRemoval,
-        SubstateRemoval,
-        PageRemoval {
+/// Each kind's plan is under `remove/` — a mixin for the two that refuse a
+/// bad `--state` as a usage error, which only a command can raise, and a
+/// plain function for the rest; what is here is the surface — the options,
+/// and deciding which kind the name is.
+class RemoveCommand extends WritingCommand with SelectorRemoval, FieldRemoval {
   /// The name is looked up, not written: whatever the artifact is called
   /// already, it is called.
   @override
@@ -234,21 +230,17 @@ class RemoveCommand extends WritingCommand
     }
 
     return switch (resolution.kind!) {
-      .substate => Removal(
-        removeSubstate(
-          name,
-          resolver.appState ??
-              refuse('Could not locate app_state.dart to remove a substate.'),
-          repo,
-        ),
+      .substate => removeSubstate(
+        name,
+        resolver.appState ??
+            refuse('Could not locate app_state.dart to remove a substate.'),
+        repo,
       ),
-      .page => Removal(
-        removePage(
-          name,
-          resolver.routes ??
-              refuse('Could not locate app_router.dart to remove a page.'),
-          repo,
-        ),
+      .page => removePage(
+        name,
+        resolver.routes ??
+            refuse('Could not locate app_router.dart to remove a page.'),
+        repo,
       ),
     };
   }

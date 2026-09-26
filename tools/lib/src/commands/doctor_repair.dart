@@ -9,12 +9,12 @@ import '../engine/write_path.dart';
 import '../flow/flow_docs.dart';
 import '../model/substate_artifact.dart';
 import '../redux/app_state_source.dart';
-import '../redux/selectors_source.dart';
 import '../skills/skill_gen.dart';
 import '../util/console.dart';
 import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 import 'flow_docs_refresh.dart';
+import 'remove/substate_removal.dart';
 import 'wiring.dart';
 
 /// `frx doctor --fix`: the remediations the audit's findings carry, applied in
@@ -97,9 +97,9 @@ Future<void> repair(
   }
 }
 
-/// Deletes an orphan substate folder and unwires its selectors. The folder
-/// isn't in `AppState` (that's what makes it an orphan), so this reuses the
-/// same engine `frx remove` does, minus any `app_state.dart` edit.
+/// Deletes an orphan substate folder and unwires what still composes it —
+/// the unwiring `frx remove` does, whose `AppState` half finds nothing to
+/// take, since not being in `AppState` is what makes it an orphan.
 Future<void> _removeOrphan(FrxWorkspace repo, String folder) async {
   final AppStateSource appState;
   try {
@@ -107,19 +107,16 @@ Future<void> _removeOrphan(FrxWorkspace repo, String folder) async {
   } on FrxRefusal {
     return;
   }
-  // Use the raw folder name the audit reported for the path (it's the actual
-  // basename on disk); derive the casings only for the selectors edit.
-  final artifact = SubstateArtifact.parse(folder);
+  // The raw folder name the audit reported is the path (it is the actual
+  // basename on disk); the casings are derived only for the unwiring. The
+  // folder is this repair's own rather than `remove`'s: a carcass has no
+  // state file, and `remove` deletes a folder only when it holds one.
   final dir = Directory(p.join(appState.reduxDir.path, folder));
-  final selectors = SelectorsSource.beside(appState.file);
-
-  final unwire = selectors.exists
-      ? selectors.unwire(
-          field: artifact.field,
-          pascal: artifact.name.pascal,
-          snake: artifact.name.snake,
-        )
-      : null;
+  final unwiring = substateUnwiring(
+    repo,
+    appState,
+    SubstateArtifact.parse(folder),
+  );
 
   // Through [apply], not a bare `Process.run('dart', ['format', …])`: that
   // hand-rolled copy dropped the `.dart` filter and the failure warning
@@ -136,7 +133,7 @@ Future<void> _removeOrphan(FrxWorkspace repo, String folder) async {
   await apply(
     Changeset([
       if (dir.existsSync()) DeleteDirectory(dir.path),
-      ?unwire?.editTo(selectors.file),
+      ...unwiring.edits,
     ]),
     format: true,
     refresh: flowDocsRefresh(repo),

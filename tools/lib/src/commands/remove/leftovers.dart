@@ -13,7 +13,6 @@ import '../../engine/changeset.dart';
 import '../../model/page_artifact.dart';
 import '../../model/substate_artifact.dart';
 import '../../redux/app_state_source.dart';
-import '../../util/casing.dart';
 import '../../util/console.dart';
 import '../../util/generated_files.dart';
 import '../../workspace/frx_workspace.dart';
@@ -190,14 +189,7 @@ List<FieldRename> _removedSlots(
           !RegExp(
             '\\b${RegExp.escape(s.type)}\\s+${RegExp.escape(s.field)}\\b',
           ).hasMatch(after))
-        FieldRename(
-          from: s.field,
-          to: s.field,
-          ownerTypes: {
-            s.type,
-            SubstateArtifact(Casing.parse(s.field)).selectorType,
-          },
-        ),
+        SubstateArtifact.parse(s.field).slot(),
   ];
 }
 

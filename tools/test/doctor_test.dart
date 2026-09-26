@@ -25,6 +25,27 @@ void main() {
     return (parsed['findings'] as List).cast<Map<String, dynamic>>();
   }
 
+  /// build_runner cannot run in a fixture, so its output is stood in. With no
+  /// part missing, `--fix` has only the orphan to act on — and spawns no
+  /// build_runner, whose inherited stdio would land in the test runner's
+  /// output rather than in the result.
+  void standInGeneratedParts() {
+    for (final source in [
+      'business/lib/redux/app_state.dart',
+      'business/lib/redux/connectivity/models/connectivity_state.dart',
+      'business/lib/redux/log_in/models/log_in_state.dart',
+    ]) {
+      fx.put(
+        source.replaceFirst('.dart', '.freezed.dart'),
+        "part of '${p.basename(source)}';\n",
+      );
+    }
+    fx.put(
+      'app/lib/navigation/app_router.gr.dart',
+      "part of 'app_router.dart';\n",
+    );
+  }
+
   test('a missing freezed part is fixable via build_runner', () async {
     // The fixture states declare `part '..._state.freezed.dart'` but those
     // generated files don't exist.
@@ -51,6 +72,50 @@ void main() {
       reason: fs.toString(),
     );
   });
+
+  test(
+    '--fix unwires an orphan the way remove does, change log included',
+    () async {
+      // Taken out of AppState by hand: the folder, its facade block and its
+      // change-log line are what is left composing it.
+      fx
+        ..put(
+          'business/lib/redux/ghost/models/ghost_state.dart',
+          'class GhostState {}\n',
+        )
+        ..put('business/lib/redux/store.dart', '''
+class _StateChangeObserver {
+  void observe(AppState prev, AppState next) {
+    pending.changed = <String>[
+      if (prev.connectivity != next.connectivity) 'connectivity',
+      if (prev.ghost != next.ghost) 'ghost',
+    ];
+  }
+}
+''');
+      final selectors = fx.file('business/lib/redux/selectors.dart');
+      selectors.writeAsStringSync(
+        '${selectors.readAsStringSync().replaceFirst(
+          'SelectLogIn get logIn',
+          'SelectGhost get ghost => SelectGhost(state);\n'
+              '  SelectLogIn get logIn',
+        )}\n'
+        'extension type SelectGhost(AppState _state) {}\n',
+      );
+      standInGeneratedParts();
+
+      final res = await runInProcess(fx, ['doctor', '--fix']);
+      expect(
+        Directory(fx.path('business/lib/redux/ghost')).existsSync(),
+        isFalse,
+        reason: res.stdout,
+      );
+      expect(selectors.readAsStringSync(), isNot(contains('Ghost')));
+      final store = fx.read('business/lib/redux/store.dart');
+      expect(store, isNot(contains('ghost')));
+      expect(store, contains("'connectivity'"));
+    },
+  );
 
   test('report-only findings carry a null fix', () async {
     // Route with no connector: HomeRoute is registered; delete its connector.
@@ -187,27 +252,6 @@ void main() {
         fx.put('business/lib/redux/$name/$f', '// left behind\n');
       }
       return dir;
-    }
-
-    /// build_runner cannot run in a fixture, so its output is stood in. With
-    /// no part missing, `--fix` has only the carcass to act on — and spawns no
-    /// build_runner, whose inherited stdio would land in the test runner's
-    /// output rather than in the result.
-    void standInGeneratedParts() {
-      for (final source in [
-        'business/lib/redux/app_state.dart',
-        'business/lib/redux/connectivity/models/connectivity_state.dart',
-        'business/lib/redux/log_in/models/log_in_state.dart',
-      ]) {
-        fx.put(
-          source.replaceFirst('.dart', '.freezed.dart'),
-          "part of '${p.basename(source)}';\n",
-        );
-      }
-      fx.put(
-        'app/lib/navigation/app_router.gr.dart',
-        "part of 'app_router.dart';\n",
-      );
     }
 
     test('an empty one is reported and is fixable', () async {

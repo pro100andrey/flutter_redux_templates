@@ -10,52 +10,49 @@ import '../../util/console.dart';
 import '../../workspace/frx_workspace.dart';
 import '../wiring.dart';
 import '../writing_command.dart';
+import 'leftovers.dart';
 
 /// `remove --kind page`: the page, its connector, and the route that reached
 /// them — the inverse of `add-page`.
 ///
 /// A page is *wired*: it is found by what the project declares (an `AppRouter`
 /// route) and removing one is mostly an unwiring job.
-mixin PageRemoval on WritingCommand {
-  WritePlan removePage(
-    Casing name,
-    RoutesSource routes,
-    FrxWorkspace repo,
-  ) {
-    final a = PageArtifact(name);
-    // Where the router finds it, which is where doctor and the route map look:
-    // a connector moved into a subfolder is the page's all the same. The flat
-    // path when there is none, so the report names where it was looked for.
-    final connector =
-        routes.connectorFor(a, repo) ?? a.connectorFile(routes.connectorsDir);
-    final files = [a.pageFile(routes.pagesDir), connector];
+Removal removePage(Casing name, RoutesSource routes, FrxWorkspace repo) {
+  final a = PageArtifact(name);
+  // Where the router finds it, which is where doctor and the route map look:
+  // a connector moved into a subfolder is the page's all the same. The flat
+  // path when there is none, so the report names where it was looked for.
+  final connector =
+      routes.connectorFor(a, repo) ?? a.connectorFile(routes.connectorsDir);
+  final files = [a.pageFile(routes.pagesDir), connector];
 
-    final unwire = routes.unwirePage(
-      routeType: a.routeType,
-      connector: connector,
-      repo: repo,
-    );
-    final wiring = [
+  final unwire = routes.unwirePage(
+    routeType: a.routeType,
+    connector: connector,
+    repo: repo,
+  );
+  final wiring = [
+    Wiring.of(
+      'Router',
+      routes.file,
+      unwire,
+      skipped: 'route ${a.routeType} not registered — nothing to unwire.',
+      way: WiringWay.unwired,
+    ),
+    if (_shellOf(a, routes, repo) case final shell?)
       Wiring.of(
-        'Router',
-        routes.file,
-        unwire,
-        skipped: 'route ${a.routeType} not registered — nothing to unwire.',
+        'Tab shell',
+        shell.file,
+        shell.withoutTab(a.routeType),
+        skipped:
+            '${a.routeType} is not a tab it can drop — left in place, '
+            'with its bar item.',
         way: WiringWay.unwired,
       ),
-      if (_shellOf(a, routes, repo) case final shell?)
-        Wiring.of(
-          'Tab shell',
-          shell.file,
-          shell.withoutTab(a.routeType),
-          skipped:
-              '${a.routeType} is not a tab it can drop — left in place, '
-              'with its bar item.',
-          way: WiringWay.unwired,
-        ),
-    ];
+  ];
 
-    return WritePlan(
+  return Removal(
+    WritePlan(
       changes: Changeset([
         for (final f in files)
           if (f.existsSync()) DeleteFile(f.path),
@@ -80,22 +77,22 @@ mixin PageRemoval on WritingCommand {
         routes.appPackageRoot.path,
         nextHint: 'regenerate the router (drop the ${a.routeType} class)',
       ),
-    );
-  }
+    ),
+  );
+}
 
-  /// The connector of the tab shell [page] is a tab of, when it is one.
-  TabShellSource? _shellOf(
-    PageArtifact page,
-    RoutesSource routes,
-    FrxWorkspace repo,
-  ) {
-    final parent = routes
-        .readRoutes()
-        .where((r) => r.routeType == page.routeType)
-        .firstOrNull
-        ?.parent;
-    final shell = parent == null ? null : PageArtifact.fromRouteType(parent);
-    final file = shell == null ? null : routes.connectorFor(shell, repo);
-    return file == null ? null : TabShellSource(file);
-  }
+/// The connector of the tab shell [page] is a tab of, when it is one.
+TabShellSource? _shellOf(
+  PageArtifact page,
+  RoutesSource routes,
+  FrxWorkspace repo,
+) {
+  final parent = routes
+      .readRoutes()
+      .where((r) => r.routeType == page.routeType)
+      .firstOrNull
+      ?.parent;
+  final shell = parent == null ? null : PageArtifact.fromRouteType(parent);
+  final file = shell == null ? null : routes.connectorFor(shell, repo);
+  return file == null ? null : TabShellSource(file);
 }

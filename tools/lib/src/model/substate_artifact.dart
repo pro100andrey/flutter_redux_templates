@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../ast/field_rename.dart';
 import '../util/casing.dart';
 import 'selector_shape.dart';
 
@@ -31,6 +32,16 @@ class SubstateArtifact {
 
   /// The `Select<Pascal>` extension type in the selectors facade.
   String get selectorType => SelectorShape.typeFor(name.pascal);
+
+  /// The slot this substate holds — its `AppState` field and its facade
+  /// getter, both spelled [field] — as the [FieldRename] that finds where the
+  /// rest of the app reads it: moved to [to]'s spelling by `rename`, and left
+  /// where it is by `remove`, which only looks.
+  FieldRename slot({SubstateArtifact? to}) => FieldRename(
+    from: field,
+    to: (to ?? this).field,
+    ownerTypes: {stateType, selectorType},
+  );
 
   /// The [field] a `Select<Pascal>` extension type belongs to, or null when
   /// [type] is not one — the inverse of [selectorType].

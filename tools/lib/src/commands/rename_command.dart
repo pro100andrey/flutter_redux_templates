@@ -266,11 +266,7 @@ class RenameCommand extends WritingCommand {
       },
       // The camel field and facade getter (`state.copyWith.old(…)`,
       // `old.query`) — a common word, so renamed only where it names the slot.
-      field: FieldRename(
-        from: oldN.camel,
-        to: newN.camel,
-        ownerTypes: {oldA.stateType, oldA.selectorType},
-      ),
+      field: oldA.slot(to: newA),
       // The folder the substate lives in, and every moved file whose *name*
       // changed — imports naming either must follow, and nothing else: the
       // service folder `redux/services/connectivity/` shares the word and does
