@@ -99,17 +99,17 @@ before it is handed over.
 ## Flags
 
 ```
--h, --help            Print this usage information.
-    --dry-run         Show the planned changes without writing.
--f, --force           Overwrite existing files.
-    --[no-]format     Run `dart format` on the changed files.
-                      (defaults to on)
-    --json            Emit the changeset as JSON instead of the human report (with --dry-run it is marked not applied).
-    --root            Repo root to search from.
--b, --build-runner    Run build_runner in the artifact's package after writing.
-    --public          Page is reachable while logged out — add its route to the auth guard's _authArea set.
--p, --param           Typed route param "name:type" (repeatable), e.g. -p id:int. Becomes a /:name path segment + a constructor field.
-    --path            Route path. Defaults to /<dash-name> plus a /:p per --param.
+-h, --help                 Print this usage information.
+    --dry-run              Show the planned changes without writing.
+-f, --force                Overwrite existing files.
+    --[no-]format          Run `dart format` on the changed files.
+                           (defaults to on)
+    --json                 Emit the changeset as JSON instead of the human report (with --dry-run it is marked not applied).
+    --root                 Repo root to search from.
+-b, --[no-]build-runner    Run build_runner in the artifact's package after writing.
+    --public               Page is reachable while logged out — add its route to the auth guard's _authArea set.
+-p, --param                Typed route param "name:type" (repeatable), e.g. -p id:int. Becomes a /:name path segment + a constructor field.
+    --path                 Route path. Defaults to /<dash-name> plus a /:p per --param.
 ```
 
 Every writing command takes `--dry-run` (plan only), `--json` (the changeset as

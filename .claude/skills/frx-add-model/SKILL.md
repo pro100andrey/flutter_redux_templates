@@ -28,16 +28,16 @@ frx add-model <name> [--serializable] [-c <case> …]
 ## Flags
 
 ```
--h, --help            Print this usage information.
-    --dry-run         Show the planned changes without writing.
--f, --force           Overwrite existing files.
-    --[no-]format     Run `dart format` on the changed files.
-                      (defaults to on)
-    --json            Emit the changeset as JSON instead of the human report (with --dry-run it is marked not applied).
-    --root            Repo root to search from.
--b, --build-runner    Run build_runner in the artifact's package after writing.
-    --serializable    Also generate fromJson/toJson (adds the .g.dart part).
--c, --case            Union case name (repeatable, ≥2) — makes the model a sealed union with one factory per case, e.g. -c loading -c success.
+-h, --help                 Print this usage information.
+    --dry-run              Show the planned changes without writing.
+-f, --force                Overwrite existing files.
+    --[no-]format          Run `dart format` on the changed files.
+                           (defaults to on)
+    --json                 Emit the changeset as JSON instead of the human report (with --dry-run it is marked not applied).
+    --root                 Repo root to search from.
+-b, --[no-]build-runner    Run build_runner in the artifact's package after writing.
+    --serializable         Also generate fromJson/toJson (adds the .g.dart part).
+-c, --case                 Union case name (repeatable, ≥2) — makes the model a sealed union with one factory per case, e.g. -c loading -c success.
 ```
 
 Every writing command takes `--dry-run` (plan only), `--json` (the changeset as

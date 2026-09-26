@@ -24,15 +24,15 @@ frx add-tabs <name> --tab <t1> --tab <t2> …
 ## Flags
 
 ```
--h, --help            Print this usage information.
-    --dry-run         Show the planned changes without writing.
--f, --force           Overwrite existing files.
-    --[no-]format     Run `dart format` on the changed files.
-                      (defaults to on)
-    --json            Emit the changeset as JSON instead of the human report (with --dry-run it is marked not applied).
-    --root            Repo root to search from.
--b, --build-runner    Run build_runner in the artifact's package after writing.
--t, --tab             A tab page name (repeatable, ≥2), e.g. -t home -t profile.
+-h, --help                 Print this usage information.
+    --dry-run              Show the planned changes without writing.
+-f, --force                Overwrite existing files.
+    --[no-]format          Run `dart format` on the changed files.
+                           (defaults to on)
+    --json                 Emit the changeset as JSON instead of the human report (with --dry-run it is marked not applied).
+    --root                 Repo root to search from.
+-b, --[no-]build-runner    Run build_runner in the artifact's package after writing.
+-t, --tab                  A tab page name (repeatable, ≥2), e.g. -t home -t profile.
 ```
 
 Every writing command takes `--dry-run` (plan only), `--json` (the changeset as

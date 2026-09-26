@@ -28,13 +28,13 @@ frx batch <file.json>|- [--dry-run]
 ## Flags
 
 ```
--h, --help            Print this usage information.
-    --dry-run         Report the combined plan without keeping it. The batch is applied and unwound — see the note in the README.
--b, --build-runner    Run build_runner once after the batch, in each package it wrote.
-    --[no-]format     Run `dart format` once on everything the batch wrote.
-                      (defaults to on)
-    --json            Emit the changeset as JSON instead of the human report (with --dry-run it is marked not applied).
-    --root            Repo root to search from.
+-h, --help                 Print this usage information.
+    --dry-run              Report the combined plan without keeping it. The batch is applied and unwound — see the note in the README.
+-b, --[no-]build-runner    Run build_runner once after the batch, in each package it wrote.
+    --[no-]format          Run `dart format` once on everything the batch wrote.
+                           (defaults to on)
+    --json                 Emit the changeset as JSON instead of the human report (with --dry-run it is marked not applied).
+    --root                 Repo root to search from.
 ```
 
 Every writing command takes `--dry-run` (plan only), `--json` (the changeset as

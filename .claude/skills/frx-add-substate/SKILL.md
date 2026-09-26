@@ -87,7 +87,7 @@ selector facade, so a screen says `todos.view` and so does a reducer —
                                (defaults to on)
     --json                     Emit the changeset as JSON instead of the human report (with --dry-run it is marked not applied).
     --root                     Repo root to search from.
--b, --build-runner             Run build_runner in the artifact's package after writing.
+-b, --[no-]build-runner        Run build_runner in the artifact's package after writing.
 -k, --kind                     Which substate flavour to scaffold.
 
           [value] (default)    A single nullable `value` field + SetValueAction.

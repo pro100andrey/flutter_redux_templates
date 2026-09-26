@@ -22,16 +22,16 @@ frx rename <old> <new> [--kind substate|page] --apply
 ## Flags
 
 ```
--h, --help            Print this usage information.
-    --diff            Print a unified diff of the change.
-    --[no-]format     Run `dart format` on the changed files.
-                      (defaults to on)
-    --json            Emit the changeset as JSON instead of the human report (with --dry-run it is marked not applied).
-    --root            Repo root to search from.
--b, --build-runner    Run build_runner in the artifact's package after writing.
--k, --kind            Force the target kind (default: auto-detect from what is wired).
-                      [substate, page]
--a, --apply           Apply the rename (move files + rewrite references). Without it the plan is only previewed.
+-h, --help                 Print this usage information.
+    --diff                 Print a unified diff of the change.
+    --[no-]format          Run `dart format` on the changed files.
+                           (defaults to on)
+    --json                 Emit the changeset as JSON instead of the human report (with --dry-run it is marked not applied).
+    --root                 Repo root to search from.
+-b, --[no-]build-runner    Run build_runner in the artifact's package after writing.
+-k, --kind                 Force the target kind (default: auto-detect from what is wired).
+                           [substate, page]
+-a, --apply                Apply the rename (move files + rewrite references). Without it the plan is only previewed.
 ```
 
 Every writing command takes `--dry-run` (plan only), `--json` (the changeset as

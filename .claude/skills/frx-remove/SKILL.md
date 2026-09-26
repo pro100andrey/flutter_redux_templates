@@ -42,17 +42,17 @@ frx remove <name> [--kind <kind>] --apply
 ## Flags
 
 ```
--h, --help            Print this usage information.
-    --diff            Print a unified diff of the change.
-    --[no-]format     Run `dart format` on the changed files.
-                      (defaults to on)
-    --json            Emit the changeset as JSON instead of the human report (with --dry-run it is marked not applied).
-    --root            Repo root to search from.
--b, --build-runner    Run build_runner in the artifact's package after writing.
--k, --kind            Force the target kind (default: auto-detect).
-                      [substate, page, field, selector, action, model, widget, connector, service]
--s, --state           For --kind action / field: the substate that owns it, when the name is used under more than one.
--a, --apply           Apply the removal (delete files + unwire). Without it the plan is only previewed.
+-h, --help                 Print this usage information.
+    --diff                 Print a unified diff of the change.
+    --[no-]format          Run `dart format` on the changed files.
+                           (defaults to on)
+    --json                 Emit the changeset as JSON instead of the human report (with --dry-run it is marked not applied).
+    --root                 Repo root to search from.
+-b, --[no-]build-runner    Run build_runner in the artifact's package after writing.
+-k, --kind                 Force the target kind (default: auto-detect).
+                           [substate, page, field, selector, action, model, widget, connector, service]
+-s, --state                For --kind action / field: the substate that owns it, when the name is used under more than one.
+-a, --apply                Apply the removal (delete files + unwire). Without it the plan is only previewed.
 ```
 
 Every writing command takes `--dry-run` (plan only), `--json` (the changeset as
