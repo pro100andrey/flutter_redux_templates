@@ -310,6 +310,39 @@ void main() {
       expect(r.stderr, contains('not a creation command'));
     });
 
+    test('an alias is its command, for what it admits and refuses', () async {
+      // `as` is `add-substate` on the command line, and a declaration is the
+      // commands you would have typed. Read by its spelling, it was called
+      // "not a creation command" — and `rm` was refused for the wrong reason.
+      final ok = await batch([
+        declare([
+          {
+            'command': 'as',
+            'args': ['cart'],
+          },
+          {
+            'command': 'ap',
+            'args': ['checkout'],
+          },
+        ]),
+        '--dry-run',
+      ]);
+      expect(ok.exitCode, 0, reason: ok.stderr);
+      expect(ok.stdout, contains('• add-substate cart'));
+      expect(ok.stdout, contains('• add-page checkout'));
+
+      final rm = await batch([
+        declare([
+          {
+            'command': 'rm',
+            'args': ['cart'],
+          },
+        ]),
+      ]);
+      expect(rm.exitCode, 64);
+      expect(rm.stderr, contains('"remove" is not allowed in a batch'));
+    });
+
     test('the wizard, pointing at what to declare instead', () async {
       final r = await batch([
         declare([

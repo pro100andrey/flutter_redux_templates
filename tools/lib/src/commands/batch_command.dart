@@ -87,7 +87,7 @@ class BatchCommand extends Command<int> {
 
     final List<Intent> intents;
     try {
-      intents = parseBatchDeclaration(raw);
+      intents = parseBatchDeclaration(raw, commands: runner!.commands);
     } on FormatException catch (e) {
       // Reported before anything runs, so a malformed declaration cannot apply
       // part of itself.

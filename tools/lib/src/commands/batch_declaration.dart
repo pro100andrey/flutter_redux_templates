@@ -14,6 +14,8 @@ library;
 
 import 'dart:convert';
 
+import 'package:args/command_runner.dart';
+
 import 'frx_command.dart';
 
 /// One declared intent, as the argv it becomes.
@@ -39,7 +41,14 @@ const _batchOwned = {'dry-run', 'apply', 'json', 'build-runner', 'format'};
 /// and removal stay out: a declaration file that deletes artifacts is a
 /// different class of risk, nothing asked for it, and the asymmetry runs one
 /// way — widening later is additive, narrowing after release is a break.
-List<Intent> parseBatchDeclaration(String raw) {
+///
+/// [commands] is the runner's, keyed by alias as well as by name, so an
+/// intent may say `as` wherever it could say `add-substate` — it is the
+/// command you would have typed. It is judged, and reported, by the name.
+List<Intent> parseBatchDeclaration(
+  String raw, {
+  required Map<String, Command<Object?>> commands,
+}) {
   final Object? decoded;
   try {
     decoded = jsonDecode(raw);
@@ -69,10 +78,11 @@ List<Intent> parseBatchDeclaration(String raw) {
       throw FormatException('$where must be an object.');
     }
 
-    final command = entry['command'];
-    if (command is! String || command.isEmpty) {
+    final typed = entry['command'];
+    if (typed is! String || typed.isEmpty) {
       throw FormatException('$where has no "command".');
     }
+    final command = commands[typed]?.name ?? typed;
     _refuse(where, command);
 
     final args = <String>[];
