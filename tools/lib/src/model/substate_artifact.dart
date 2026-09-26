@@ -43,33 +43,38 @@ class SubstateArtifact {
     ownerTypes: {stateType, selectorType},
   );
 
-  /// The [field] a `Select<Pascal>` extension type belongs to, or null when
-  /// [type] is not one — the inverse of [selectorType].
+  /// The substate among [names] whose `Select<Pascal>` extension type is
+  /// [type], or null when none of them owns it.
   ///
   /// The facade is where a selector's owner is *stated*: which substates its
   /// body reads is a different question (a composite reads several), so a
   /// reader that needs the owner asks the type name, not the edges.
   ///
-  /// What counts as a selector type is [SelectorShape]'s question, asked rather
-  /// than restated: the facade's own spine is one, and it belongs to no
-  /// substate — without that the `Selectors` mixin reads as a substate named
-  /// `ors`.
-  static String? substateOfSelectorType(String type) {
-    if (!SelectorShape.isSelectorType(type)) {
+  /// Each candidate is spelled forward and compared, never the type parsed
+  /// back: a Pascal name does not say where its words break, so `SelectQAndA`
+  /// read back as a slot `qandA` and `SelectYAxis` as `yaxis`, and every
+  /// `qAndA.isWaiting` in the app was then missed. [names] are what a
+  /// substate is known by — its folders, spelled with their breaks — and one
+  /// that spells no substate (`_scratch`) is passed over.
+  static SubstateArtifact? withSelectorType(
+    String type,
+    Iterable<String> names,
+  ) {
+    if (!SelectorShape.isSelectorType(type) ||
+        SelectorShape.isFacadeSpine(type)) {
       return null;
     }
-
-    if (SelectorShape.isFacadeSpine(type)) {
-      return null;
+    for (final name in names) {
+      try {
+        final artifact = SubstateArtifact.parse(name);
+        if (artifact.selectorType == type) {
+          return artifact;
+        }
+      } on FormatException {
+        continue;
+      }
     }
-
-    try {
-      return Casing.parse(
-        type.substring(SelectorShape.facadeType.length),
-      ).camel;
-    } on FormatException {
-      return null;
-    }
+    return null;
   }
 
   /// The domain action named after the substate (e.g. `ForgotPasswordAction`).

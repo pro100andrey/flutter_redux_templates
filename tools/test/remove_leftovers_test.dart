@@ -1,4 +1,11 @@
 import 'package:test/test.dart';
+import 'package:tools/src/ast/source_index.dart';
+import 'package:tools/src/commands/remove/leftovers.dart';
+import 'package:tools/src/engine/changeset.dart';
+import 'package:tools/src/engine/write_path.dart';
+import 'package:tools/src/model/substate_artifact.dart';
+import 'package:tools/src/util/console.dart';
+import 'package:tools/src/workspace/frx_workspace.dart';
 
 import 'support/fixture.dart';
 import 'support/in_process.dart';
@@ -173,6 +180,212 @@ void main() {
     );
     expect(out, contains('app/lib/connectors/value_connector.dart — .value'));
     expect(out, isNot(contains('ui/lib/switch.dart')));
+  });
+
+  group('what a member removal names, and what it does not', () {
+    test('a read through a facade built on the spot', () async {
+      // `SelectSession(state).isAvailable` in the template's `run_env.dart`:
+      // the token before the member is `)`, and only a slot counted.
+      fx
+        ..put(
+          'app/lib/run_env.dart',
+          'bool known(AppState state) => SelectLogIn(state).email != null;\n',
+        )
+        ..put(
+          'business/test/log_in_test.dart',
+          'void main() => print(SelectLogIn(store.state)?.email);\n',
+        );
+      final out = await preview(['SelectLogIn.email', '--kind', 'selector']);
+      expect(out, contains('app/lib/run_env.dart — .email'));
+      expect(out, contains('business/test/log_in_test.dart — .email'));
+    });
+
+    test('a selector leaves the writes of the state field alone', () async {
+      // The getter goes; the field `copyWith.logIn(email:)` writes does not.
+      fx.put(
+        'business/lib/redux/log_in/actions/set_email_action.dart',
+        "AppState reduce() => state.copyWith.logIn(email: 'a');\n",
+      );
+      final out = await preview(['SelectLogIn.email', '--kind', 'selector']);
+      expect(out, isNot(contains('set_email_action.dart')));
+    });
+
+    test('a call merely named like the slot is not a copy of it', () async {
+      fx.put(
+        'app/lib/connectors/sign_in.dart',
+        'void go(Api authApi) => authApi.logIn(value: 1);\n',
+      );
+      final out = await preview([
+        'value',
+        '--kind',
+        'field',
+        '--state',
+        'log_in',
+      ]);
+      expect(out, isNot(contains('sign_in.dart')));
+    });
+
+    test('a reducer reaching the slice through a local', () async {
+      fx.put(
+        'business/lib/redux/log_in/actions/normalize_action.dart',
+        'AppState reduce() {\n'
+            '  final s = state.logIn;\n'
+            '  return state.copyWith(logIn: s.copyWith(value: s.value));\n'
+            '}\n',
+      );
+      final out = await preview([
+        'value',
+        '--kind',
+        'field',
+        '--state',
+        'log_in',
+      ]);
+      expect(
+        out,
+        leaves(
+          'business/lib/redux/log_in/actions/normalize_action.dart',
+          '.value',
+        ),
+      );
+    });
+
+    test('a field named with a pseudo-keyword', () async {
+      final add = await runInProcess(fx, [
+        'add-field',
+        'log_in',
+        'source:String?',
+      ]);
+      expect(add.exitCode, 0, reason: add.stderr);
+      fx.put(
+        'app/lib/connectors/source_connector.dart',
+        'class C with Selectors { String? get s => logIn.source; }\n',
+      );
+      final out = await preview([
+        'source',
+        '--kind',
+        'field',
+        '--state',
+        'log_in',
+      ]);
+      expect(out, contains('source_connector.dart — .source'));
+    });
+
+    test('an accessor the getter takes with it', () async {
+      final add = await runInProcess(fx, [
+        'add-substate',
+        'tasks',
+        '-k',
+        'table',
+      ]);
+      expect(add.exitCode, 0, reason: add.stderr);
+      expect(
+        fx.read('business/lib/redux/selectors.dart'),
+        contains('byId('),
+        reason: 'the table kind derives an accessor from its getter',
+      );
+      fx.put(
+        'app/lib/connectors/task_connector.dart',
+        'class C with Selectors { Object t(int id) => tasks.byId(id); }\n',
+      );
+      final out = await preview([
+        'table',
+        '--kind',
+        'field',
+        '--state',
+        'tasks',
+      ]);
+      expect(out, contains('task_connector.dart — .byId'));
+    });
+
+    test('an owner whose name has a one-letter word', () async {
+      // Read back from `SelectQAndA`, the owner was a slot called `qandA`.
+      for (final args in [
+        ['add-substate', 'q_and_a'],
+        ['add-action', 'Load', '--state', 'q_and_a', '-k', 'waiting'],
+      ]) {
+        final r = await runInProcess(fx, args);
+        expect(r.exitCode, 0, reason: r.stderr);
+      }
+      fx.put(
+        'app/lib/connectors/quiz_connector.dart',
+        'class C with Selectors { bool get busy => qAndA.isWaiting; }\n',
+      );
+      final out = await preview([
+        'SelectQAndA.isWaiting',
+        '--kind',
+        'selector',
+      ]);
+      expect(out, contains('quiz_connector.dart — .isWaiting'));
+    });
+  });
+
+  test('a class of the same name imported from elsewhere is not the one '
+      'removed', () async {
+    // `SetEmailAction` in two slices. The log-in connector imports its own,
+    // and was listed as "will not compile" when the other slice went.
+    for (final s in const ['log_in', 'connectivity']) {
+      fx.put(
+        'business/lib/redux/$s/actions/set_email_action.dart',
+        'class SetEmailAction {}\n',
+      );
+    }
+    fx
+      ..put(
+        'app/lib/connectors/email_connector.dart',
+        "import 'package:business/redux/log_in/actions/set_email_action.dart';"
+            '\nfinal a = SetEmailAction();\n',
+      )
+      ..put(
+        'app/lib/connectors/other_connector.dart',
+        'final a = SetEmailAction();\n',
+      );
+    final out = await preview(['connectivity', '--kind', 'substate']);
+    expect(out, isNot(contains('email_connector.dart')));
+    expect(
+      out,
+      contains('other_connector.dart — SetEmailAction'),
+      reason: 'a name nothing else in reach declares is still the removed one',
+    );
+  });
+
+  test('the sweep waits for the narration, and parses what it must', () {
+    // Swept eagerly, and thrown away under --json — the editor's preview and
+    // apply both — and every candidate parsed outside the index.
+    fx
+      ..put(
+        'app/lib/connectors/value_connector.dart',
+        'class C with Selectors { String? get v => logIn.value; }\n',
+      )
+      ..put(
+        'ui/lib/switch.dart',
+        'Object s(ValueNotifier<bool> n) => Switch(value: n.value);\n',
+      );
+    final repo = FrxWorkspace(fx.root);
+    final ix = SourceIndex();
+    final captured = CapturedConsole();
+    withSourceIndex(ix, () {
+      final plan = withLeftovers(
+        Removal(
+          WritePlan(changes: Changeset([]), header: 'Remove field "value"'),
+          members: [
+            RemovedMember.field(SubstateArtifact.parse('log_in'), 'value'),
+          ],
+        ),
+        repo,
+      );
+      expect(ix.parses, 0, reason: 'nothing swept before it is printed');
+      withConsole(captured, () => plan.narrate!());
+    });
+    expect(captured.output, contains('value_connector.dart — .value'));
+    expect(
+      ix.parsesOf(fx.file('app/lib/connectors/value_connector.dart')),
+      1,
+    );
+    expect(
+      ix.parsesOf(fx.file('ui/lib/switch.dart')),
+      0,
+      reason: 'it says `value`, and nothing of the slice that owns it',
+    );
   });
 
   test(

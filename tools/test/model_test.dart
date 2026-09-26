@@ -34,17 +34,41 @@ void main() {
       );
     });
 
-    test('substateOfSelectorType inverts selectorType', () {
-      expect(SubstateArtifact.substateOfSelectorType(a.selectorType), a.field);
+    test('withSelectorType finds the substate that spells the type', () {
+      expect(
+        SubstateArtifact.withSelectorType(a.selectorType, [
+          'log_in',
+          'forgot_password',
+        ])?.field,
+        a.field,
+      );
     });
 
-    test('substateOfSelectorType declines what is not a selector type', () {
+    test('withSelectorType keeps the word breaks the type cannot carry', () {
+      // Read back from the Pascal type, `SelectQAndA` was a slot `qandA`.
+      expect(
+        SubstateArtifact.withSelectorType('SelectQAndA', [
+          '_scratch',
+          'q_and_a',
+        ])?.field,
+        'qAndA',
+      );
+      expect(
+        SubstateArtifact.withSelectorType('SelectQAndA', ['log_in']),
+        isNull,
+      );
+    });
+
+    test('withSelectorType declines what is not a selector type', () {
       // A type that merely starts with the prefix, and the bare prefix itself:
       // both would otherwise file rows under a substate that does not exist.
-      expect(SubstateArtifact.substateOfSelectorType('Select'), isNull);
-      expect(SubstateArtifact.substateOfSelectorType('LogInState'), isNull);
-      // The facade's own mixin — `Select` + a lowercase tail is not a substate.
-      expect(SubstateArtifact.substateOfSelectorType('Selectors'), isNull);
+      for (final type in ['Select', 'LogInState', 'Selectors']) {
+        expect(
+          SubstateArtifact.withSelectorType(type, ['log_in', 'ors']),
+          isNull,
+          reason: type,
+        );
+      }
     });
 
     test('absolute file paths hang off the redux dir', () {

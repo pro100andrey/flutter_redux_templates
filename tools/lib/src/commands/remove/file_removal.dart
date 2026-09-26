@@ -86,6 +86,7 @@ Removal removeFiles(RemovableArtifact a, FrxWorkspace repo) {
     }
   }
   final unwired = selectors.removeSelectors(removable);
+  final substates = repo.substateDirs();
   return (
     wiring: Wiring.of(
       'Selectors',
@@ -102,9 +103,9 @@ Removal removeFiles(RemovableArtifact a, FrxWorkspace repo) {
     members: [
       if (unwired.found)
         for (final g in removable)
-          if (SubstateArtifact.substateOfSelectorType(g.selectorType)
-              case final field?)
-            (owner: SubstateArtifact.parse(field), name: g.getterName),
+          if (SubstateArtifact.withSelectorType(g.selectorType, substates)
+              case final owner?)
+            RemovedMember.getter(owner, g.getterName),
     ],
   );
 }

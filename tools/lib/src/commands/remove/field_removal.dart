@@ -67,6 +67,9 @@ mixin FieldRemoval on WritingCommand {
     }
     final prune = ImportProbes.forRemoved(repo, [declaration]);
     final selectors = SelectorsSource(repo.selectorsFile);
+    // The accessors the facade derives from the getter, which its removal
+    // takes too: read now, while they are there to read.
+    final accessors = derivedAccessorsGoing(selectors, artifact, field);
 
     // What still reads it *inside the two files being edited*. Neither is
     // frx's to rewrite: a computed getter on the state class and a selector
@@ -165,10 +168,11 @@ mixin FieldRemoval on WritingCommand {
       ),
       // The slice's other actions are *not* deleted — `add_tasks_action.dart`
       // is the slice's, not the field's — but the ones that assign it stop
-      // compiling, and so do the connectors that read its getter. One member,
-      // because the state's field and the facade's getter are both reached as
-      // `logIn.<field>`.
-      members: [(owner: artifact, name: field)],
+      // compiling, and so do the connectors that read its getter. One member
+      // for the two, because the state's field and the facade's getter are
+      // both reached as `logIn.<field>`; and the accessors the getter took
+      // with it, which are reached as `logIn.byId(…)`.
+      members: [RemovedMember.field(artifact, field), ...accessors],
     );
   }
 

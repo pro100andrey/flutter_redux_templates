@@ -36,13 +36,21 @@ mixin SelectorRemoval on WritingCommand {
     String raw, {
     required String? state,
   }) {
-    if (raw.isEmpty) {
+    final address = raw;
+    if (address.isEmpty) {
       refuse('Which selector? Pass `SelectTheme.isWaiting`.');
     }
-    final dotted = raw.contains('.');
-    final getter = dotted ? raw.split('.').last : Casing.parse(raw).camel;
-    final selectorType = dotted
-        ? raw.split('.').first
+    final dotted = address.contains('.');
+    final getter = dotted
+        ? address.split('.').last
+        : Casing.parse(address).camel;
+    // The owner, carried from what names it rather than read back off the
+    // facade's Pascal type, which does not say where its words break.
+    final owner = dotted
+        ? SubstateArtifact.withSelectorType(
+            address.split('.').first,
+            repo.substateDirs(),
+          )
         : SubstateArtifact(
             requireSubstate(
               state ??
@@ -53,7 +61,10 @@ mixin SelectorRemoval on WritingCommand {
                     'with `--state`.',
                   ),
             ),
-          ).selectorType;
+          );
+    final selectorType = dotted
+        ? address.split('.').first
+        : owner!.selectorType;
 
     final selectors = SelectorsSource(repo.selectorsFile);
     if (!selectors.exists) {
@@ -80,6 +91,10 @@ mixin SelectorRemoval on WritingCommand {
       );
     }
 
+    // Read before the splice too: which accessors go with the getter.
+    final accessors = owner == null
+        ? const <RemovedMember>[]
+        : derivedAccessorsGoing(selectors, owner, getter);
     final unwired = selectors.removeSelector(
       selectorType: selectorType,
       getterName: getter,
@@ -111,9 +126,8 @@ mixin SelectorRemoval on WritingCommand {
       // leaves alone, so it is a thing to go fix, not a reason the removal
       // cannot be described.
       members: [
-        if (SubstateArtifact.substateOfSelectorType(selectorType)
-            case final field?)
-          (owner: SubstateArtifact.parse(field), name: getter),
+        if (owner != null) RemovedMember.getter(owner, getter),
+        ...accessors,
       ],
     );
   }
