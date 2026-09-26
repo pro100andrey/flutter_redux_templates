@@ -4,8 +4,9 @@
 /// What happens *after* a [Changeset] exists, which is this layer's business.
 /// `WritingCommand` is the one caller of [runChangeset]: it hands over the
 /// [WritePlan] its command built and the [WriteOptions] its command line asked
-/// for, and nothing here reads a flag by name. `rename`, `batch`, `create` and
-/// the audit's repairs reach [apply] and [settle] directly.
+/// for, and nothing here reads a flag by name. `batch`, `create` and the
+/// audit's repairs reach [apply] and [settle] directly: none of them has a plan
+/// of its own to print.
 library;
 
 import 'dart:io';
@@ -58,6 +59,7 @@ class WritePlan {
     this.build,
     this.closing,
     this.relativeTo,
+    this.afterApply,
   });
 
   /// This plan with [narrate] or [build] replaced — for a caller that says
@@ -70,6 +72,7 @@ class WritePlan {
         build: build ?? this.build,
         closing: closing,
         relativeTo: relativeTo,
+        afterApply: afterApply,
       );
 
   /// The whole change, applied together or not at all.
@@ -100,6 +103,14 @@ class WritePlan {
 
   /// Root to print paths relative to.
   final String? relativeTo;
+
+  /// What the command still has to do once its changes have landed and
+  /// settled, before its closing line and its codegen — `rename` prunes the
+  /// folders its moves emptied and re-sorts the imports it renamed.
+  ///
+  /// Outside the transaction, like the formatter: it rolls nothing back, and
+  /// inside a batch it is handed to the batch to run after the batch settles.
+  final Future<void> Function()? afterApply;
 }
 
 /// How a command was asked to carry its plan out: its flags, read by the
@@ -252,6 +263,14 @@ Future<int> runChangeset(
     refresh: refresh,
     report: !asJson,
   );
+
+  if (plan.afterApply case final after?) {
+    if (batch != null) {
+      batch.afterApply.add(after);
+    } else {
+      await after();
+    }
+  }
 
   if (!asJson) {
     console.out.writeln(
@@ -429,4 +448,8 @@ class BatchTransaction extends WriteTransaction {
   /// `create` vs `overwrite` and the diff are both read off the disk as it
   /// stands.
   final List<WriteReport> reports = [];
+
+  /// What the staged commands have still to do once the batch has settled —
+  /// see [WritePlan.afterApply].
+  final List<Future<void> Function()> afterApply = [];
 }

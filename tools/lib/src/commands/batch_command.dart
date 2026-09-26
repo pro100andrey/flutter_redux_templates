@@ -181,6 +181,9 @@ class BatchCommand extends Command<int> {
       refresh: flowDocsRefresh(repo),
       report: !asJson,
     );
+    for (final after in transaction.afterApply) {
+      await after();
+    }
     final (:build, :code) = await _runBuilds(
       transaction,
       enabled: results.flag('build-runner'),

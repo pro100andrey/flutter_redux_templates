@@ -136,9 +136,9 @@ class FrxRunner extends CommandRunner<int> {
     } on ApplyFailure catch (e) {
       // Caught here rather than per command because the guarantee being
       // reported — the tree is as it was — is the applier's, not any one
-      // command's, and three call sites reach it: the writing-command tail,
-      // `rename`, and the audit's orphan fixer. A non-zero exit is the whole
-      // truth for a consumer that only needs to know whether it worked.
+      // command's, and it is reached from every writing command's tail and
+      // from the audit's orphan fixer. A non-zero exit is the whole truth for
+      // a consumer that only needs to know whether it worked.
       console.err.writeln('✗ ${e.message}');
       return exitFailure;
     }

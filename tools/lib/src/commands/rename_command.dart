@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:args/args.dart';
-import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 
 import '../ast/field_rename.dart';
@@ -13,14 +12,12 @@ import '../redux/app_state_source.dart';
 import '../redux/store_source.dart';
 import '../routing/routes_source.dart';
 import '../util/casing.dart';
-import '../util/console.dart';
 import '../util/generated_files.dart';
 import '../workspace/frx_workspace.dart';
-import 'frx_command.dart';
-import 'options.dart';
-import 'rename/rename_execution.dart';
 import 'rename/rename_plan.dart';
+import 'rename/rename_sweep.dart';
 import 'target_resolver.dart';
+import 'writing_command.dart';
 
 /// Renames a substate or page — files, classes, and every wiring reference.
 ///
@@ -32,49 +29,32 @@ import 'target_resolver.dart';
 /// Previews by default, applies with `--apply`, and `dart analyze` after is the
 /// definitive check.
 ///
-/// The two kinds decide a [RenamePlan] each; carrying one out — the preview,
-/// the pre-flight, the apply, the codegen — is `rename/rename_execution.dart`.
-class RenameCommand extends Command<int> with NameArg {
-  RenameCommand() {
-    argParser
-      ..addOption(
-        'kind',
-        abbr: 'k',
-        allowed: ['substate', 'page'],
-        help:
-            'Force the target kind (default: auto-detect from what is wired).',
-      )
-      // `--apply`, not `--force`: `--force` means "overwrite" for every
-      // scaffolder, and reusing it for "actually do it" made `add-page --force`
-      // and `rename --force` opposites. `--force` stays accepted, unadvertised,
-      // so existing scripts keep working.
-      ..addFlag(
-        'apply',
-        abbr: 'a',
-        negatable: false,
-        help:
-            'Apply the rename (move files + rewrite references). Without it '
-            'the plan is only previewed.',
-      )
-      ..addFlag('force', abbr: 'f', negatable: false, hide: true)
-      ..addFlag(
-        'build-runner',
-        abbr: 'b',
-        negatable: false,
-        help: 'Run build_runner in the affected package after renaming.',
-      )
-      ..addFlag(
-        'diff',
-        negatable: false,
-        help: 'Also print a unified diff of the reference rewrites.',
-      )
-      ..addFlag(
-        'format',
-        defaultsTo: true,
-        help: 'Run `dart format` on the edited files.',
-      )
-      ..addFlag('json', negatable: false, help: kMachineHelp)
-      ..addOption('root', help: kRootHelp);
+/// The two kinds decide a [RenamePlan] each, and `rename/rename_sweep.dart`
+/// turns it into the plan the base carries out — the preview, the guard, the
+/// apply and the codegen every writing command shares.
+class RenameCommand extends WritingCommand {
+  /// Destructive: it previews unless told to `--apply`. See
+  /// [WriteFlags.destructive] for what that makes of `--force`.
+  @override
+  WriteFlags get flags => const WriteFlags.destructive(
+    applies: 'the rename (move files + rewrite references)',
+    diff: true,
+    buildRunner: true,
+  );
+
+  /// The old name is looked up, whatever it is called; the new one is checked
+  /// where it is read, as a name about to be written.
+  @override
+  bool get createsNames => false;
+
+  @override
+  void describeArgs(ArgParser parser) {
+    parser.addOption(
+      'kind',
+      abbr: 'k',
+      allowed: ['substate', 'page'],
+      help: 'Force the target kind (default: auto-detect from what is wired).',
+    );
   }
 
   @override
@@ -95,8 +75,7 @@ class RenameCommand extends Command<int> with NameArg {
   List<String> get positionals => const ['old', 'new'];
 
   @override
-  Future<int> run() async {
-    final results = argResults!;
+  Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
     final oldName = requireCasing(results, 0);
     // The new name is written, into every place the old one was: a field, a
     // getter, a class.
@@ -112,8 +91,13 @@ class RenameCommand extends Command<int> with NameArg {
       forced: results['kind'] as String?,
     );
     if (!resolution.ok) {
-      console.err.writeln(resolution.error);
-      return resolution.code;
+      // The resolver decides which failure is the user's usage and which is
+      // the project's shape; these are the two ways a command has of saying
+      // each.
+      if (resolution.code == 64) {
+        usageException(resolution.error!);
+      }
+      refuse(resolution.error!);
     }
 
     final appState = resolver.appState;
@@ -126,34 +110,31 @@ class RenameCommand extends Command<int> with NameArg {
     if (kind == .substate && appState != null) {
       final newField = SubstateArtifact(newName).field;
       if (appState.readSubstates().any((s) => s.field == newField)) {
-        console.err.writeln(
-          'AppState already has a field "${newName.camel}".',
-        );
-        return 70;
+        refuse('AppState already has a field "${newName.camel}".');
       }
     }
     if (kind == .page && routes != null) {
       final newRoute = PageArtifact(newName).routeType;
       if (routes.readRoutes().any((r) => r.routeType == newRoute)) {
-        console.err.writeln('AppRouter already registers $newRoute.');
-        return 70;
+        refuse('AppRouter already registers $newRoute.');
       }
     }
 
     final repoRoot = (routes?.repoRoot ?? appState!.repoRoot).path;
-    return kind == .substate
-        ? _renameSubstate(oldName, newName, appState!, repoRoot, results)
-        : _renamePage(oldName, newName, routes!, repoRoot, results);
+    return writePlanOf(
+      kind == .substate
+          ? _renameSubstate(oldName, newName, appState!, repoRoot)
+          : _renamePage(oldName, newName, routes!, repoRoot),
+    );
   }
 
   // --- page ------------------------------------------------------------------
 
-  Future<int> _renamePage(
+  RenamePlan _renamePage(
     Casing oldN,
     Casing newN,
     RoutesSource routes,
     String repoRoot,
-    ArgResults results,
   ) {
     final oldA = PageArtifact(oldN);
     final newA = PageArtifact(newN);
@@ -167,7 +148,7 @@ class RenameCommand extends Command<int> with NameArg {
     // Only the files that are there. A tab shell has a connector and no ui
     // page — `add-tabs` writes an `AutoTabsRouter` host, not a screen — and a
     // move of a file that does not exist was previewed as though it would
-    // happen, then aborted the apply in the pre-flight.
+    // happen, then refused at the apply.
     final moves = <Move>[
       for (final (from, to) in [
         (oldA.pageFile(routes.pagesDir), newA.pageFile(routes.pagesDir)),
@@ -197,44 +178,37 @@ class RenameCommand extends Command<int> with NameArg {
       },
     );
 
-    return executeRename(
-      RenamePlan(
-        what: 'page "${oldN.pascal}" → "${newN.pascal}"',
-        repoRoot: repoRoot,
-        moves: moves,
-        rename: rename,
-        // The old ui page is deleted (moved) — the same reason `frx remove`
-        // cleans first.
-        build: .cleanBuild(
-          routes.appPackageRoot.path,
-          nextHint: 'regenerate the router (rename the route class)',
-        ),
+    return RenamePlan(
+      what: 'page "${oldN.pascal}" → "${newN.pascal}"',
+      repoRoot: repoRoot,
+      moves: moves,
+      rename: rename,
+      // The old ui page is deleted (moved) — the same reason `frx remove`
+      // cleans first.
+      build: .cleanBuild(
+        routes.appPackageRoot.path,
+        nextHint: 'regenerate the router (rename the route class)',
       ),
-      results,
-      command: name,
     );
   }
 
   // --- substate --------------------------------------------------------------
 
-  Future<int> _renameSubstate(
+  RenamePlan _renameSubstate(
     Casing oldN,
     Casing newN,
     AppStateSource appState,
     String repoRoot,
-    ArgResults results,
-  ) async {
+  ) {
     final oldA = SubstateArtifact(oldN);
     final newA = SubstateArtifact(newN);
     final oldDir = oldA.dir(appState.reduxDir);
     final newDir = newA.dir(appState.reduxDir).path;
     if (!oldDir.existsSync()) {
-      console.err.writeln('${p.relative(oldDir.path)} does not exist.');
-      return 70;
+      refuse('${p.relative(oldDir.path)} does not exist.');
     }
     if (Directory(newDir).existsSync()) {
-      console.err.writeln('${p.relative(newDir)} already exists.');
-      return 70;
+      refuse('${p.relative(newDir)} already exists.');
     }
 
     // Every file inside the folder whose *name* carries the old snake as a
@@ -307,29 +281,24 @@ class RenameCommand extends Command<int> with NameArg {
       ),
     );
 
-    return executeRename(
-      RenamePlan(
-        what: 'substate "${oldN.pascal}" → "${newN.pascal}"',
-        repoRoot: repoRoot,
-        moves: moves,
-        rename: rename,
-        emptiedDirs: [oldDir.path],
-        build: .build(
-          FrxWorkspace.packageRootOf(appState.file.path),
-          nextHint: 'regenerate the freezed part for the renamed state',
-        ),
-        // Generated files left in the old folder (freezed parts, …) would
-        // linger beside nothing — drop them; build_runner remakes the new
-        // ones.
-        staleGenerated: staleGenerated,
-        // The one string neither the token walk nor a path rule can reach: the
-        // change log's label names the substate the line beside it tests.
-        afterEdits: (path, content) => StoreSource.owns(path, root: repoRoot)
-            ? StoreSource.relabel(content, was: oldA.field, field: newA.field)
-            : content,
+    return RenamePlan(
+      what: 'substate "${oldN.pascal}" → "${newN.pascal}"',
+      repoRoot: repoRoot,
+      moves: moves,
+      rename: rename,
+      emptiedDirs: [oldDir.path],
+      build: .build(
+        FrxWorkspace.packageRootOf(appState.file.path),
+        nextHint: 'regenerate the freezed part for the renamed state',
       ),
-      results,
-      command: name,
+      // Generated files left in the old folder (freezed parts, …) would
+      // linger beside nothing — drop them; build_runner remakes the new ones.
+      staleGenerated: staleGenerated,
+      // The one string neither the token walk nor a path rule can reach: the
+      // change log's label names the substate the line beside it tests.
+      afterEdits: (path, content) => StoreSource.owns(path, root: repoRoot)
+          ? StoreSource.relabel(content, was: oldA.field, field: newA.field)
+          : content,
     );
   }
 }

@@ -1,11 +1,15 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:tools/src/engine/changeset.dart';
 import 'package:tools/src/engine/dart_process.dart';
+import 'package:tools/src/engine/write_path.dart';
 
 import 'support/fixture.dart';
 import 'support/in_process.dart';
+import 'support/shape.dart';
 
 /// `rename` over a fixture that has what the template has around a substate: a
 /// service folder sharing its name, code holding a same-named member of its
@@ -126,6 +130,76 @@ void main() {
       isTrue,
     );
     expect(fx.file('ui/lib/pages/dashboard_page.dart').existsSync(), isFalse);
+  });
+
+  test('its hidden --force applies, and lets no collision through', () async {
+    // `--force` is the retired `--apply`. An unwired file already at the
+    // destination was refused by rename's own pre-flight; it is the base's
+    // collision guard now, and a --force read as "overwrite" would have let
+    // the move replace it.
+    put('ui/lib/pages/dashboard_page.dart', '// mine\n');
+    final router = fx.read('app/lib/navigation/app_router.dart');
+
+    final res = await runInProcess(fx, ['rename', 'home', 'dashboard', '-f']);
+
+    expect(res.exitCode, 70);
+    expect(res.stderr, contains('dashboard_page.dart already exists.'));
+    expect(res.stderr, isNot(contains('--force')), reason: 'not the remedy');
+    expect(fx.read('ui/lib/pages/dashboard_page.dart'), '// mine\n');
+    expect(fx.read('app/lib/navigation/app_router.dart'), router);
+  });
+
+  test(
+    'the machine result is one shape in both states, build included',
+    () async {
+      Future<Map<String, Object?>> json(List<String> args) async {
+        final res = await runInProcess(fx, [
+          'rename',
+          'home',
+          'dashboard',
+          ...args,
+        ]);
+        expect(res.exitCode, 0, reason: res.stderr);
+        return jsonDecode(res.stdout) as Map<String, Object?>;
+      }
+
+      final planned = await json(['--json']);
+      expect(planned.keys, ['command', 'applied', 'changes', 'build']);
+      expect(planned['command'], 'rename');
+      expectSameShape(
+        planned,
+        await json(['--apply', '--json', '--no-format']),
+      );
+    },
+  );
+
+  test('inside a batch transaction it stages, and unwinds with it', () async {
+    final router = fx.read('app/lib/navigation/app_router.dart');
+    final transaction = BatchTransaction();
+
+    final res = await withTransaction(
+      transaction,
+      () => runInProcess(fx, [
+        'rename',
+        'home',
+        'dashboard',
+        '--apply',
+        '--no-format',
+      ]),
+    );
+    expect(res.exitCode, 0, reason: res.stderr);
+    expect(
+      transaction.afterApply,
+      hasLength(1),
+      reason: 'the prune and the import sort wait for the batch to settle',
+    );
+
+    expect(transaction.rollback(), isEmpty);
+    expect(fx.read('app/lib/navigation/app_router.dart'), router);
+    expect(
+      fx.file('app/lib/connectors/home_page_connector.dart').existsSync(),
+      isTrue,
+    );
   });
 
   test('an import sort that fails is a warning carrying its output', () async {

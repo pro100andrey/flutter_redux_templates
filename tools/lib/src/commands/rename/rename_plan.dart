@@ -9,8 +9,9 @@ typedef Move = ({String from, String to});
 /// new one.
 ///
 /// The two kinds `rename` knows — a substate and a page — differ only in how
-/// they fill this in. Everything after it, from the preview to the codegen, is
-/// one path; see `rename_execution.dart`.
+/// they fill this in. `rename_sweep.dart` turns it into the `WritePlan` the
+/// base carries out, from the preview to the codegen, as it does every other
+/// writing command's.
 class RenamePlan {
   const RenamePlan({
     required this.what,

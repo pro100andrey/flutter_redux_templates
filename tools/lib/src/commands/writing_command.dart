@@ -13,10 +13,12 @@
 /// invariant. Here there is: a command that extends this cannot forget a flag
 /// it never declared.
 ///
-/// Every command that writes is built on it — those whose whole output is new
-/// files, those that also wire what they wrote into existing source, and
-/// `remove`, which takes both away — with one exception: `rename`, which does
-/// not use the AST tier either, and whose seam is a question of its own.
+/// Every command that writes a plan of its own is built on it — those whose
+/// whole output is new files, those that also wire what they wrote into
+/// existing source, and `remove` and `rename`, which take away and move. Two
+/// write without it: `batch`, which runs other commands inside one transaction
+/// and settles and builds once for all of them, and `create`, which unpacks a
+/// project where there is no workspace yet to plan against.
 library;
 
 import 'package:args/args.dart';
@@ -95,7 +97,7 @@ const _dryRunNotice = 'Dry run — nothing written.';
 ///
 /// It cannot say the scaffolders' "dry run": nobody asked for one, and the
 /// flag that goes through with it is a different one.
-const kPreviewNotice = 'Preview only — re-run with --apply to apply.';
+const _previewNotice = 'Preview only — re-run with --apply to apply.';
 
 /// The base every file-writing command is built on.
 abstract class WritingCommand extends Command<int> with NameArg {
@@ -266,7 +268,7 @@ abstract class WritingCommand extends Command<int> with NameArg {
   /// A destructive command writes on `--apply` or its retired spelling
   /// `--force`; every other one unless `--dry-run`. Read off [flags], so a
   /// command's `--force` means the one thing its stance gives it.
-  bool applying(ArgResults results) => flags.destructive
+  bool _applying(ArgResults results) => flags.destructive
       ? results.flag('apply') || results.flag('force')
       : !results.flag('dry-run');
 
@@ -278,10 +280,10 @@ abstract class WritingCommand extends Command<int> with NameArg {
   /// means "apply"; neither lets a file already there be replaced.
   WriteOptions _optionsFor(ArgResults results) => WriteOptions(
     command: name,
-    preview: applying(results)
+    preview: _applying(results)
         ? null
         : flags.destructive
-        ? kPreviewNotice
+        ? _previewNotice
         : _dryRunNotice,
     overwrite: flags.force ? results.flag('force') : null,
     diff: flags.diff && results.flag('diff'),
