@@ -190,7 +190,7 @@ mixin NameArg on Command<int> {
     final given = label == null ? '"$raw"' : '$label "$raw"';
     final (Casing, String)? split;
     try {
-      split = splitSpec(raw);
+      split = _splitSpec(raw);
     } on FormatException catch (e) {
       // The two failures are different and were one message: `nope` is not this
       // shape at all, while `2bad:String?` is — and its name half is what is
@@ -211,7 +211,7 @@ mixin NameArg on Command<int> {
   ///
   /// Throws [FormatException] when the shape is right and the *name* is not, so
   /// a caller can say which of the two went wrong.
-  static (Casing, String)? splitSpec(String raw) {
+  static (Casing, String)? _splitSpec(String raw) {
     final i = raw.indexOf(':');
     if (i <= 0 || i == raw.length - 1) {
       return null;
