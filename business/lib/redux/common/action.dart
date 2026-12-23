@@ -33,9 +33,10 @@ abstract class Action extends ReduxAction<AppState> with Selectors {
 /// `add-action` puts it **last** in the `with` clause, where it is the one Dart
 /// calls. `frx doctor` checks both halves.
 ///
-/// Both hooks are `@mustCallSuper`, as async_redux's own are: an action that writes its own `after()` and forgets `super` is the other way
-/// to end the chain, and this way the analyzer says so where it is written,
-/// before `doctor` does.
+/// Both hooks are `@mustCallSuper`, as async_redux's own are: an action that
+/// writes its own `after()` and forgets `super` is the other way to end the
+/// chain, and this way the analyzer says so where it is written, before
+/// `doctor` does.
 ///
 /// `before()` returns `Future<void>` rather than `void` for a narrower reason:
 /// `CheckInternet` declares `Future<void> before()`, and a `void` override of
