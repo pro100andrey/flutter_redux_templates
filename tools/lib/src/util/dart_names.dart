@@ -92,6 +92,58 @@ abstract final class DartNames {
     'name': 'Enum.name',
   };
 
+  /// The public members of async_redux's `ReduxAction` (28.x), which the
+  /// app's `Action` extends and mixes `Selectors` into.
+  ///
+  /// The substate's getter lands on `Selectors`, so it sits beside each of
+  /// these in every action, and one of the same name overrides it with a
+  /// different type: `add-substate store` is an invalid_override in every
+  /// action the project has. Listed because the package is the project's
+  /// dependency and not frx's, so there is nothing here to read them off.
+  static const reduxActionMembers = {
+    'abortDispatch',
+    'after',
+    'before',
+    'clearExceptionFor',
+    'dispatch',
+    'dispatchAll',
+    'dispatchAndWait',
+    'dispatchAndWaitAll',
+    'dispatchAsync',
+    'dispatchState',
+    'dispatchSync',
+    'disposeProp',
+    'disposeProps',
+    'exceptionFor',
+    'initialState',
+    'isFailed',
+    'isSync',
+    'isWaiting',
+    'microtask',
+    'prop',
+    'reduce',
+    'setProp',
+    'setStore',
+    'stateTimestamp',
+    'status',
+    'store',
+    'waitAllActions',
+    'waitCondition',
+    'wrapError',
+    'wrapReduce',
+  };
+
+  /// The same for async_redux's `VmFactory`, which each connector's `_Factory`
+  /// extends `with Selectors`.
+  static const vmFactoryMembers = {
+    'connector',
+    'currentState',
+    'fromStore',
+    'getAndRemoveFirstError',
+    'vm',
+    'widget',
+  };
+
   /// Why [identifier] cannot be written as a name, or null when it can.
   ///
   /// [taken] is what the context already owns, name → owner.
