@@ -78,8 +78,7 @@ class RemoveCommand extends WritingCommand with SelectorRemoval, FieldRemoval {
   @override
   List<String> get aliases => ['rm'];
 
-  /// Destructive: it previews unless told to `--apply`. See
-  /// [WriteFlags.destructive] for what that makes of `--force`.
+  /// Destructive: it previews unless told to `--apply`.
   @override
   WriteFlags get flags => const WriteFlags.destructive(
     applies: 'the removal (delete files + unwire)',

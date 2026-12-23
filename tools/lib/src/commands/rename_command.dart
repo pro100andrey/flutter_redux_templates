@@ -34,8 +34,7 @@ import 'writing_command.dart';
 /// turns it into the plan the base carries out — the preview, the guard, the
 /// apply and the codegen every writing command shares.
 class RenameCommand extends WritingCommand {
-  /// Destructive: it previews unless told to `--apply`. See
-  /// [WriteFlags.destructive] for what that makes of `--force`.
+  /// Destructive: it previews unless told to `--apply`.
   @override
   WriteFlags get flags => const WriteFlags.destructive(
     applies: 'the rename (move files + rewrite references)',

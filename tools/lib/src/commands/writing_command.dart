@@ -57,12 +57,6 @@ class WriteFlags {
   /// writes on `--apply` — the inverse of `--dry-run`, and a difference in
   /// stance rather than in spelling.
   ///
-  /// `--force` is accepted too, unadvertised, as the spelling `--apply`
-  /// replaced: for the scaffolders it means "overwrite what is there", and
-  /// spelling "actually do it" the same way made `add-page --force` and
-  /// `remove --force` opposites. Here it means only that, so it cannot also
-  /// let a collision through.
-  ///
   /// [applies] finishes the help of `--apply` — `the removal (delete files +
   /// unwire)`.
   const WriteFlags.destructive({
@@ -161,14 +155,12 @@ abstract class WritingCommand extends Command<int> with NameArg {
     // After the command's own options, which is where `remove` has always
     // listed them.
     if (flags.applies case final what?) {
-      argParser
-        ..addFlag(
-          'apply',
-          abbr: 'a',
-          negatable: false,
-          help: 'Apply $what. Without it the plan is only previewed.',
-        )
-        ..addFlag('force', abbr: 'f', negatable: false, hide: true);
+      argParser.addFlag(
+        'apply',
+        abbr: 'a',
+        negatable: false,
+        help: 'Apply $what. Without it the plan is only previewed.',
+      );
     }
   }
 
@@ -275,19 +267,17 @@ abstract class WritingCommand extends Command<int> with NameArg {
 
   /// Whether [results] carry the plan out rather than only show it.
   ///
-  /// A destructive command writes on `--apply` or its retired spelling
-  /// `--force`; every other one unless `--dry-run`. Read off [flags], so a
-  /// command's `--force` means the one thing its stance gives it.
-  bool _applying(ArgResults results) => flags.destructive
-      ? results.flag('apply') || results.flag('force')
-      : !results.flag('dry-run');
+  /// A destructive command writes on `--apply`; every other one unless
+  /// `--dry-run`.
+  bool _applying(ArgResults results) =>
+      flags.destructive ? results.flag('apply') : !results.flag('dry-run');
 
   /// What the command line asked for, read off the flags this command
   /// declared — each in the one meaning [flags] gave it.
   ///
   /// `--force` is "overwrite" only when the base declared it. `add-field`
-  /// declares its own, meaning "retype the field", and a destructive command's
-  /// means "apply"; neither lets a file already there be replaced.
+  /// declares its own, meaning "retype the field", which lets no file already
+  /// there be replaced.
   WriteOptions _optionsFor(ArgResults results) => WriteOptions(
     command: name,
     preview: _applying(results)

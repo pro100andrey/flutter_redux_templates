@@ -116,7 +116,7 @@ column. `frx --help` lists the commands, and `frx <command> --help` every flag.
 | --- | --- | --- |
 | `--dry-run` | every writing command but `remove` / `rename` | Print the plan, write nothing |
 | `--force` / `-f` | scaffolders | Overwrite existing files (`add-field -f` instead retypes a field that exists) |
-| `--apply` / `-a` | `remove` / `rename` | Carry out a destructive op (previewed by default). `--force` is still accepted, undocumented, for scripts written before the rename |
+| `--apply` / `-a` | `remove` / `rename` | Carry out a destructive op (previewed by default) |
 | `--format` | everything that writes | Run `dart format` on the changed files (default **on**; `--no-format` to skip). In a file that was there before, lines the command did not write stay as they were, formatted or not |
 | `--build-runner` / `-b` | codegen artifacts, `add-field`, `rename`, `remove`, `batch` | Run `build_runner` right after — or hand it to a running watch. `--no-build-runner` says no, whatever `.frxrc` says |
 | `--diff` | `rename`, `remove`, `add-field`, `add-selector`, `add-nav`, `update-skills` | Print a unified diff of the change |

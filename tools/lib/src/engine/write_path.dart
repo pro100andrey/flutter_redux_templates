@@ -128,9 +128,8 @@ class WritePlan {
 /// command that declared them and handed over typed.
 ///
 /// Read here by name, a flag was a spelling rather than a meaning. `--force`
-/// is "overwrite" on the scaffolders, "retype the field" on `add-field` and
-/// "go ahead" on `remove`, and the collision guard took all three for the
-/// first.
+/// is "overwrite" on the scaffolders and "retype the field" on `add-field`,
+/// and only the first is the collision guard's business.
 class WriteOptions {
   const WriteOptions({
     required this.command,

@@ -285,15 +285,18 @@ String? offline(Prefs p) => p.copyWith(connectivity: 'off').connectivity;
     expect(fx.file('ui/lib/pages/dashboard_page.dart').existsSync(), isFalse);
   });
 
-  test('its hidden --force applies, and lets no collision through', () async {
-    // `--force` is the retired `--apply`. An unwired file already at the
-    // destination was refused by rename's own pre-flight; it is the base's
-    // collision guard now, and a --force read as "overwrite" would have let
-    // the move replace it.
+  test('--apply lets no collision through', () async {
+    // An unwired file already at the destination: `rename` offers no
+    // overwrite, so the base's collision guard refuses the move.
     put('ui/lib/pages/dashboard_page.dart', '// mine\n');
     final router = fx.read('app/lib/navigation/app_router.dart');
 
-    final res = await runInProcess(fx, ['rename', 'home', 'dashboard', '-f']);
+    final res = await runInProcess(fx, [
+      'rename',
+      'home',
+      'dashboard',
+      '--apply',
+    ]);
 
     expect(res.exitCode, 70);
     expect(res.stderr, contains('dashboard_page.dart already exists.'));

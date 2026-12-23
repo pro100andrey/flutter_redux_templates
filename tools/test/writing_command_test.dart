@@ -108,8 +108,8 @@ void main() {
     });
 
     test("a --force of the command's own is not an overwrite", () async {
-      // `add-field --force` retypes a field and `remove --force` applies. The
-      // collision guard read the flag by name and took both for "overwrite".
+      // `add-field --force` retypes a field: the collision guard must not read
+      // the flag by name and take it for "overwrite".
       File(p.join(fx.root.path, 'probe.txt')).writeAsStringSync('mine\n');
       final res = await run(_OwnForce(), ['--force']);
       expect(res.exitCode, 70);
@@ -136,13 +136,13 @@ void main() {
       expect(probe.existsSync(), isTrue);
     });
 
-    test('its --force is the old --apply, and not an overwrite', () async {
-      final probe = File(p.join(fx.root.path, 'probe.txt'))
-        ..writeAsStringSync('mine\n');
-      final res = await run(_Destructive(), ['--force']);
-      expect(res.exitCode, 70, reason: 'applied, and refused at the guard');
-      expect(res.stderr, isNot(contains(kOverwriteHint)));
-      expect(probe.readAsStringSync(), 'mine\n');
+    test('a destructive command takes no --force', () async {
+      final probe = File(p.join(fx.root.path, 'probe.txt'));
+      for (final flag in ['--force', '-f']) {
+        final res = await run(_Destructive(), [flag]);
+        expect(res.exitCode, 64, reason: flag);
+        expect(probe.existsSync(), isFalse, reason: flag);
+      }
     });
 
     test('--json emits the changeset and nothing else', () async {
