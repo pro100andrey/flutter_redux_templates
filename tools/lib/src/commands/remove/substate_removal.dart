@@ -11,7 +11,7 @@ import '../../util/console.dart';
 import '../../workspace/frx_workspace.dart';
 import '../wiring.dart';
 import '../writing_command.dart';
-import 'leftovers.dart';
+import 'removal.dart';
 
 /// `remove --kind substate`: the folder, and the three facades that composed
 /// it — the inverse of `add-substate`.
@@ -30,8 +30,14 @@ Removal removeSubstate(
   // (`common/`, `services/`) that happens to share the name.
   final canDeleteFolder = a.stateFile(appState.reduxDir).existsSync();
   final wiring = substateUnwiring(repo, appState, a);
+  final slots = [
+    for (final s in appState.readSubstates())
+      if (s.field == a.field && s.isSubstate)
+        SubstateArtifact.parse(s.field).slot(),
+  ];
 
   return Removal(
+    slots: slots,
     WritePlan(
       changes: Changeset([
         if (canDeleteFolder) DeleteDirectory(substateDir.path),

@@ -9,7 +9,7 @@ import '../../util/console.dart';
 import '../../workspace/frx_workspace.dart';
 import '../wiring.dart';
 import '../writing_command.dart';
-import 'leftovers.dart';
+import 'removal.dart';
 
 /// `remove` for the kinds whose `add-*` wired nothing central — action, model,
 /// widget, connector, service: the plan that deletes [a]'s set.

@@ -7,6 +7,7 @@ import 'remove/field_removal.dart';
 import 'remove/file_removal.dart';
 import 'remove/leftovers.dart';
 import 'remove/page_removal.dart';
+import 'remove/removal.dart';
 import 'remove/selector_removal.dart';
 import 'remove/substate_removal.dart';
 import 'substate_target.dart';

@@ -10,7 +10,7 @@ import '../../workspace/frx_workspace.dart';
 import '../substate_target.dart';
 import '../wiring.dart';
 import '../writing_command.dart';
-import 'leftovers.dart';
+import 'removal.dart';
 
 /// `remove --kind selector`: one computed getter on the facade — the inverse
 /// of `add-selector`.

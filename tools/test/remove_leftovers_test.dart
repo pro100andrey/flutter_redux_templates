@@ -1,6 +1,7 @@
 import 'package:test/test.dart';
 import 'package:tools/src/ast/source_index.dart';
 import 'package:tools/src/commands/remove/leftovers.dart';
+import 'package:tools/src/commands/remove/removal.dart';
 import 'package:tools/src/engine/changeset.dart';
 import 'package:tools/src/engine/write_path.dart';
 import 'package:tools/src/model/substate_artifact.dart';

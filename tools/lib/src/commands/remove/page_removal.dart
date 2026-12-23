@@ -10,7 +10,7 @@ import '../../util/console.dart';
 import '../../workspace/frx_workspace.dart';
 import '../wiring.dart';
 import '../writing_command.dart';
-import 'leftovers.dart';
+import 'removal.dart';
 
 /// `remove --kind page`: the page, its connector, and the route that reached
 /// them — the inverse of `add-page`.

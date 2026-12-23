@@ -15,7 +15,7 @@ import '../substate_target.dart';
 import '../target_resolver.dart';
 import '../wiring.dart';
 import '../writing_command.dart';
-import 'leftovers.dart';
+import 'removal.dart';
 
 /// `remove --kind field`: one field of one substate — the factory parameter,
 /// the getter on the facade and the setter action that copies it — the inverse
