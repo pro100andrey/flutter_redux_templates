@@ -102,9 +102,9 @@ void main() {
     // nobody noticed: the two surfaces had come apart in both directions, and
     // the manifest's shape hides that — in this editor, no palette entry means
     // "visible in every workspace", not "hidden".
-    final manifest =
-        jsonDecode(File(p.join(vscode.path, 'package.json')).readAsStringSync())
-            as Map<String, Object?>;
+    final manifest = jsonDecode(
+      File(p.join(vscode.path, 'package.json')).readAsStringSync(),
+    ) as Map<String, Object?>;
     final contributes = manifest['contributes']! as Map<String, Object?>;
     final declared = {
       for (final c
@@ -226,7 +226,8 @@ void main() {
         RegExp("pkg:\\s*'${kind.dir}'").hasMatch(create),
         isFalse,
         reason:
-            'scaffolders.ts declares the "${kind.dir}" row itself. Map it out of '
+            'scaffolders.ts declares the "${kind.dir}" row itself. Map it out '
+            'of '
             'PACKAGES, so a fourth package cannot be offered as three.',
       );
     }

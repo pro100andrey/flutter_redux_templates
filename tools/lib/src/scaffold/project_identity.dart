@@ -19,22 +19,10 @@ final _orgSegment = RegExp(r'^[A-Za-z][A-Za-z0-9]*$');
 
 /// Why [name] would break the project it names, or null when it would not.
 ///
-/// The shape check of [projectNamePattern] is pub's; these are the ones it
-/// cannot make, each of which `flutter pub get` or a platform build would
-/// reject:
-///
-/// * the name of a **package the template carries** — the root pubspec is a
-///   workspace whose members are `business`, `app`, `ui` …, and "Workspace
-///   members must have unique names";
-/// * the name of a **dependency** they declare (`flutter`, `async_redux`) —
-///   a package cannot depend on itself;
-/// * a **keyword** — the name is the last segment of the Android
-///   application id and the Kotlin/Java package, so `class` wrote
-///   `com.example.class`, which no Android build accepts.
-///
-/// Read off the template's own pubspecs rather than listed, so a package
-/// the template gains is refused the day it ships.
-String? projectNameProblem(String name, Map<String, List<int>> template) {
+/// The shape check of [projectNamePattern] is pub's. This is about keywords:
+/// the name is the last segment of the Android application id and the
+/// Kotlin/Java package, and no Android build accepts `com.example.class`.
+String? projectNameProblem(String name) {
   if (DartNames.problem(name) case final problem?) {
     return problem;
   }
@@ -42,13 +30,23 @@ String? projectNameProblem(String name, Map<String, List<int>> template) {
     return '"$name" is a $language keyword, and the Android application id '
         'ends in it';
   }
+  return null;
+}
 
+/// Why [name] cannot be one more package beside those in [files] — the
+/// project's, by path — or null when it can: workspace members need unique
+/// names, and a package cannot depend on itself.
+///
+/// Read off the pubspecs rather than listed, so a package the template gains
+/// is refused the day it ships.
+String? nameTakenIn(Map<String, List<int>> files, String name) {
   // Package names first: `business` is both a member and a dependency of
   // `app`, and the member is the answer that says what is wrong.
   final members = <String, String>{};
   final dependencies = <String, String>{};
-  for (final MapEntry(key: path, value: content) in template.entries) {
-    if (p.posix.basename(path) != 'pubspec.yaml') {
+  for (final MapEntry(key: path, value: content) in files.entries) {
+    // The root one carries the project's own name.
+    if (p.posix.basename(path) != 'pubspec.yaml' || path == 'pubspec.yaml') {
       continue;
     }
     final Object? doc;

@@ -140,8 +140,7 @@ enum ActionMixin {
     'UnlimitedRetryCheckInternet',
     'Retry forever, treating offline as a failure to retry',
     knobs: {'initialDelay', 'multiplier', 'maxDelay', 'maxDelayNoInternet'},
-    overrideBlock:
-        '  // TODO(frx): tune initialDelay / multiplier / maxDelay / maxDelayNoInternet.\n',
+    overrideBlock: '  // TODO(frx): tune initialDelay / multiplier / maxDelay / maxDelayNoInternet.\n',
   );
 
   const ActionMixin(

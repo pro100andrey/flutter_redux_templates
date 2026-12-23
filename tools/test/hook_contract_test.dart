@@ -45,9 +45,9 @@ void main() {
     };
     expect(handled, containsAll(['Write', 'Edit', 'Bash']));
 
-    final settings =
-        jsonDecode(File(p.join(claude, 'settings.json')).readAsStringSync())
-            as Map<String, Object?>;
+    final settings = jsonDecode(
+      File(p.join(claude, 'settings.json')).readAsStringSync(),
+    ) as Map<String, Object?>;
     // After the write: what is judged is the result.
     final hooks = (settings['hooks']! as Map<String, Object?>)['PostToolUse']!;
     final matchers = [

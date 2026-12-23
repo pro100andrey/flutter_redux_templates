@@ -30,7 +30,7 @@ jobs:
 
       - uses: subosito/flutter-action@v2
         with:
-          # `stable` must satisfy the `sdk: ^3.12.0` bound in pubspec.yaml; pin
+          # `stable` must satisfy the `sdk: ^3.14.0` bound in pubspec.yaml; pin
           # `flutter-version:` here if a stable release ever lags behind it.
           channel: stable
           cache: true
@@ -53,11 +53,10 @@ jobs:
     # release time. Path handling is where a CLI differs across them, and 900
     # tests that never saw a backslash said nothing about it.
     #
-    # Windows is `continue-on-error` for now — the suite was written on Linux
-    # and has never been run there, so its first runs are information, not a
-    # gate. Flip it to a gate (drop the key) once a run comes back green; a leg
-    # that fails on `contains('app/lib/…')` in a message is a test to fix, not a
-    # bug in frx, and the failures name themselves in the log.
+    # Windows is `continue-on-error`: the suite was written on Linux, so its
+    # runs there are information, not a gate. Make it one (drop the key) once a
+    # run comes back green; a leg that fails on `contains('app/lib/…')` in a
+    # message is a test to fix, not a bug in frx.
     strategy:
       fail-fast: false
       matrix:
@@ -73,7 +72,7 @@ jobs:
         # `dart run` resolves tools/ on its way in. The gate is: formatted,
         # analyzed, the suite (unit + the E2E round trips against a temp
         # fixture repo), and this workflow still running gate sets.
-        run: dart run :xtask ci-tools
+        run: dart run :xtask ci-tools # xtask: not a gate — on Windows it only reports; the Linux leg and the release job are the gate
 
   installers:
     name: install scripts

@@ -11,29 +11,29 @@ version: 0.4.0
 # During development, from this directory:
 #   dart run frx list-substates
 environment:
-  sdk: ^3.12.2
+  sdk: ^3.14.0
 
 executables:
   frx: frx
 
 dependencies:
-  analyzer: ^14.0.0
+  analyzer: ^14.8.0
   args: ^2.7.0
   # SHA-256 for `frx upgrade`, which refuses to install a download it cannot
   # check against the release's `checksums.txt`. Already in the tree as a
   # transitive dependency; named here because the source imports it.
-  crypto: ^3.0.0
+  crypto: ^3.0.8
   # `frx create` materialises this monorepo under a new name from the archive
   # embedded in lib/src/template/. Also the packer that produces it — see the
   # regeneration command in tools/CONTRIBUTING.md.
-  mold: ^0.1.3
+  mold: ^0.4.0
   path: ^1.9.1
   # The task runner behind `dart run :xtask` — the repository's build, install
   # and release tasks are data in ../xtask.yaml, and bin/xtask.dart hands it
   # this project's verbs. A regular dependency because bin/ is where pub looks
   # for executables and lints an import of a dev dependency there; it reaches
   # no user — `executables:` puts `frx` on PATH and nothing else.
-  xtask: ^0.2.0
+  xtask: ^0.6.0
   # Read for the spans `add-package` needs to place a dependency in sorted
   # position — `yaml_edit` appends, and `sort_pub_dependencies` is on.
   yaml: ^3.1.3
@@ -46,4 +46,4 @@ dependencies:
 
 dev_dependencies:
   pro_lints: ^6.2.0
-  test: ^1.31.2
+  test: ^1.34.0

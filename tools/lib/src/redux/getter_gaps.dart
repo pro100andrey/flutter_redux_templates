@@ -162,9 +162,11 @@ List<String> _reachedThrough(Iterable<String> names, ClassDeclaration state) {
       for (final ext in unit.declarations.whereType<ExtensionDeclaration>())
         ...ext.body.members,
     ])
-      if (member case MethodDeclaration(
-        :final name,
-      ) when wanted.contains(name.lexeme))
+      if (member
+          case MethodDeclaration(
+            :final name,
+          )
+          when wanted.contains(name.lexeme))
         member.toSource(),
   ];
 }
@@ -297,9 +299,11 @@ class _TypedReads extends RecursiveAstVisitor<void> {
 
   @override
   void visitPropertyAccess(PropertyAccess node) {
-    if (node.target case SimpleIdentifier(
-      :final name,
-    ) when _names.contains(name)) {
+    if (node.target
+        case SimpleIdentifier(
+          :final name,
+        )
+        when _names.contains(name)) {
       _found.add(node.propertyName.name);
     }
     super.visitPropertyAccess(node);

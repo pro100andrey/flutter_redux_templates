@@ -40,6 +40,18 @@ gates:
   - release-cli
   - release-vsix
 
+sets:
+  # Written by hand: what somebody formats. Generated files are committed as
+  # their builders left them.
+  workspace-dart:
+    include: ["*/lib/**/*.dart", "*/test/**/*.dart"]
+    exclude: ["tools/**", "**/*.g.dart", "**/*.freezed.dart", "**/*.gr.dart"]
+  # What build_runner writes. theme_extensions_builder and flutter_gen are among
+  # its builders, and neither names its output like the rest.
+  generated-dart:
+    include: ["*/lib/**/*.g.dart", "*/lib/**/*.freezed.dart", "*/lib/**/*.gr.dart", "*/lib/**/*.g.theme.dart", "*/lib/**/*.gen.dart"]
+    exclude: ["tools/**"]
+
 tasks:
   # ---- the frx CLI, in tools/ --------------------------------------------
 
@@ -106,7 +118,8 @@ tasks:
   format-workspace:
     desc: fail if any hand-written Dart file of the workspace is unformatted
     gate: [ci-workspace]
-    do: format-workspace
+    all: workspace-dart
+    run: [dart, format, --output=none, --set-exit-if-changed, $all]
 
   analyze-workspace:
     # The members by name. A bare `dart analyze` from the root descends into
@@ -138,9 +151,13 @@ tasks:
     run: [flutter, test, business, ui, app, storage]
 
   codegen-drift:
+    # Regenerates everything, and fails if a committed file moved or a new one
+    # appeared. The regenerated files stay: committing them is the fix.
     desc: the committed generated code is what its sources generate
     gate: [ci-workspace]
-    do: codegen-drift
+    in: app
+    run: [dart, run, build_runner, build, --delete-conflicting-outputs, --workspace]
+    unchanged: generated-dart
 
   doctor:
     # Also the docs gate: docs/flows/ is a pure function of the connectors, so

@@ -6,9 +6,6 @@ import 'package:args/command_runner.dart';
 import 'package:mold/mold.dart';
 import 'package:path/path.dart' as p;
 
-import '../engine/apply.dart';
-import '../engine/changeset.dart';
-import '../engine/transaction.dart';
 import '../scaffold/package_scaffold.dart';
 import '../scaffold/project_identity.dart';
 import '../skills/skill_gen.dart';
@@ -99,12 +96,8 @@ class CreateCommand extends Command<int> with NameArg {
 
   /// The new project's identity — the variables `mold.yaml` substitutes —
   /// from [results], refused as a usage error when the name or the org would
-  /// break a package or a platform identifier. [template] is the archive's
-  /// files, whose pubspecs say which names are taken.
-  Map<String, String> _identity(
-    ArgResults results,
-    Map<String, List<int>> template,
-  ) {
+  /// break a package or a platform identifier.
+  Map<String, String> _identity(ArgResults results) {
     final name = requireArgs(results).single;
     if (!projectNamePattern.hasMatch(name)) {
       usageException(
@@ -113,7 +106,7 @@ class CreateCommand extends Command<int> with NameArg {
         'identifier is derived from it.',
       );
     }
-    if (projectNameProblem(name, template) case final problem?) {
+    if (projectNameProblem(name) case final problem?) {
       usageException('"$name" cannot name a project: $problem.');
     }
 
@@ -139,12 +132,7 @@ class CreateCommand extends Command<int> with NameArg {
   @override
   Future<int> run() async {
     final results = argResults!;
-    // Decoded and read once, and handed to every reader below: it is half a
-    // megabyte of base64, and unpacking it is not free either.
-    final bytes = base64Decode(kFrxTemplateBase64);
-    final files = const ArchiveReader().read(bytes).files;
-
-    final vars = _identity(results, files);
+    final vars = _identity(results);
     final target = p.absolute(
       results.option('target') ?? vars['project_name']!,
     );
@@ -162,16 +150,26 @@ class CreateCommand extends Command<int> with NameArg {
     final skills = SkillGen(runner!.visibleCommands).files();
 
     try {
-      // Planned in both cases, and then applied. The plan is the unpack minus
-      // the writes, so running it first costs one in-memory substitution pass
-      // and buys the same honest counts on both paths — a report that only knew
-      // how to describe a rehearsal would have to guess at the real thing.
-      final plan = const Unbundler().plan(
-        bytes: bytes,
+      // The plan holds every file's destination and bytes, so what is refused,
+      // left out and reported is decided on the files that will be written, and
+      // nothing is written until all of it is settled.
+      const mold = Unbundler();
+      final plan = mold.plan(
+        bytes: base64Decode(kFrxTemplateBase64),
         targetDir: target,
         vars: vars,
-        onWarning: warnings.add,
+        rewrite: without.isEmpty
+            ? null
+            : (path, bytes) => withoutPackages(without, path, bytes),
+        onWarning: (warning) => warnings.add('$warning'),
       );
+      final files = {for (final file in plan.files) file.to: file.bytes};
+
+      if (nameTakenIn(files, vars['project_name']!) case final problem?) {
+        usageException(
+          '"${vars['project_name']}" cannot name a project: $problem.',
+        );
+      }
 
       final reached = packageImportersOf(files, without);
       if (reached.isNotEmpty) {
@@ -179,15 +177,17 @@ class CreateCommand extends Command<int> with NameArg {
         return exitFailure;
       }
 
+      final kept = UnpackPlan(
+        files: [
+          for (final file in plan.files)
+            if (!without.any((k) => isUnderPackageDir(k.dir, file.to))) file,
+        ],
+        manifest: plan.manifest,
+        values: plan.values,
+        targetDir: plan.targetDir,
+      );
       if (applying) {
-        await const Unbundler().unbundleBytes(
-          source: bytes,
-          targetDir: target,
-          vars: vars,
-        );
-        if (!await _prune(without, target: target)) {
-          return exitFailure;
-        }
+        await mold.apply(kept, onWarning: (w) => warnings.add('$w'));
         _writeSkills(skills, target: target);
       }
 
@@ -195,7 +195,7 @@ class CreateCommand extends Command<int> with NameArg {
         console.err.writeln('⚠ $warning');
       }
       _report(
-        UnpackPlan(_kept(plan, omitted: without)),
+        kept,
         skills: skills.length,
         target: target,
         vars: vars,
@@ -230,56 +230,6 @@ class CreateCommand extends Command<int> with NameArg {
         ..parent.createSync(recursive: true)
         ..writeAsStringSync(content);
     }
-  }
-
-  /// Removes [omitted] from the freshly unpacked tree at [target]. False when
-  /// something went wrong, having said so and put the packages back.
-  ///
-  /// **Unpacked whole and then pruned**, rather than filtered on the way out:
-  /// `Unbundler` takes no file filter, and re-implementing its write path to
-  /// skip entries would fork the very computation `plan` exists to keep honest.
-  ///
-  /// One kind at a time, because two omissions can touch one pubspec and an
-  /// `EditFile` carries the `before` it was planned against — a second edit
-  /// planned against the same disk would overwrite the first. One transaction
-  /// around the whole loop, so the outcome is a project with every package or a
-  /// project with the ones asked for, and never a half-pruned tree.
-  Future<bool> _prune(
-    List<PackageKind> omitted, {
-    required String target,
-  }) async {
-    if (omitted.isEmpty) {
-      return true;
-    }
-
-    final transaction = WriteTransaction();
-    try {
-      await withTransaction(transaction, () async {
-        for (final kind in omitted) {
-          await apply(
-            Changeset(omitPackage(target, kind)),
-            format: false,
-          );
-        }
-      });
-    } on Object catch (error) {
-      final restoreErrors = transaction.rollback();
-      console.err
-        ..writeln('✗ could not leave the packages out: $error')
-        ..writeln(
-          restoreErrors.isEmpty
-              ? '  The project was created with every package — nothing was '
-                    'pruned. Delete $target and start over; `create` refuses '
-                    'a target that is not empty, so re-running it here will '
-                    'not get past the directory that is now in the way.'
-              : '  The rollback did not fully succeed:\n'
-                    '${restoreErrors.map((e) => '    $e').join('\n')}',
-        );
-      return false;
-    }
-    // No `settle`: its two steps are `dart format` on what was written and the
-    // `docs/flows` refresh, and this transaction only deletes and edits YAML.
-    return true;
   }
 
   /// Says which omitted packages are imported, and by what.
@@ -320,27 +270,6 @@ class CreateCommand extends Command<int> with NameArg {
         console.err.writeln('    … and ${entry.value.length - 5} more');
       }
     }
-  }
-
-  /// The planned files that survive [omitted] — what the report has to count,
-  /// since the ones under an omitted package are not going to be there.
-  ///
-  /// A [PlannedFile]'s `to` is its path *inside the archive* after renaming,
-  /// not its destination on disk, so the package directory it is tested against
-  /// is the bare `models`, not `<target>/models`. Joining the target here made
-  /// every path resolve against the current directory instead, and a package's
-  /// own files stopped counting as its own.
-  static List<PlannedFile> _kept(
-    UnpackPlan plan, {
-    required List<PackageKind> omitted,
-  }) {
-    if (omitted.isEmpty) {
-      return plan.files;
-    }
-    return [
-      for (final file in plan.files)
-        if (!omitted.any((kind) => isUnderPackageDir(kind.dir, file.to))) file,
-    ];
   }
 
   /// Say what was (or would be) created.
