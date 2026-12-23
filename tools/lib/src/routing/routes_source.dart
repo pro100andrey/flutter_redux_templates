@@ -74,7 +74,7 @@ class RoutesSource extends FileSource {
   /// connector it was what `remove` deleted and `rename` moved.
   File? connectorFor(PageArtifact page, FrxWorkspace repo) {
     final flat = page.connectorFile(connectorsDir);
-    if (flat.existsSync()) {
+    if (sourceIndex.exists(flat.path)) {
       return flat;
     }
     return importedDeclaring(
@@ -107,7 +107,7 @@ class RoutesSource extends FileSource {
             className: page.pageClass,
             packages: repo.packageLibs(),
           );
-    return imported ?? (flat.existsSync() ? flat : null);
+    return imported ?? (sourceIndex.exists(flat.path) ? flat : null);
   }
 
   /// The file [source] — the text of [from] — imports under [basename] that
@@ -133,7 +133,7 @@ class RoutesSource extends FileSource {
         continue;
       }
       final candidate = File(target);
-      if (candidate.existsSync() &&
+      if (sourceIndex.exists(target) &&
           classNamed(sourceIndex.unitFor(candidate), className) != null) {
         return candidate;
       }

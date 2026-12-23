@@ -211,36 +211,43 @@ void main() {
     });
   });
 
-  group('a rewritten file', () {
-    test('is re-parsed when it grew', () {
+  group('an index is a snapshot', () {
+    test('text, tree and existence hold for as long as it does', () {
       final f = tree.put('a.dart', 'class A {}\n');
-      expect(index.unitFor(f).declarations, hasLength(1));
+      final gone = tree.path('b.dart');
+      final unit = index.unitFor(f);
+      expect(index.exists(f.path), isTrue);
+      expect(index.exists(gone), isFalse);
+
       f.writeAsStringSync('class A {}\nclass B {}\n');
-      expect(index.unitFor(f).declarations, hasLength(2));
+      tree.put('b.dart', '');
+      expect(index.unitFor(f), same(unit));
+      expect(index.sourceOf(f), 'class A {}\n');
+      expect(index.exists(gone), isFalse);
     });
 
-    test('is re-parsed when it did not, however fast the rewrite', () {
-      // The case that killed keying on modification time and length: a
-      // same-length rewrite inside one timestamp tick served the stale tree
-      // about half the time. This is the read-compute-write-reread shape a
-      // batch has.
+    test('and the next scope reads again, however fast the rewrite', () {
+      // The read-compute-write-reread shape a batch has: a write after one
+      // scope closes and before the next opens, inside one timestamp tick.
       final f = tree.put('a.dart', 'class A {}\n');
       for (var i = 0; i < 200; i++) {
-        f.writeAsStringSync(i.isEven ? 'class B {}\n' : 'class A {}\n');
+        final name = i.isEven ? 'B' : 'A';
+        f.writeAsStringSync('class $name {}\n');
         expect(
-          index.unitFor(f).declarations.single.toSource(),
-          contains(i.isEven ? 'B' : 'A'),
-          reason: r'rewrite #$i',
+          inSourceIndex(
+            () => sourceIndex.unitFor(f).declarations.single.toSource(),
+          ),
+          contains(name),
+          reason: 'rewrite #$i',
         );
       }
     });
 
-    test('that did not change at all is not re-parsed', () {
+    test('outside any scope nothing is held', () {
       final f = tree.put('a.dart', 'class A {}\n');
-      index.unitFor(f);
-      f.writeAsStringSync('class A {}\n');
-      index.unitFor(f);
-      expect(index.parses, 1);
+      expect(sourceIndex.sourceOf(f), 'class A {}\n');
+      f.writeAsStringSync('class B {}\n');
+      expect(sourceIndex.sourceOf(f), 'class B {}\n');
     });
   });
 }

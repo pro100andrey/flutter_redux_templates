@@ -342,7 +342,8 @@ class FlowReader {
   Set<String> importedFilesOf(CompilationUnit unit, Directory from) => {
     for (final directive in unit.directives.whereType<ImportDirective>())
       if (directive.uri.stringValue case final uri?)
-        if (_resolveImport(uri, from) case final file? when file.existsSync())
+        if (_resolveImport(uri, from) case final file?
+            when sourceIndex.exists(file.path))
           p.canonicalize(file.path),
   };
 
@@ -406,7 +407,7 @@ class FlowReader {
     Set<String> seen,
   ) sync* {
     final file = _resolveImport(uri, from);
-    if (file == null || !file.existsSync()) {
+    if (file == null || !sourceIndex.exists(file.path)) {
       return;
     }
 

@@ -24,19 +24,21 @@
 ///   unparseable file in somebody's repo must not take the whole audit down,
 ///   and a recovered tree still answers most of what a check asks.
 ///
-/// ## What is cached is the parse, not the file
+/// ## An index is a snapshot
 ///
-/// Every lookup reads the file; only an unchanged one skips the parse. Reading
-/// is what this module is *not* trying to save — parsing is far dearer, and a
-/// cache keyed on anything cheaper than the content gets it wrong. Keying on
-/// modification time and length was tried first, and a same-length rewrite
-/// inside one filesystem timestamp tick served the stale tree about half the
-/// time (96 of 200 in one measurement here; it is a race, so the figure moves).
-/// That is precisely the read-compute-write-reread shape a batch has.
+/// Text, tree, listing and "is it there" are each asked of the disk once, and
+/// the answer holds for as long as the index does. A read of the project asks
+/// the same few files hundreds of times — one import is resolved by every file
+/// that writes it — and answered from the disk each time, `frx graph` made
+/// forty thousand system calls about seventeen hundred files, and allocated
+/// each file's text again for every check that looked at it.
 ///
-/// A parse therefore needs no invalidation. A *listing* is a different animal —
-/// it is a snapshot of a directory, and nothing checks it again — so an index
-/// must not outlive the read that made it. [inSourceIndex] is that scope.
+/// So an index must not outlive the read that made it, and nothing may write
+/// Dart inside its scope: a command *plans* in one ([inSourceIndex]) and writes
+/// after it is closed, and each intent of a batch opens its own. There is no
+/// invalidation to get wrong. Checking a file for change by its modification
+/// time was tried, and a same-length rewrite inside one timestamp tick served
+/// the stale tree about half the time.
 library;
 
 import 'dart:async';
@@ -56,6 +58,18 @@ class SourceIndex {
 
   final _units = <String, _Entry>{};
   final _listings = <String, List<FileSystemEntity>>{};
+  final _existing = <String, bool>{};
+  final _keys = <String, String>{};
+
+  /// [path] in the one spelling this index files things under.
+  ///
+  /// `p.canonicalize`, once per spelling: it splits and rejoins the path, and
+  /// was a tenth of a graph read by itself.
+  String keyOf(String path) => _keys[path] ??= p.canonicalize(path);
+
+  /// Whether there is a file at [path].
+  bool exists(String path) => _existing[path] ??=
+      _units.containsKey(keyOf(path)) || File(path).existsSync();
 
   /// How many times a file was actually parsed.
   ///
@@ -69,7 +83,7 @@ class SourceIndex {
   /// The total alone cannot see the duplication this module was built to end:
   /// a reader that regressed to parsing a file itself would make the total go
   /// *down*, not up. Only the per-file count says "once".
-  int parsesOf(File file) => _parseCounts[p.canonicalize(file.path)] ?? 0;
+  int parsesOf(File file) => _parseCounts[keyOf(file.path)] ?? 0;
 
   final _parseCounts = <String, int>{};
 
@@ -81,7 +95,7 @@ class SourceIndex {
   /// because a listing is keyed by its flags too: the same directory listed
   /// two ways is two walks, which a total cannot tell from two directories
   /// listed once each.
-  int walksOf(Directory dir) => _walkCounts[p.canonicalize(dir.path)] ?? 0;
+  int walksOf(Directory dir) => _walkCounts[keyOf(dir.path)] ?? 0;
 
   final _walkCounts = <String, int>{};
 
@@ -96,9 +110,9 @@ class SourceIndex {
   ///
   /// A pair because a splice needs one: its offsets are read off the `unit`
   /// and land in the `source`, and that only holds when both came from the
-  /// same bytes. [sourceOf] followed by [unitFor] is two reads, and a save from
-  /// an editor between them hands back a tree for text the caller does not
-  /// hold — an edit spliced at the wrong offsets, silently.
+  /// same bytes. Outside a scope [sourceOf] followed by [unitFor] is two reads,
+  /// and a save from an editor between them hands back a tree for text the
+  /// caller does not hold — an edit spliced at the wrong offsets, silently.
   ///
   /// Throws [FrxRefusal] when the file does not parse cleanly, naming it and
   /// the first syntax error — the convention the runner renders as
@@ -168,7 +182,7 @@ class SourceIndex {
   }) {
     final key =
         'f${recursive ? 'r' : ''}${includeGenerated ? 'g' : ''}:'
-        '${p.canonicalize(dir.path)}';
+        '${keyOf(dir.path)}';
     return _listing(dir, key, recursive, (e) {
       if (e is! File || !e.path.endsWith('.dart')) {
         return false;
@@ -186,7 +200,7 @@ class SourceIndex {
   /// and the like.
   List<Directory> directoriesIn(Directory dir) => _listing(
     dir,
-    'd:${p.canonicalize(dir.path)}',
+    'd:${keyOf(dir.path)}',
     false,
     (e) => e is Directory,
   ).cast<Directory>();
@@ -210,7 +224,7 @@ class SourceIndex {
     // the docs export, and `listSync` promises no order at all — so the same
     // tree produced a different file on a different filesystem.
     _walkCounts.update(
-      p.canonicalize(dir.path),
+      keyOf(dir.path),
       (n) => n + 1,
       ifAbsent: () => 1,
     );
@@ -221,18 +235,15 @@ class SourceIndex {
   }
 
   _Entry _entry(File file, {required bool parse}) {
-    final key = p.canonicalize(file.path);
-    final source = file.readAsStringSync();
-    final cached = _units[key];
-    if (cached != null && cached.source == source) {
-      if (!parse || cached.unit != null) {
-        return cached;
-      }
+    final key = keyOf(file.path);
+    final read = _units[key] ??= _Entry(
+      path: file.path,
+      source: file.readAsStringSync(),
+    );
+    if (!parse || read.unit != null) {
+      return read;
     }
-
-    if (!parse) {
-      return _units[key] = _Entry(path: file.path, source: source);
-    }
+    final source = read.source;
 
     final parsed = parseString(content: source, throwIfDiagnostics: false);
     _parseCounts.update(key, (n) => n + 1, ifAbsent: () => 1);
@@ -246,7 +257,7 @@ class SourceIndex {
         .firstOrNull;
     final at = error == null ? null : parsed.lineInfo.getLocation(error.offset);
     return _units[key] = _Entry(
-      path: file.path,
+      path: read.path,
       source: source,
       unit: parsed.unit,
       firstError: error == null

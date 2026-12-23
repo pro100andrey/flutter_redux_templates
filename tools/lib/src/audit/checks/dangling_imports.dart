@@ -1,5 +1,3 @@
-import 'dart:io';
-
 import '../../ast/positions.dart';
 import '../../ast/source_index.dart';
 import '../../ast/workspace_uri.dart';
@@ -35,7 +33,7 @@ void checkDanglingImports(FrxWorkspace repo, List<Finding> into) {
         packages: packages,
       );
       // A generated file that is not there yet is build_runner's to write.
-      if (target == null || isGenerated(target) || File(target).existsSync()) {
+      if (target == null || isGenerated(target) || sourceIndex.exists(target)) {
         continue;
       }
 
