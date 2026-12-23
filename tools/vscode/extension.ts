@@ -101,11 +101,12 @@ export function activate(context: vscode.ExtensionContext): void {
   };
   sync();
 
-  // The project can arrive after activation — `onStartupFinished` fires on a
-  // window restored without folders, and a folder added later would otherwise
-  // leave `frx.isMonorepo` false (so: no tree, no watch, no doctor, and every
-  // `when: frx.isMonorepo` menu silently off) until the window was reloaded.
-  // It can also change or go away, and the session follows it either way.
+  // The project can arrive after activation — a command activates the
+  // extension in a window that holds none, and a folder added later would
+  // otherwise leave `frx.isMonorepo` false (so: no tree, no watch, no doctor,
+  // and every `when: frx.isMonorepo` menu silently off) until the window was
+  // reloaded. It can also change or go away, and the session follows it either
+  // way.
   context.subscriptions.push(
     vscode.workspace.onDidChangeWorkspaceFolders(() => {
       // The cached project answer was for the old set of folders.

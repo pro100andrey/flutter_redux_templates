@@ -45,8 +45,7 @@
     }
   },
   "activationEvents": [
-    "workspaceContains:**/app/lib/navigation/app_router.dart",
-    "onStartupFinished"
+    "workspaceContains:**/app/lib/navigation/app_router.dart"
   ],
   "main": "./out/extension.js",
   "contributes": {
