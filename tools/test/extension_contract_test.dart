@@ -245,7 +245,7 @@ void main() {
     // the generated type rather than a list of its own, which is this check.
     final expectations = {
       'queries.ts': ['kind: NodeKind;', 'kind: EdgeKind;', 'op: ChangeOp;'],
-      'plan_view.ts': ['Record<ChangeOp,'],
+      'plan_markdown.ts': ['Record<ChangeOp,'],
       p.join('page', 'map.ts'): ['Record<EdgeKind,'],
       'refresh.ts': ['GENERATED_SUFFIXES'],
     };
@@ -312,7 +312,7 @@ void main() {
         );
       }
     }
-    for (final reader in ['codelens.ts', 'session.ts']) {
+    for (final reader in ['codelens.ts', 'source_watcher.ts']) {
       expect(
         File(p.join(vscode.path, 'src', reader)).readAsStringSync(),
         contains('LAYOUT.'),

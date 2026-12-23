@@ -4,11 +4,9 @@ import * as assert from 'node:assert';
 import {
   applyPending,
   askWithPlan,
-  buildPlanMarkdown,
   discardPending,
-  drift,
-  summarize,
 } from '../src/plan_view';
+import { buildPlanMarkdown, drift, summarize } from '../src/plan_markdown';
 import { parseWritePlan } from '../src/queries';
 import type { WritePlan } from '../src/queries';
 

@@ -84,7 +84,7 @@ test('the scratch document is named for what it holds, not for one of two views'
 });
 
 test('the scratch document goes to workspace storage, not the shared one', () => {
-  const { scratchDir } = require('../src/flow_view');
+  const { scratchDir } = require('../src/scratch');
   const workspace = { fsPath: '/ws' };
   const global = { fsPath: '/global' };
   // Global storage is one directory for every window: a second monorepo would

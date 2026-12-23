@@ -23,6 +23,7 @@ import type { App } from '../app';
 import * as cursor from '../cursor';
 import { fail, reasonLines, warnWithOutput } from '../feedback';
 import * as frx from '../frx';
+import { drift } from '../plan_markdown';
 import * as plan from '../plan_view';
 import * as project from '../project';
 import * as queries from '../queries';
@@ -286,7 +287,7 @@ function reportApplied(
   // The plan showed them before the answer; the closing message only counts.
   const warned = logWarnings(applied?.warnings);
 
-  const changed = applied && plan.drift(shown.changes, applied.changes);
+  const changed = applied && drift(shown.changes, applied.changes);
   const also = [
     changed ? `the tree changed since the plan: ${changed}` : null,
     built ? null : 'build_runner failed',

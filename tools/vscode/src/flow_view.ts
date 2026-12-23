@@ -18,6 +18,7 @@ import * as frx from './frx';
 import * as paths from './paths';
 import * as project from './project';
 import * as queries from './queries';
+import { scratchDir } from './scratch';
 import * as ui from './ui';
 
 /**
@@ -84,15 +85,6 @@ async function _preview(context: vscode.ExtensionContext, markdown: string): Pro
   // the file changed underneath it, so ask for a re-render rather than trust
   // the watcher to have noticed before `showPreview` revealed the panel.
   await vscode.commands.executeCommand('markdown.preview.refresh');
-}
-
-/**
- * Where the scratch document goes: this workspace's storage, falling back to
- * the shared one when there is none (both views need an open monorepo, so the
- * fallback is a guard rather than a path anyone takes).
- */
-export function scratchDir(context: vscode.ExtensionContext): vscode.Uri {
-  return context.storageUri ?? context.globalStorageUri;
 }
 
 /**

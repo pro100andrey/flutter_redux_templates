@@ -6,8 +6,8 @@
   // output is a script — no `require`, no `exports`. The `.d.ts` files beside
   // it are read and never emitted, so the page's build leaves exactly one file.
   "compilerOptions": {
-    "target": "ES2021",
-    "lib": ["ES2021", "DOM", "DOM.Iterable"],
+    "target": "ES2024",
+    "lib": ["ES2024", "DOM", "DOM.Iterable"],
     "rootDir": "src/page",
     "outDir": "media/map",
     "strict": true,
