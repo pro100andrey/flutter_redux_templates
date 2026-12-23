@@ -13,7 +13,6 @@ import '../redux/app_state_source.dart';
 import '../redux/store_source.dart';
 import '../routing/routes_source.dart';
 import '../util/casing.dart';
-import '../util/exit_codes.dart';
 import '../util/generated_files.dart';
 import '../workspace/frx_workspace.dart';
 import 'rename/rename_plan.dart';
@@ -88,26 +87,16 @@ class RenameCommand extends WritingCommand {
     }
 
     final resolver = TargetResolver.of(repo);
-    final resolution = resolver.resolve(
+    final kind = resolver.resolve(
       oldName,
       forced: switch (results['kind']) {
         final String kind => ArtifactKind.values.byName(kind),
         _ => null,
       },
     );
-    if (!resolution.ok) {
-      // The resolver decides which failure is the user's usage and which is
-      // the project's shape; these are the two ways a command has of saying
-      // each.
-      if (resolution.code == exitUsage) {
-        throw AmbiguousName(resolution.error!);
-      }
-      refuse(resolution.error!);
-    }
 
     final appState = resolver.appState;
     final routes = resolver.routes;
-    final kind = resolution.kind!;
 
     // Collision guard: the new name must not already exist in that role.
     // Matches any field (not just `…State` ones) so renaming onto a framework
@@ -128,7 +117,6 @@ class RenameCommand extends WritingCommand {
     // A forced `--kind` is not checked against the wiring, so the source it
     // needs may be the one that is missing — refused the way `remove` refuses
     // it, rather than dereferenced.
-    final repoRoot = repo.root.path;
     return writePlanOf(
       kind == .substate
           ? _renameSubstate(
@@ -139,14 +127,14 @@ class RenameCommand extends WritingCommand {
                     'Could not locate app_state.dart to rename a '
                     'substate.',
                   ),
-              repoRoot,
+              repo,
             )
           : _renamePage(
               oldName,
               newName,
               routes ??
                   refuse('Could not locate app_router.dart to rename a page.'),
-              repoRoot,
+              repo,
             ),
     );
   }
@@ -157,11 +145,10 @@ class RenameCommand extends WritingCommand {
     Casing oldN,
     Casing newN,
     RoutesSource routes,
-    String repoRoot,
+    FrxWorkspace repo,
   ) {
     final oldA = PageArtifact(oldN);
     final newA = PageArtifact(newN);
-    final repo = FrxWorkspace(Directory(repoRoot));
     // The connector where the router finds it, renamed in the folder it is
     // in: one moved into `connectors/auth/` stays there under its new name.
     final oldConnector =
@@ -207,7 +194,7 @@ class RenameCommand extends WritingCommand {
 
     return RenamePlan(
       what: 'page "${oldN.pascal}" → "${newN.pascal}"',
-      repoRoot: repoRoot,
+      repo: repo,
       // The router's package and the pages'.
       declaredIn: [routes.file.path, routes.pagesDir.path],
       moves: moves,
@@ -227,7 +214,7 @@ class RenameCommand extends WritingCommand {
     Casing oldN,
     Casing newN,
     AppStateSource appState,
-    String repoRoot,
+    FrxWorkspace repo,
   ) {
     final oldA = SubstateArtifact(oldN);
     final newA = SubstateArtifact(newN);
@@ -302,13 +289,13 @@ class RenameCommand extends WritingCommand {
       // not move.
       relocation: Relocation(
         moveOf: moveOf,
-        packages: FrxWorkspace(Directory(repoRoot)).packageLibs(),
+        packages: repo.packageLibs(),
       ),
     );
 
     return RenamePlan(
       what: 'substate "${oldN.pascal}" → "${newN.pascal}"',
-      repoRoot: repoRoot,
+      repo: repo,
       declaredIn: [appState.file.path],
       moves: moves,
       rename: rename,
@@ -322,7 +309,8 @@ class RenameCommand extends WritingCommand {
       staleGenerated: staleGenerated,
       // The one string neither the token walk nor a path rule can reach: the
       // change log's label names the substate the line beside it tests.
-      afterEdits: (path, content) => StoreSource.owns(path, root: repoRoot)
+      afterEdits: (path, content) =>
+          StoreSource.owns(path, root: repo.root.path)
           ? StoreSource.relabel(content, was: oldA.field, field: newA.field)
           : content,
     );

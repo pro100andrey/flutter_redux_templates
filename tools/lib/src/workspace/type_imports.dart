@@ -41,25 +41,18 @@ abstract final class TypeImports {
   static const fastImmutableCollections =
       'package:fast_immutable_collections/fast_immutable_collections.dart';
 
-  /// `(pattern, import)` pairs, checked against every snippet.
+  /// What in a snippet asks for [fastImmutableCollections].
   ///
   /// `(Const)?` catches the `const` constructors a `--default` names
   /// (`IListConst([])`) as well as the types themselves; the trailing `\b`
   /// keeps an unrelated `IListView` from pulling the package in.
-  static final List<(RegExp, String)> _rules = [
-    (RegExp(r'\b(?:IList|IMap|ISet)(?:Const)?\b'), fastImmutableCollections),
-  ];
+  static final _asks = RegExp(r'\b(?:IList|IMap|ISet)(?:Const)?\b');
 
-  /// The imports [snippets] need between them, in [_rules] order and
-  /// de-duplicated. Nulls are skipped so a caller can pass an optional
-  /// `--default` without a branch.
-  static List<String> forAll(Iterable<String?> snippets) {
-    final present = snippets.nonNulls.toList();
-    return [
-      for (final (pattern, import) in _rules)
-        if (present.any(pattern.hasMatch)) import,
-    ];
-  }
+  /// The imports [snippets] need between them. Nulls are skipped so a caller
+  /// can pass an optional `--default` without a branch.
+  static List<String> forAll(Iterable<String?> snippets) => [
+    if (snippets.nonNulls.any(_asks.hasMatch)) fastImmutableCollections,
+  ];
 
   /// The imports a single type expression needs.
   static List<String> forType(String type) => forAll([type]);
@@ -68,40 +61,31 @@ abstract final class TypeImports {
   /// what `addImports` makes an existing `show` of it list, since a file
   /// importing the package `show IList` resolves no `ISet`.
   static Map<String, Set<String>> namesIn(Iterable<String?> snippets) {
-    final names = <String, Set<String>>{};
-    for (final snippet in snippets.nonNulls) {
-      for (final (pattern, import) in _rules) {
-        for (final match in pattern.allMatches(snippet)) {
-          names.putIfAbsent(import, () => {}).add(match[0]!);
-        }
-      }
-    }
-    return names;
+    final names = {
+      for (final snippet in snippets.nonNulls)
+        for (final match in _asks.allMatches(snippet)) match[0]!,
+    };
+    return {if (names.isNotEmpty) fastImmutableCollections: names};
   }
 
   /// What proves an import this module supplies is still needed, for the edit
   /// that takes a type *away*.
   ///
-  /// **Deliberately looser than the rule that adds it.** [_rules] answers "is
-  /// this snippet a sufficient reason to add the import", and a sufficient
-  /// condition for adding is not a necessary one for keeping: the package also
-  /// exports `IListView`, `IMapOfSets` and the rest, which the add rule's
-  /// trailing `\b` excludes and which stop compiling the moment the import
-  /// goes. Erring wide leaves an import nothing uses — a lint; erring narrow
-  /// takes one out from under live code — a build.
+  /// **Deliberately looser than [_asks].** A sufficient condition for adding
+  /// the import is not a necessary one for keeping it: the package also
+  /// exports `IListView`, `IMapOfSets` and the rest, which the trailing `\b`
+  /// there excludes and which stop compiling the moment the import goes.
+  /// Erring wide leaves an import nothing uses — a lint; erring narrow takes
+  /// one out from under live code — a build.
   ///
-  /// One registry, shared with the facade's own pruning: the same
-  /// `selectors.dart` must not get opposite answers depending on whether a
-  /// field or a whole substate was removed.
-  static final _probes = <String, RegExp>{
-    fastImmutableCollections: RegExp(r'\b(?:IList|IMap|ISet)'),
-  };
+  /// Shared with the facade's own pruning: the same `selectors.dart` must not
+  /// get opposite answers depending on whether a field or a whole substate was
+  /// removed.
+  static final _keeps = RegExp(r'\b(?:IList|IMap|ISet)');
 
   /// The probe for [uri], or null when this module does not supply it.
-  static ImportProbe? probeFor(String uri) {
-    final pattern = _probes[uri];
-    return pattern?.hasMatch;
-  }
+  static ImportProbe? probeFor(String uri) =>
+      uri == fastImmutableCollections ? _keeps.hasMatch : null;
 }
 
 /// The imports a *removed* snippet may have been the last user of, each with

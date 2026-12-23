@@ -32,7 +32,8 @@ typedef _Rewrite = ({String before, String after, int count});
 /// finds the references, what it says about them, and the two steps a move
 /// leaves behind — see [WritePlan.afterApply].
 WritePlan writePlanOf(RenamePlan plan) {
-  final repoRoot = plan.repoRoot;
+  final repo = plan.repo;
+  final repoRoot = repo.root.path;
 
   // Which files change, and how many edits in each. Off the parse tree —
   // see [RenameEdits] for what that replaced and why.
@@ -45,7 +46,6 @@ WritePlan writePlanOf(RenamePlan plan) {
   // field exactly as `lib/` does, and a rename that left `business/test`
   // naming `.connectivity` reported success over a package whose tests no
   // longer compiled.
-  final repo = FrxWorkspace(Directory(repoRoot));
   final packages = repo.packagesSeeing({
     for (final path in plan.declaredIn)
       p.split(p.relative(path, from: repoRoot)).first,
@@ -106,7 +106,7 @@ WritePlan writePlanOf(RenamePlan plan) {
       }
       console.out.writeln();
     },
-    build: (_) => plan.build,
+    build: plan.build,
     closing: '✓ Renamed. Run `dart analyze` to confirm nothing dangles.',
     afterApply: () async {
       // Pruning an emptied directory stays here: whether a folder left behind

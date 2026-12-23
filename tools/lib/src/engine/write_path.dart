@@ -29,14 +29,6 @@ import 'write_report.dart';
 /// `contract.ts` so the editor keys on the CLI's own words rather than a copy.
 const kOverwriteHint = 'Use --force to overwrite.';
 
-/// Builds the build_runner step from what was actually written.
-///
-/// A function rather than a value because the package is sometimes only known
-/// afterwards (the generic scaffolders read it off the first written file)
-/// and because `remove --kind page` needs a `clean` before its `build`, which
-/// no fixed set of fields would have expressed.
-typedef DeferredBuild = BuildStep Function(List<String> written);
-
 /// What a command intends to do, handed back rather than performed.
 ///
 /// A command builds one and stops; [runChangeset] applies it. That is what
@@ -59,7 +51,7 @@ class WritePlan {
   /// more about a plan it did not build, or knows the codegen it did not name.
   WritePlan copyWith({
     void Function()? narrate,
-    DeferredBuild? build,
+    BuildStep? build,
     List<String>? warnings,
   }) => WritePlan(
     changes: changes,
@@ -85,14 +77,16 @@ class WritePlan {
   /// order it always did.
   final void Function()? narrate;
 
-  /// The codegen step, derived from what was actually written.
+  /// The codegen step.
   ///
   /// Null takes the command's default: for one that offers `--build-runner`,
   /// `WritingCommand` generates in the package the first written file belongs
   /// to. Only a command that needs something else says so — `remove` wants a
   /// clean before the build, and the wiring commands know their package
   /// without reading it off a path.
-  final DeferredBuild? build;
+  ///
+  /// Owed only when the run writes a file.
+  final BuildStep? build;
 
   /// Replaces the written count when the command has something better to say —
   /// `add-nav` names the callback the developer still has to hook up.
@@ -293,14 +287,13 @@ Future<int> runChangeset(
     // The planned state carries the build step too, so the two states really
     // are one shape. Its outcome fields are facts, not predictions: nothing ran
     // and nothing was handed over, because nothing was applied.
-    final formattable = changes.formattable;
     console.out.writeln(
       asJson
           ? report.render(
               applied: false,
-              build: build == null || formattable.isEmpty
+              build: build == null || changes.formattable.isEmpty
                   ? null
-                  : plannedBuild(build(formattable)),
+                  : plannedBuild(build),
             )
           : notice,
     );
@@ -315,7 +308,7 @@ Future<int> runChangeset(
       batch.afterApply.add(after);
     }
     if (build != null && done.written.isNotEmpty) {
-      batch.buildSteps.add(build(done.written));
+      batch.buildSteps.add(build);
     }
     return 0;
   }
@@ -333,8 +326,7 @@ Future<int> runChangeset(
             plan.closing ?? '✓ Wrote ${transaction.written.length} file(s).',
           ),
     builds: [
-      if (build != null && transaction.written.isNotEmpty)
-        build(transaction.written),
+      if (build != null && transaction.written.isNotEmpty) build,
     ],
     buildRunner: options.buildRunner,
   );

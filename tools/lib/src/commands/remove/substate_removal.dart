@@ -66,7 +66,7 @@ Removal removeSubstate(
       // A substate lives entirely in `business`, so its deleted files (and
       // their freezed parts) are in the same package build_runner writes to —
       // incremental build handles the deletion fine.
-      build: (_) => BuildStep.build(
+      build: BuildStep.build(
         FrxWorkspace.packageRootOf(appState.file.path),
         nextHint: 'regenerate AppState (its freezed part)',
       ),

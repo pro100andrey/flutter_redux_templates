@@ -9,6 +9,7 @@ import 'package:tools/src/model/substate_artifact.dart';
 import 'package:tools/src/redux/app_state_source.dart';
 import 'package:tools/src/routing/routes_source.dart';
 import 'package:tools/src/util/casing.dart';
+import 'package:tools/src/util/refusal.dart';
 
 import 'support/temp_tree.dart';
 
@@ -152,49 +153,47 @@ class AppRouter extends RootStackRouter {
 }
 ''';
 
-    test('both sources missing → not-in-project (70)', () {
-      final r = const TargetResolver(
-        null,
-        null,
-      ).resolve(Casing.parse('log_in'));
-      expect(r.ok, isFalse);
-      expect(r.code, 70);
+    test('both sources missing → not-in-project (a refusal)', () {
+      expect(
+        () => const TargetResolver(null, null).resolve(Casing.parse('log_in')),
+        throwsA(isA<FrxRefusal>()),
+      );
     });
 
     test('a wired substate resolves to substate', () {
-      final r = TargetResolver(
+      final kind = TargetResolver(
         appStateWith(appState),
         null,
       ).resolve(Casing.parse('log_in'));
-      expect(r.ok, isTrue);
-      expect(r.kind, ArtifactKind.substate);
+      expect(kind, ArtifactKind.substate);
     });
 
-    test('a name matching neither → not wired (70)', () {
-      final r = TargetResolver(
-        appStateWith(appState),
-        null,
-      ).resolve(Casing.parse('nope'));
-      expect(r.ok, isFalse);
-      expect(r.code, 70);
+    test('a name matching neither → not wired (a refusal)', () {
+      expect(
+        () => TargetResolver(
+          appStateWith(appState),
+          null,
+        ).resolve(Casing.parse('nope')),
+        throwsA(isA<FrxRefusal>()),
+      );
     });
 
-    test('a name matching both substate and page → ambiguous (64)', () {
-      final r = TargetResolver(
-        appStateWith(appState),
-        routesWith(appRouter),
-      ).resolve(Casing.parse('log_in'));
-      expect(r.ok, isFalse);
-      expect(r.code, 64);
+    test('a name matching both substate and page → ambiguous', () {
+      expect(
+        () => TargetResolver(
+          appStateWith(appState),
+          routesWith(appRouter),
+        ).resolve(Casing.parse('log_in')),
+        throwsA(isA<AmbiguousName>()),
+      );
     });
 
     test('--kind forces the kind without checking wiring', () {
-      final r = TargetResolver(
+      final kind = TargetResolver(
         appStateWith(appState),
         null,
       ).resolve(Casing.parse('whatever'), forced: ArtifactKind.page);
-      expect(r.ok, isTrue);
-      expect(r.kind, ArtifactKind.page);
+      expect(kind, ArtifactKind.page);
     });
   });
 }

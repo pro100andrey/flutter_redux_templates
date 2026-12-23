@@ -158,7 +158,7 @@ class AddSubstateCommand extends WritingCommand {
           'Substate "${name.pascal}"  '
           '(field: ${a.field}, type: ${a.stateType}, kind: ${kind.name})',
       narrate: wiring.narrate,
-      build: (_) => BuildStep.build(
+      build: BuildStep.build(
         FrxWorkspace.packageRootOf(source.file.path),
         nextHint: 'generate the freezed part for the new state',
       ),

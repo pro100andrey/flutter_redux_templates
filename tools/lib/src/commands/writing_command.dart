@@ -194,11 +194,10 @@ abstract class WritingCommand extends Command<int> with NameArg {
   /// What every command that only writes new files wants, and what three of
   /// them had each spelled out below a [WriteFlags.buildRunner] that already
   /// said it — one fact declared twice per command.
-  static BuildStep _generateWhatWasWritten(List<String> written) =>
-      BuildStep.build(
-        FrxWorkspace.packageRootOf(written.first),
-        nextHint: 'generate code',
-      );
+  static BuildStep _generateIn(String written) => BuildStep.build(
+    FrxWorkspace.packageRootOf(written),
+    nextHint: 'generate code',
+  );
 
   /// Refuses the command, naming what the user has to change.
   ///
@@ -255,10 +254,14 @@ abstract class WritingCommand extends Command<int> with NameArg {
     // up. Around the plan and no further: a listing is a snapshot, and
     // applying the plan is a write.
     final plan = await inSourceIndex(() => planFor(repo, results));
+    final written = plan.changes.formattable.firstOrNull;
     return runChangeset(
       plan.copyWith(
         build:
-            plan.build ?? (flags.buildRunner ? _generateWhatWasWritten : null),
+            plan.build ??
+            (flags.buildRunner && written != null
+                ? _generateIn(written)
+                : null),
       ),
       _optionsFor(results),
       repoRoot: repo.root,

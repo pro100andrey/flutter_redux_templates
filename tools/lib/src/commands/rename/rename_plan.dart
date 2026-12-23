@@ -1,5 +1,6 @@
 import '../../ast/rename_edits.dart';
 import '../../engine/build_step.dart';
+import '../../workspace/frx_workspace.dart';
 
 /// A planned file move.
 typedef Move = ({String from, String to});
@@ -15,7 +16,7 @@ typedef Move = ({String from, String to});
 class RenamePlan {
   const RenamePlan({
     required this.what,
-    required this.repoRoot,
+    required this.repo,
     required this.declaredIn,
     required this.moves,
     required this.rename,
@@ -28,8 +29,8 @@ class RenamePlan {
   /// The headline — `substate "Old" → "New"`.
   final String what;
 
-  /// The monorepo root the sweep and the report are anchored on.
-  final String repoRoot;
+  /// The monorepo the sweep and the report are anchored on.
+  final FrxWorkspace repo;
 
   /// Paths inside the packages that declare the renamed artifact — `AppState`
   /// for a substate, the router and the pages for a page. The sweep covers

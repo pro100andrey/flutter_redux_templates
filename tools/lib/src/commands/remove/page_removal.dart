@@ -73,7 +73,7 @@ Removal removePage(Casing name, RoutesSource routes, FrxWorkspace repo) {
       warnings: unwire.warnings,
       closing: '✓ Removed page "${name.pascal}".',
       // The deleted page lives in `ui`, but build_runner runs in `app`.
-      build: (_) => BuildStep.cleanBuild(
+      build: BuildStep.cleanBuild(
         routes.appPackageRoot.path,
         nextHint: 'regenerate the router (drop the ${a.routeType} class)',
       ),

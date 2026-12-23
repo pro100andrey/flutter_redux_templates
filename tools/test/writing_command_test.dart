@@ -493,8 +493,8 @@ class _Codegen extends WritingCommand {
     return WritePlan(
       changes: Changeset([WriteFile(target, '// needs generating\n')]),
       header: 'Codegen "thing"',
-      build: (written) => BuildStep.build(
-        FrxWorkspace.packageRootOf(written.first),
+      build: BuildStep.build(
+        FrxWorkspace.packageRootOf(target),
         nextHint: 'generate code',
       ),
     );

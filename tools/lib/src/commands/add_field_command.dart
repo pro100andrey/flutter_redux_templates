@@ -276,7 +276,7 @@ class AddFieldCommand extends WritingCommand {
         }
       },
       warnings: warnings,
-      build: (_) => BuildStep.build(
+      build: BuildStep.build(
         FrxWorkspace.packageRootOf(stateFile.path),
         nextHint: 'regenerate the freezed part for the field',
       ),

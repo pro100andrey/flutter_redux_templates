@@ -160,7 +160,7 @@ mixin FieldRemoval on WritingCommand {
         // The freezed part still declares the field in `copyWith` and `==`, so
         // the state does not compile until it is regenerated. Same package as
         // `add-field`'s, and an incremental build handles it.
-        build: (_) => BuildStep.build(
+        build: BuildStep.build(
           FrxWorkspace.packageRootOf(stateFile.path),
           nextHint: 'regenerate the freezed part without the field',
         ),

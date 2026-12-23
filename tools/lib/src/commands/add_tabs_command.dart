@@ -108,7 +108,7 @@ class AddTabsCommand extends WritingCommand {
           '(route: $shellRoute, path: $shellPath, '
           'tabs: ${tabArtifacts.map((t) => t.name.pascal).join(', ')})',
       narrate: wiring.narrate,
-      build: (_) => BuildStep.build(
+      build: BuildStep.build(
         source.appPackageRoot.path,
         nextHint: 'generate the route classes',
       ),

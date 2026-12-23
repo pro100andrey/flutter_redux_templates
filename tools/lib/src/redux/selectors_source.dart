@@ -256,15 +256,12 @@ class SelectorsSource extends FileSource {
   /// `unused_import`. Relative model imports are folder-scoped instead (see
   /// [unwire]).
   ///
-  /// Asked of [TypeImports] rather than restated here. It was restated, and the
-  /// two copies drifted the moment the second one was written: this file's
-  /// pattern dropped the trailing `\b` so `IListConst` and `IMapOfSets` keep
-  /// the import alive, the other kept it, and the same `selectors.dart` then
-  /// got opposite answers depending on whether a field or a whole substate was
-  /// removed. A new shared import needs one entry, in [TypeImports].
+  /// Asked of [TypeImports] rather than restated here, so removing a field and
+  /// removing a whole substate cannot get opposite answers.
   static final Map<String, ImportProbe> _sharedImportProbes = {
-    for (final uri in [TypeImports.fastImmutableCollections])
-      uri: ?TypeImports.probeFor(uri),
+    TypeImports.fastImmutableCollections: TypeImports.probeFor(
+      TypeImports.fastImmutableCollections,
+    )!,
   };
 
   /// Removes the getter [getterName] from [selectorType], the methods derived

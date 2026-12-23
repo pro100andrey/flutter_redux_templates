@@ -139,7 +139,7 @@ class AddPageCommand extends WritingCommand {
       // A public route the guard's set could not take is a page left behind
       // the login — said where `--json` carries it too.
       warnings: wire.warnings,
-      build: (_) => BuildStep.build(
+      build: BuildStep.build(
         source.appPackageRoot.path,
         nextHint: 'generate the $routeType class',
       ),

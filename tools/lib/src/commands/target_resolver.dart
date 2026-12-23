@@ -8,7 +8,6 @@ import '../model/substate_artifact.dart';
 import '../redux/app_state_source.dart';
 import '../routing/routes_source.dart';
 import '../util/casing.dart';
-import '../util/exit_codes.dart';
 import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 
@@ -25,28 +24,13 @@ class AmbiguousName extends UsageException {
   AmbiguousName(String message) : super(message, '');
 }
 
-/// The result of resolving a name to a [ArtifactKind]: either a [kind], or an
-/// [error] message paired with the exit [code] the command should return —
-/// [exitUsage] or [exitFailure].
-class Resolution {
-  const Resolution.resolved(this.kind) : error = null, code = 0;
-  const Resolution.failure(this.error, this.code) : kind = null;
-
-  final ArtifactKind? kind;
-  final String? error;
-  final int code;
-
-  bool get ok => kind != null;
-}
-
 /// Locates the wiring sources and decides whether a name is a substate or a
 /// page — the shared front half of `remove` and `rename`.
 ///
 /// Each source is located independently (a repo missing one file can still
 /// operate on the other kind); the sources are then exposed for the command's
 /// own work while [resolve] answers the substate-vs-page question uniformly,
-/// including the "matches both" ([exitUsage]) and "nothing wired"
-/// ([exitFailure]) cases.
+/// refusing a name that matches both or neither.
 class TargetResolver {
   const TargetResolver(this.appState, this.routes, {this._origin});
 
@@ -114,27 +98,26 @@ class TargetResolver {
 
   /// Resolves [name] to a kind. [forced] (`--kind`, parsed by the command)
   /// overrides auto-detection; otherwise a name matching both kinds is
-  /// ambiguous ([exitUsage]) and a name matching neither is not wired
-  /// ([exitFailure]).
-  Resolution resolve(Casing name, {ArtifactKind? forced}) {
+  /// ambiguous ([AmbiguousName]) and a name matching neither is not wired
+  /// ([FrxRefusal]).
+  ArtifactKind resolve(Casing name, {ArtifactKind? forced}) {
     if (appState == null && routes == null) {
-      return Resolution.failure(nothingWired(name), exitFailure);
+      throw FrxRefusal(nothingWired(name));
     }
     if (forced != null) {
-      return Resolution.resolved(forced);
+      return forced;
     }
 
     return switch ((isSubstate(name), isPage(name))) {
-      (true, true) => Resolution.failure(
+      (true, true) => throw AmbiguousName(
         '"${name.pascal}" matches both a substate '
         '(${SubstateArtifact(name).field}) '
         'and a page (${PageArtifact(name).routeType}). '
         'Disambiguate with --kind substate|page.',
-        exitUsage,
       ),
-      (true, false) => const Resolution.resolved(ArtifactKind.substate),
-      (false, true) => const Resolution.resolved(ArtifactKind.page),
-      (false, false) => Resolution.failure(nothingWired(name), exitFailure),
+      (true, false) => .substate,
+      (false, true) => .page,
+      (false, false) => throw FrxRefusal(nothingWired(name)),
     };
   }
 
