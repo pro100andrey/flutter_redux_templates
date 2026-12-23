@@ -25,6 +25,7 @@ import * as vscode from 'vscode';
 
 import type { App } from './app';
 import * as config from './config';
+import { fail, warnWithOutput } from './feedback';
 import * as frx from './frx';
 import type { Invocation, RunResult } from './frx';
 import * as queries from './queries';
@@ -88,7 +89,7 @@ export async function runScaffold(opts: ScaffoldOptions): Promise<Written | null
   // applied changeset is still printed: that is a write, with a build to report.
   if (!plan?.applied) {
     if (res.code !== 0) {
-      ui.fail(res);
+      fail(res);
     } else {
       frx.output().show(true);
       vscode.window.showWarningMessage(
@@ -125,9 +126,7 @@ function sayWarnings(warnings: readonly string[] | undefined): void {
   const count = logWarnings(warnings);
   if (count === 0) return;
   const summary = count === 1 ? warnings![0] : `${count} warnings — see the FRX output.`;
-  void vscode.window.showWarningMessage(`FRX: ${summary}`, 'Show output').then((pick) => {
-    if (pick) frx.output().show(true);
-  });
+  warnWithOutput(`FRX: ${summary}`);
 }
 
 /** Whether [command] has a build step — takes `-b` (off the CLI's own parsers). */
@@ -221,11 +220,7 @@ export function sayDone(did: string, written: Written): void {
       vscode.window.showInformationMessage(`FRX: ${did}.`);
       return;
     case 'failed':
-      void vscode.window
-        .showWarningMessage(`FRX: ${did}, but build_runner failed — see the FRX output.`, 'Show output')
-        .then((pick) => {
-          if (pick) frx.output().show(true);
-        });
+      warnWithOutput(`FRX: ${did}, but build_runner failed — see the FRX output.`);
   }
 }
 

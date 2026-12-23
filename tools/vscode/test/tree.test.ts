@@ -4,6 +4,7 @@ import * as assert from 'node:assert';
 import frx = require('../src/frx');
 import queries = require('../src/queries');
 import tree = require('../src/tree');
+import feedback = require('../src/feedback');
 import { GraphStore } from '../src/graph_store';
 import type { AppGraph, GraphNode } from '../src/queries';
 
@@ -269,7 +270,7 @@ test('empty groups say so; an unreadable CLI says something else', async () => {
 });
 
 test('selectionAt: 1-based from frx becomes 0-based for the API', () => {
-  const sel = tree.selectionAt({ line: 69, column: 15 }) as any;
+  const sel = feedback.selectionAt({ line: 69, column: 15 }) as any;
   assert.strictEqual(sel.selection.start.line, 68);
   assert.strictEqual(sel.selection.start.character, 14);
   assert.strictEqual(sel.selection.end.line, 68, 'a caret, not a range');
@@ -277,12 +278,12 @@ test('selectionAt: 1-based from frx becomes 0-based for the API', () => {
 
 test('selectionAt: no position means open the file at its top', () => {
   // An action's file *is* the action — there is nothing to scroll to.
-  assert.strictEqual(tree.selectionAt({}), undefined);
-  assert.strictEqual(tree.selectionAt({ line: 0 }), undefined);
+  assert.strictEqual(feedback.selectionAt({}), undefined);
+  assert.strictEqual(feedback.selectionAt({ line: 0 }), undefined);
 });
 
 test('selectionAt: a line without a column lands at its start, not off it', () => {
-  const sel = tree.selectionAt({ line: 3 }) as any;
+  const sel = feedback.selectionAt({ line: 3 }) as any;
   assert.strictEqual(sel.selection.start.character, 0);
 });
 

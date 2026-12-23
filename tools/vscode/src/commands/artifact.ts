@@ -21,6 +21,7 @@ import * as vscode from 'vscode';
 
 import type { App } from '../app';
 import * as cursor from '../cursor';
+import { fail, reasonLines, warnWithOutput } from '../feedback';
 import * as frx from '../frx';
 import * as plan from '../plan_view';
 import * as project from '../project';
@@ -231,12 +232,12 @@ async function previewAndApply(app: App, target: project.Target, d: Destructive)
   // Not found (exit 70) or another failure — surface the message, don't confirm.
   if (preview.code !== 0) {
     frx.output().show(true);
-    const msg = ui.reasonLines(preview).pop();
+    const msg = reasonLines(preview).pop();
     vscode.window.showWarningMessage(`FRX: ${msg || `nothing to do for ${d.heading}.`}`);
     return;
   }
   const planned = queries.parseWritePlan(preview.stdout);
-  if (!planned) return ui.fail(preview);
+  if (!planned) return fail(preview);
 
   // The document carries the plan and what the CLI warned about — a tab
   // shell's children left in place. The chip only asks.
@@ -261,7 +262,7 @@ async function previewAndApply(app: App, target: project.Target, d: Destructive)
   // A build that fails after the apply exits non-zero over an applied
   // changeset: the change happened, and is reported with the failure.
   const applied = queries.parseWritePlan(res.stdout);
-  if (res.code !== 0 && !applied?.applied) return ui.fail(res);
+  if (res.code !== 0 && !applied?.applied) return fail(res);
   reportApplied(applied, planned, d.did, res.code === 0);
   app.refresh();
 }
@@ -295,9 +296,5 @@ function reportApplied(
     vscode.window.showInformationMessage(`FRX: ${did}.`);
     return;
   }
-  void vscode.window
-    .showWarningMessage(`FRX: ${did} — ${also.join('; ')}.`, 'Show output')
-    .then((pick) => {
-      if (pick) frx.output().show(true);
-    });
+  warnWithOutput(`FRX: ${did} — ${also.join('; ')}.`);
 }

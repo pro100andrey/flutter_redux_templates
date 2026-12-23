@@ -6,12 +6,12 @@
 import * as vscode from 'vscode';
 
 import * as diag from './diagnostics';
+import { fail } from './feedback';
 import * as frx from './frx';
 import { EXIT } from './generated/contract';
 import * as project from './project';
 import * as queries from './queries';
 import type { DoctorFinding } from './queries';
-import * as ui from './ui';
 
 export class FrxDoctor {
   private readonly _collection: vscode.DiagnosticCollection;
@@ -142,34 +142,31 @@ export class FrxDoctor {
    * otherwise repair the one being edited and then re-audit the other.
    */
   async run(): Promise<void> {
-    const target = await project.resolveTarget(this._context, this._root);
-    if (!target) return;
-    const { inv, targetDir } = target;
-
-    const res = await frx.runWithProgress('FRX: doctor…', inv, ['doctor', '--root', targetDir], targetDir);
+    const res = await this._command('FRX: doctor…', []);
+    if (!res) return;
     frx.output().show(true); // findings streamed here; exit 1 just means "issues found"
-    if (couldNotAudit(res.code)) ui.fail(res);
+    if (couldNotAudit(res.code)) fail(res);
     this._onChange(); // mirror the same findings into the Problems panel
   }
 
   /** Run `frx doctor --fix` (from a Problems-panel quick-fix), then re-audit — see [run] for which project. */
   async fix(): Promise<void> {
-    const target = await project.resolveTarget(this._context, this._root);
-    if (!target) return;
-    const { inv, targetDir } = target;
-
-    const res = await frx.runWithProgress(
-      'FRX: doctor --fix…',
-      inv,
-      ['doctor', '--fix', '--root', targetDir],
-      targetDir,
-    );
+    const res = await this._command('FRX: doctor --fix…', ['--fix']);
+    if (!res) return;
     if (couldNotAudit(res.code)) {
-      ui.fail(res);
+      fail(res);
       return;
     }
     vscode.window.showInformationMessage('FRX: doctor --fix applied.');
     this._onChange(); // re-audit: cleared findings drop out of the Problems panel
+  }
+
+  /** `frx doctor` with [flags], on this audit's project; undefined when it cannot be run. */
+  private async _command(title: string, flags: string[]): Promise<frx.RunResult | undefined> {
+    const target = await project.resolveTarget(this._context, this._root);
+    if (!target) return;
+    const { inv, targetDir } = target;
+    return frx.runWithProgress(title, inv, ['doctor', ...flags, '--root', targetDir], targetDir);
   }
 }
 

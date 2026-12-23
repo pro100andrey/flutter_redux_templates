@@ -7,6 +7,7 @@ import * as vscode from 'vscode';
 import { KINDS, LAYOUT, PACKAGES, type Kind, type PackageDir } from '../generated/contract';
 
 import type { App } from '../app';
+import { open } from '../feedback';
 import * as project from '../project';
 import * as queries from '../queries';
 import * as scaffold from '../scaffold';
@@ -76,7 +77,7 @@ export async function addSubstate(app: App): Promise<void> {
   if (!written) return;
 
   // The state model is the substate file you edit next.
-  await ui.open(queries.writtenFile(written.plan, LAYOUT.stateSuffix));
+  await open(queries.writtenFile(written.plan, LAYOUT.stateSuffix));
   scaffold.sayDone(`created substate "${name}"`, written);
 }
 
@@ -111,7 +112,7 @@ export async function addPage(app: App): Promise<void> {
   if (!written) return;
 
   // The page (ui) is the dumb widget you flesh out first; open it.
-  await ui.open(queries.writtenFile(written.plan, LAYOUT.pageSuffix));
+  await open(queries.writtenFile(written.plan, LAYOUT.pageSuffix));
   scaffold.sayDone(`created page "${name}"`, written);
 }
 
@@ -203,7 +204,7 @@ export async function addAction(app: App, presetState?: string, root?: string): 
   });
   if (!written) return;
 
-  await ui.open(queries.writtenFile(written.plan, '_action.dart'));
+  await open(queries.writtenFile(written.plan, '_action.dart'));
   scaffold.sayDone(`created action ${name}`, written);
 }
 
@@ -280,7 +281,7 @@ export async function addField(app: App, presetState?: string, root?: string): P
   });
   if (!written) return;
   // The setter, when one was asked for; the state file is only edited.
-  await ui.open(queries.writtenFile(written.plan, '_action.dart'));
+  await open(queries.writtenFile(written.plan, '_action.dart'));
   scaffold.sayDone(`added field to "${state}"`, written);
 }
 
@@ -356,7 +357,7 @@ export async function addTabs(app: App): Promise<void> {
   if (!written) return;
 
   // The first tab page is the one to flesh out.
-  await ui.open(queries.writtenFile(written.plan, LAYOUT.pageSuffix));
+  await open(queries.writtenFile(written.plan, LAYOUT.pageSuffix));
   scaffold.sayDone(`created tabs "${name}"`, written);
 }
 
@@ -570,6 +571,6 @@ async function runSimpleScaffold(app: App, spec: ScaffoldSpec): Promise<void> {
   });
   if (!written) return;
 
-  await ui.open(queries.writtenFile(written.plan, spec.open));
+  await open(queries.writtenFile(written.plan, spec.open));
   scaffold.sayDone(`created ${name}`, written);
 }

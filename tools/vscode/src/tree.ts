@@ -14,6 +14,7 @@ import * as fs from 'fs';
 import * as vscode from 'vscode';
 
 import { pushInto } from './collections';
+import { selectionAt } from './feedback';
 import type { NodeKind } from './generated/contract';
 import type { GraphStore } from './graph_store';
 import type { AppGraph, GraphNode } from './queries';
@@ -262,22 +263,6 @@ export class FrxTreeProvider implements vscode.TreeDataProvider<FrxTreeItem> {
       arguments: [uri, selectionAt(n)],
     };
   }
-}
-
-/**
- * `vscode.open` options that put the cursor on the declaration, or undefined
- * when the node names no position (the file *is* the artifact — an action, a
- * page connector — and its top is the right landing).
- *
- * frx counts lines and columns from 1, the way an editor shows them; the API
- * counts from 0.
- */
-export function selectionAt(
-  n: Pick<GraphNode, 'line' | 'column'>,
-): vscode.TextDocumentShowOptions | undefined {
-  if (!n.line) return undefined;
-  const at = new vscode.Position(n.line - 1, Math.max(0, (n.column ?? 1) - 1));
-  return { selection: new vscode.Range(at, at) };
 }
 
 /**

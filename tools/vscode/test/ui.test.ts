@@ -5,6 +5,7 @@ import frx = require('../src/frx');
 import project = require('../src/project');
 import queries = require('../src/queries');
 import ui = require('../src/ui');
+import feedback = require('../src/feedback');
 import type { AppGraph } from '../src/queries';
 
 /** A graph holding [nodes], the rest empty — what the pickers read. */
@@ -285,14 +286,14 @@ test('reasonLines: a usage error is its reason, not the usage block after it', (
     'Run "frx help" to see global options.',
     '',
   ].join('\n');
-  assert.deepStrictEqual(ui.reasonLines({ code: 64, stdout: '', stderr }), [
+  assert.deepStrictEqual(feedback.reasonLines({ code: 64, stdout: '', stderr }), [
     '"registration" is both a substate and a page. Disambiguate with --kind substate|page.',
   ]);
 });
 
 test('reasonLines: any other failure keeps its lines, last the most telling', () => {
   const stderr = '  applying…\n✗ Substate "cart" not found.\n';
-  assert.deepStrictEqual(ui.reasonLines({ code: 70, stdout: '', stderr }), ['applying…', '✗ Substate "cart" not found.']);
-  assert.deepStrictEqual(ui.reasonLines({ code: 70, stdout: 'only stdout\n', stderr: '' }), ['only stdout']);
-  assert.deepStrictEqual(ui.reasonLines({ code: 1, stdout: '', stderr: '' }), []);
+  assert.deepStrictEqual(feedback.reasonLines({ code: 70, stdout: '', stderr }), ['applying…', '✗ Substate "cart" not found.']);
+  assert.deepStrictEqual(feedback.reasonLines({ code: 70, stdout: 'only stdout\n', stderr: '' }), ['only stdout']);
+  assert.deepStrictEqual(feedback.reasonLines({ code: 1, stdout: '', stderr: '' }), []);
 });

@@ -56,7 +56,8 @@ import type {
   Relation,
   Side,
 } from './page/picture';
-import { OWNED_KINDS, actionLabel, ownedBySubstate, selectionAt } from './tree';
+import { selectionAt } from './feedback';
+import { OWNED_KINDS, actionLabel, ownedBySubstate } from './tree';
 
 export type { Picture, PictureNode } from './page/picture';
 

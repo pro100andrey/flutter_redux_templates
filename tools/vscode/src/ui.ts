@@ -1,15 +1,12 @@
-// The extension's shared user-interaction helpers: the prompts, pickers,
-// confirmations and error surfacing every command repeats. Command code composes
-// these instead of re-writing the same input boxes and error dialogs. Which
-// project and which frx a command acts with is project.ts. Knows nothing about
-// the settings or the extension's mutable state (watch, tree) — the two settings
-// it used to read went with the confirmation helper and the open-after-create
-// gate.
+// What the extension asks the user: the prompts, pickers and confirmations every
+// command repeats. Command code composes these instead of re-writing the same
+// input boxes. What it tells them afterwards is feedback.ts; which project and
+// which frx a command acts with is project.ts. Knows nothing about the settings
+// or the extension's mutable state (watch, tree).
 import * as vscode from 'vscode';
 
 import { KINDS, LAYOUT } from './generated/contract';
-import * as frx from './frx';
-import type { Invocation, RunResult } from './frx';
+import type { Invocation } from './frx';
 import * as queries from './queries';
 import type { AppGraph, GraphNode } from './queries';
 
@@ -315,50 +312,8 @@ function dirError(value: string, existing: readonly string[] = []): string | und
     : 'Use a single lower_snake_case folder name.';
 }
 
-/**
- * Open a file frx created.
- *
- * Unconditional: if you scaffolded it, you are about to edit it. The setting
- * that used to gate this described a fork nobody took.
- */
-export async function open(file: string | null | undefined): Promise<void> {
-  if (!file) return;
-  try {
-    const doc = await vscode.workspace.openTextDocument(file);
-    await vscode.window.showTextDocument(doc, { preview: false });
-  } catch {
-    /* non-fatal */
-  }
-}
-
-/** Report a failed run, surfacing the output channel. */
-export function fail(res: RunResult): void {
-  frx.output().show(true);
-  const detail = reasonLines(res).slice(-3).join(' ');
-  vscode.window.showErrorMessage(`FRX failed (exit ${res.code}). ${detail}`.trim());
-}
-
-/**
- * The lines of a failed run's output that say why, last the most telling.
- *
- * Not simply the last lines. A usage error prints its reason, a blank line,
- * and then the usage block `package:args` appends — `Usage: frx rename …`,
- * the options, and `Run "frx help" to see global options.` — so the last line,
- * which is all a message has room for, was that footer: a rename refused as
- * ambiguous said only to run `frx help`. So when there is a usage block the
- * reason is the paragraph before it, and a footer on its own is dropped too.
- */
-export function reasonLines(res: RunResult): string[] {
-  const lines = (res.stderr || res.stdout || '').split('\n').map((l) => l.trim());
-  let said = lines;
-  const usage = lines.findIndex((l) => l.startsWith('Usage: '));
-  if (usage >= 0) {
-    const start = lines.findIndex((l) => l !== '');
-    const end = lines.indexOf('', start);
-    said = lines.slice(start, end >= 0 && end < usage ? end : usage);
-  }
-  return said.filter((l) => l !== '' && !/^Run ".+ help" to see/.test(l));
-}
+/** Order-independent identity of a selection, for recognising an echo. */
+const keyOf = (names: readonly string[]): string => [...names].sort().join(',');
 
 /**
  * Multi-select over the action mixins, resolving conflicts as you pick.
@@ -382,9 +337,6 @@ export function reasonLines(res: RunResult): string[] {
  * Returns the chosen names, `[]` for none, or undefined when cancelled — the
  * three outcomes a caller has to tell apart.
  */
-/** Order-independent identity of a selection, for recognising an echo. */
-const keyOf = (names: readonly string[]): string => [...names].sort().join(',');
-
 export async function pickMixins(
   inv: Invocation,
   root: string,
