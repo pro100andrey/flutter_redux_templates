@@ -46,6 +46,11 @@ the lines that add the folder to your user `PATH` without disturbing its other
 entries); `FRX_DOWNLOAD_BASE` points it at an internal mirror of the release
 assets.
 
+`frx --version` names the build and not only the release —
+`frx 0.4.0 (678d5db, 2026-09-27)`, the commit and its date. A binary compiled
+over uncommitted source says `678d5db+changes`; one from `dart install` or
+`dart run` says `unstamped build`.
+
 Working **on** frx — building it from this checkout, the task runner, the
 architecture and the tests — is in [CONTRIBUTING.md](CONTRIBUTING.md).
 
@@ -897,6 +902,7 @@ field it holds.
 
 | Finding | Fixable |
 | --- | --- |
+| This frx is not the version `.frxrc` pins — said first, and the `docs/flows/` and `.claude/skills/` checks are skipped | — |
 | A substate in `AppState` with no state file — an emptied folder `AppState` still composes included | — |
 | A substate's state file with no generated part | `build_runner` |
 | A folder with a state file `AppState` composes neither by field name nor by type — wire it back, or `frx remove <x> --kind substate` | — |
@@ -1377,6 +1383,7 @@ Drop a `.frxrc` JSON at the repo root to set the house style once:
 
 ```json
 {
+  "frx": "0.4.0",
   "buildRunner": true,
   "format": true,
   "substateKind": "table",
@@ -1384,7 +1391,7 @@ Drop a `.frxrc` JSON at the repo root to set the house style once:
 }
 ```
 
-Each value is applied only when the command accepts that flag and you didn't
+Each flag's value is applied only when the command accepts that flag and you didn't
 pass it — **an explicit CLI flag always wins** — and to every command frx runs,
 each intent of a `batch` and the line `new` builds included. Either spelling
 counts as passing it, so `--no-build-runner` beats `"buildRunner": true` as `-b`
@@ -1394,6 +1401,14 @@ given more than once, `.frxrc` is read from the last, the one the command
 uses. A malformed `.frxrc` is warned about and ignored (it can never break the
 CLI).
 
-`placement` is the exception to that: it is not a flag but a per-rule opt-out for
-the audit's [placement findings](#placement-findings), read straight by `doctor`.
-A rule not named there is on.
+Two keys are not flags, and the audit reads them itself. `placement` is a
+per-rule opt-out for the [placement findings](#placement-findings); a rule not
+named there is on.
+
+`frx` is the version the project is kept with. `docs/flows/` and
+`.claude/skills/` are written the way one version words them, so two machines
+with two versions each find the other's files stale and rewrite them. Under a
+version other than the pinned one `doctor` says so first, exits 1 and leaves
+those files unjudged, and a write leaves `docs/flows/` alone. To move a project:
+upgrade, change the pin, `frx doctor --fix`. The version is matched exactly; with
+no `frx` key nothing is checked.

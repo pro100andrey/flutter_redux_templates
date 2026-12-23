@@ -214,7 +214,8 @@ house style once — `{"buildRunner": true, "format": true, "substateKind": "tab
 Each value is applied only when the command accepts that flag and you didn't pass
 it; an explicit CLI flag always wins. A `"placement"` block is the exception —
 not a flag, but a [per-rule opt-out](tools/README.md#placement-findings) for the
-audit's placement warnings.
+audit's placement warnings. So is `"frx": "0.4.0"`, the version the project is
+kept with: `frx doctor` says when another one is running.
 
 ### VS Code extension
 

@@ -15,6 +15,7 @@ import '../util/console.dart';
 /// Recognized keys (all optional):
 /// ```json
 /// {
+///   "frx": "0.4.0",           // the version this project is kept with
 ///   "buildRunner": true,      // default -b on codegen scaffolders
 ///   "format": true,           // default --format
 ///   "substateKind": "table",  // default --kind for add-substate
@@ -25,6 +26,8 @@ import '../util/console.dart';
 /// ```
 class FrxConfig {
   const FrxConfig({
+    this.path,
+    this.frx,
     this.buildRunner,
     this.format,
     this.substateKind,
@@ -42,6 +45,9 @@ class FrxConfig {
     try {
       final json = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
       return FrxConfig(
+        path: file.path,
+        // `v0.4.0` is how the release's tag spells it.
+        frx: (json['frx'] as String?)?.replaceFirst(RegExp('^v'), ''),
         buildRunner: json['buildRunner'] as bool?,
         format: json['format'] as bool?,
         substateKind: json['substateKind'] as String?,
@@ -56,6 +62,24 @@ class FrxConfig {
       return const FrxConfig();
     }
   }
+
+  /// The file this was read from, or null when there is none.
+  final String? path;
+
+  /// The frx version this project is kept with, or null when it names none.
+  ///
+  /// Not a flag either, so [applyTo] leaves it alone. `docs/flows/` and
+  /// `.claude/skills/` are functions of the frx that wrote them, so two
+  /// machines with two versions each find the other's files stale and rewrite
+  /// them. See [isPinnedElsewhere].
+  final String? frx;
+
+  /// Whether the project names a version and [running] is not it.
+  ///
+  /// Compared as written: a pin is one version, not a range. A range would
+  /// admit two versions that generate different files, which is the
+  /// disagreement it is there to end.
+  bool isPinnedElsewhere(String running) => frx != null && frx != running;
 
   final bool? buildRunner;
   final bool? format;

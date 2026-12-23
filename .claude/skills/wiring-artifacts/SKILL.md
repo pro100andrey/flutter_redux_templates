@@ -100,7 +100,9 @@ applied here. Each command's own skill carries the rules for its artifact.
 
 A `.frxrc` at the repo root sets the house style once — `buildRunner`, `format`,
 `substateKind`, and a `placement` block that silences an audit rule by id. An
-explicit flag always wins.
+explicit flag always wins. `"frx"` pins the version the project is kept with:
+when `frx doctor` opens with another one running, get that version rather than
+regenerating what it wrote.
 
 ## Orientation
 

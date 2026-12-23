@@ -22,12 +22,14 @@ library;
 
 import '../ast/source_index.dart';
 import '../skills/skill_gen.dart';
+import '../util/version.dart';
 import '../workspace/frx_workspace.dart';
 import 'checks/action_mixin_order.dart';
 import 'checks/agent_hooks.dart';
 import 'checks/dangling_imports.dart';
 import 'checks/derived_artifacts.dart';
 import 'checks/duplicate_selectors.dart';
+import 'checks/frx_pin.dart';
 import 'checks/generated_parts.dart';
 import 'checks/placement.dart';
 import 'checks/process_state.dart';
@@ -42,6 +44,7 @@ export 'checks/agent_hooks.dart';
 export 'checks/dangling_imports.dart';
 export 'checks/derived_artifacts.dart';
 export 'checks/duplicate_selectors.dart';
+export 'checks/frx_pin.dart';
 export 'checks/generated_parts.dart';
 export 'checks/placement.dart';
 export 'checks/process_state.dart';
@@ -52,7 +55,12 @@ export 'checks/substates.dart';
 
 /// One audit check: what it is called, and what it reports.
 class Check {
-  const Check(this.id, this.run, {this.needsProcessState = false});
+  const Check(
+    this.id,
+    this.run, {
+    this.needsProcessState = false,
+    this.comparesOwnOutput = false,
+  });
 
   /// Stable, kebab-case. Not emitted in `--json` — findings carry the `.frxrc`
   /// rule id, which is a different and finer thing — but it is how a test names
@@ -66,6 +74,14 @@ class Check {
   /// it was true.
   final bool needsProcessState;
 
+  /// Whether this check holds files a frx wrote against what this one writes.
+  ///
+  /// The answer is about the project only when this is the frx the project is
+  /// kept with. Under any other it is a difference between two versions of
+  /// frx, reported as the project's error and repaired by undoing the other
+  /// machine's work.
+  final bool comparesOwnOutput;
+
   final void Function(FrxWorkspace repo, List<Finding> into) run;
 }
 
@@ -75,7 +91,9 @@ class Check {
 /// what this frx renders, and rendering takes the commands — which sit above
 /// the audit, so the caller that holds them hands the rendering in.
 List<Check> auditChecks(SkillGen skills) => [
-  // First so its finding is read first, not because ordering protects it: a
+  // Ahead of everything: which frx is asking decides how the rest reads.
+  const Check('frx-pin', checkFrxPin),
+  // Early so its finding is read early, not because ordering protects it: a
   // file that is not valid UTF-8 makes `readAsStringSync` throw in whichever
   // check reaches it, and what keeps that from taking the audit down is the
   // per-check guard in [audit], not this position. The first version of this
@@ -87,12 +105,16 @@ List<Check> auditChecks(SkillGen skills) => [
   const Check('routes-and-connectors', checkRoutesAndConnectors),
   const Check('generated-parts', checkGeneratedParts),
   const Check('dangling-imports', checkDanglingImports),
-  const Check('flow-docs', checkFlowDocs),
+  const Check('flow-docs', checkFlowDocs, comparesOwnOutput: true),
   const Check('placement', checkPlacement),
   const Check('view-model-equality', checkViewModels),
   const Check('action-mixin-order', checkActionMixinOrder),
   const Check('duplicate-selectors', checkDuplicateSelectors),
-  Check('skills-stale', (repo, into) => checkSkills(repo, skills, into)),
+  Check(
+    'skills-stale',
+    (repo, into) => checkSkills(repo, skills, into),
+    comparesOwnOutput: true,
+  ),
   const Check('agent-hooks', checkAgentHooks),
   const Check('orphaned-watch', checkOrphanedWatch, needsProcessState: true),
   // Last: it reports on what the checks above read, so it has to run after
@@ -101,15 +123,21 @@ List<Check> auditChecks(SkillGen skills) => [
 ];
 
 /// Every finding derived from [repo], minus the process-state checks unless
-/// [processState] asks for them. [skills] is as [auditChecks] takes it.
+/// [processState] asks for them, and minus the checks of frx's own output when
+/// the project is pinned to another version. [skills] is as [auditChecks] takes
+/// it.
 List<Finding> audit(
   FrxWorkspace repo, {
   required SkillGen skills,
   bool processState = false,
 }) => inSourceIndex(() {
   final findings = <Finding>[];
+  final otherFrx = repo.config.isPinnedElsewhere(frxVersion);
   for (final check in auditChecks(skills)) {
     if (check.needsProcessState && !processState) {
+      continue;
+    }
+    if (check.comparesOwnOutput && otherFrx) {
       continue;
     }
     try {

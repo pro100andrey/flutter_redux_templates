@@ -745,6 +745,24 @@ changes are marked as such.
   installed arm; and a scaffolder test's precondition runs before its own
   tests only. *(Repository)*
 
+### Added
+
+- **`frx --version` names the build.** `frx 0.4.0 (678d5db, 2026-09-27)`: the
+  commit the binary was compiled from and its date, `+changes` when the source
+  was not committed, `unstamped build` from `dart install` or `dart run`. Two
+  builds 261 commits apart both called themselves 0.3.7. *(CLI)*
+
+- **A project can pin its frx: `"frx": "0.4.0"` in `.frxrc`.** `docs/flows/`
+  and `.claude/skills/` are written the way one version words them, so two
+  machines with two versions rewrote them back and forth. Under another version
+  `doctor` says so first, exits 1 and does not judge those files, and a write
+  leaves `docs/flows/` alone. *(CLI)*
+
+- **`install.sh` links `frx` into `~/.local/bin`** when that is on `PATH`. The
+  profile line reaches only the shells a person types in, so an agent or an
+  editor started from the desktop got `frx: not found`. Another `frx` there is
+  left as it is, and `--no-modify-path` makes no link. *(CLI)*
+
 ## 0.3.7
 
 ### Fixed

@@ -92,12 +92,12 @@ class FrxRunner extends CommandRunner<int> {
   }
 
   /// Short-circuits `--version` before command dispatch so `frx --version`
-  /// works on its own (no subcommand required). Prints `frx <version>` — the
-  /// VSCode extension parses this line to resolve and verify the binary.
+  /// works on its own (no subcommand required). Prints [versionLine] — the
+  /// VSCode extension parses its front to resolve and verify the binary.
   @override
   Future<int?> runCommand(ArgResults topLevelResults) {
     if (topLevelResults.flag('version')) {
-      console.out.writeln('frx $frxVersion');
+      console.out.writeln(versionLine());
       return Future<int?>.value(0);
     }
     return super.runCommand(topLevelResults);

@@ -66,6 +66,26 @@ void main() {
     );
   });
 
+  group('the line tells two builds of one version apart', () {
+    test('a stamped build names its commit and that commit date', () {
+      expect(
+        versionLine(commit: '678d5db', date: '2026-09-27'),
+        'frx $frxVersion (678d5db, 2026-09-27)',
+      );
+    });
+
+    test('an unstamped one says so, not the bare number of a release', () {
+      expect(versionLine(), 'frx $frxVersion (unstamped build)');
+    });
+
+    test('the front of it is still what the extension reads', () {
+      // `/^frx\s+(\S+)/` in vscode/src/frx.ts: the version and nothing of the
+      // stamp, which would otherwise be compared as part of a semver.
+      final read = RegExp(r'^frx\s+(\S+)').firstMatch(versionLine());
+      expect(read?.group(1), frxVersion);
+    });
+  });
+
   test('the version is a version', () {
     // Cheap, and it catches the paste that drops a digit or leaves a `^`.
     expect(

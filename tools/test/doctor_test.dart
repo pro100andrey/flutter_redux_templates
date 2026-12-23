@@ -388,6 +388,71 @@ class _StateChangeObserver {
     });
   });
 
+  group('.frxrc pins the project to a version', () {
+    /// A tree whose generated files are all stale, pinned to [version].
+    Future<void> staleTreePinnedTo(String version) async {
+      final skills = await runInProcess(fx, ['update-skills', '--no-format']);
+      expect(skills.exitCode, 0, reason: skills.stderr);
+      final docs = await runInProcess(fx, ['flow', '--md']);
+      expect(docs.exitCode, 0, reason: docs.stderr);
+      fx
+        ..put('.claude/skills/frx-doctor/SKILL.md', 'stale\n')
+        ..put('docs/flows/README.md', 'stale\n')
+        ..put('.frxrc', '{"frx": "$version"}');
+    }
+
+    bool about(Map<String, dynamic> f, String what) =>
+        '${f['message']}'.contains(what);
+
+    test('this version: nothing said, and its output is checked', () async {
+      await staleTreePinnedTo(frxVersion);
+      final fs = await findings();
+      expect(fs.where((f) => about(f, '.frxrc pins')), isEmpty);
+      expect(fs.where((f) => about(f, '.claude/skills/ is not')), isNotEmpty);
+      expect(fs.where((f) => f['fix'] == 'flow-docs'), isNotEmpty);
+    });
+
+    test('a `v` before the number is the same version', () async {
+      await staleTreePinnedTo('v$frxVersion');
+      final fs = await findings();
+      expect(fs.where((f) => about(f, '.frxrc pins')), isEmpty);
+    });
+
+    test('another: said first, and what it generates is not judged', () async {
+      await staleTreePinnedTo('99.0.0');
+      final fs = await findings();
+      expect(fs.first['severity'], 'error');
+      expect(fs.first['message'], contains('.frxrc pins the project to 99.0'));
+      expect(fs.first['message'], contains('frx upgrade --version 99.0.0'));
+      expect(fs.first['file'], fx.path('.frxrc'));
+      expect(fs.where((f) => f['fix'] == 'skills'), isEmpty);
+      expect(fs.where((f) => f['fix'] == 'flow-docs'), isEmpty);
+    });
+
+    test('only the newer frx is offered to move the pin', () async {
+      await staleTreePinnedTo('99.0.0');
+      expect(
+        (await findings()).first['message'],
+        isNot(contains('change the')),
+      );
+      await staleTreePinnedTo('0.0.1');
+      expect((await findings()).first['message'], contains('change the pin'));
+    });
+
+    test('a write leaves docs/flows to the pinned version', () async {
+      await staleTreePinnedTo('99.0.0');
+      final res = await runInProcess(fx, [
+        'add-field',
+        'log_in',
+        'attempts:int?',
+        '--no-format',
+      ]);
+      expect(res.exitCode, 0, reason: res.stderr);
+      expect(res.stderr, contains('docs/flows not refreshed'));
+      expect(fx.read('docs/flows/README.md'), 'stale\n');
+    });
+  });
+
   group('a stale skills tree names the remedy that fits', () {
     // The tree and the binary can disagree three ways, and the two commands
     // that close the gap point in opposite directions. The finding used to

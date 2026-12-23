@@ -156,6 +156,42 @@ Future<int> cliVerify(VerbContext context) async {
   return ExitCode.success;
 }
 
+/// The commit [tools] is at and that commit's date, or null outside git.
+///
+/// The commit's date and not the clock's: five runners build one release, and
+/// their binaries should say the same thing about it. `+changes` marks a
+/// binary holding source no commit has; asked of what is compiled in, so a
+/// lock file `pub get` rewrote on the runner does not mark a release.
+///
+/// `safe.directory` is named because the Linux release builds in a container
+/// whose user does not own the checkout, and git refuses to read it there.
+Future<({String commit, String date})?> buildStamp(String tools) async {
+  final git = ['-c', 'safe.directory=${p.dirname(tools)}', '-C', tools];
+  final head = await ask('git', [
+    ...git,
+    'log',
+    '-1',
+    '--abbrev=7',
+    '--format=%h %cs',
+  ]);
+  final changed = await ask('git', [
+    ...git,
+    'status',
+    '--porcelain',
+    '--',
+    'bin',
+    'lib',
+  ]);
+  if (head == null || changed == null) {
+    return null;
+  }
+  final [commit, date] = head.trim().split(' ');
+  return (
+    commit: changed.trim().isEmpty ? commit : '$commit+changes',
+    date: date,
+  );
+}
+
 /// `dart compile exe` builds for the host and does not cross-compile. Worth
 /// having locally to check what an install actually gets: `dart install` and
 /// `dart run` both take different paths through the SDK than an AOT snapshot
@@ -174,10 +210,20 @@ Future<int> dist(VerbContext context) async {
   final tools = toolsOf(context);
   Directory(p.join(tools, 'dist')).createSync(recursive: true);
   final out = p.join('dist', Platform.isWindows ? 'frx.exe' : 'frx');
+  final stamp = await buildStamp(tools);
+  if (stamp == null) {
+    context.log(
+      'git names no commit for $tools, so the binary could not say which one '
+      'it is — build it from a checkout',
+    );
+    return ExitCode.taskFailed;
+  }
   final compiled = await context.run([
     'dart',
     'compile',
     'exe',
+    '--define=FRX_COMMIT=${stamp.commit}',
+    '--define=FRX_COMMIT_DATE=${stamp.date}',
     'bin/frx.dart',
     '-o',
     out,
@@ -186,6 +232,13 @@ Future<int> dist(VerbContext context) async {
     return compiled;
   }
   final frx = p.join(tools, out);
+  // Read back, not trusted: a definition the compiler drops leaves a binary
+  // that runs perfectly and cannot be told from the last one.
+  final said = (await ask(frx, ['--version']))?.trim();
+  if (said == null || !said.contains(stamp.commit)) {
+    context.log('built from ${stamp.commit}, but --version says "$said"');
+    return ExitCode.taskFailed;
+  }
   final smoke = Directory.systemTemp.createTempSync('frx_smoke_');
   try {
     for (final args in [
