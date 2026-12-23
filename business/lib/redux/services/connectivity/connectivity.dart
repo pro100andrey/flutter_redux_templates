@@ -42,7 +42,7 @@ class ConnectivityService extends DisposableServiceInterface {
   /// unhandled error on it reaches the zone and ends the app just the same.
   @override
   Future<void> start() async {
-    super.start();
+    await super.start();
 
     if (kIsWeb) {
       _listener.onStatusChange(isAvailable: true);
@@ -72,7 +72,7 @@ class ConnectivityService extends DisposableServiceInterface {
 
   @override
   Future<void> dispose() async {
-    super.dispose();
+    await super.dispose();
     await _subscription?.cancel();
     _subscription = null;
   }

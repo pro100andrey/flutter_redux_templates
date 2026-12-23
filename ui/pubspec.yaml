@@ -4,14 +4,14 @@ publish_to: "none"
 version: 1.0.0
 
 environment:
-  sdk: ^3.12.0
+  sdk: ^3.14.0
 
 resolution: workspace
 
 dependencies:
-  equatable: ^2.1.0
+  equatable: ^3.0.0
   extended_image: ^10.0.1
-  file_picker: ^11.0.2
+  file_picker: ^13.6.3
   flutter:
     sdk: flutter
   flutter_lucide: ^1.11.0
@@ -19,6 +19,7 @@ dependencies:
   image_picker: ^1.2.3
   localization:
     path: ../localization
+  material_ui: ^1.14.0
   theme_extensions_builder_annotation: ^7.4.0
 
 dev_dependencies:

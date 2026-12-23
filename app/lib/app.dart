@@ -1,8 +1,7 @@
 import 'package:async_redux/async_redux.dart';
 import 'package:business/redux/app_state.dart';
-import 'package:flutter/material.dart';
-import 'package:flutter_localizations/flutter_localizations.dart';
 import 'package:localization/localization.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:ui/theme/common.dart';
 
 import 'connectors/top_level_page_connector.dart';
@@ -27,9 +26,7 @@ class AppConnector extends StatelessWidget {
       darkTheme: darkTheme(),
       localizationsDelegates: const [
         S.delegate,
-        GlobalMaterialLocalizations.delegate,
-        GlobalWidgetsLocalizations.delegate,
-        GlobalCupertinoLocalizations.delegate,
+        ...GlobalMaterialLocalizations.delegates,
       ],
       supportedLocales: S.delegate.supportedLocales,
       locale: Locale(vm.locale),

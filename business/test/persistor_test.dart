@@ -2,8 +2,8 @@ import 'package:async_redux/async_redux.dart';
 import 'package:business/persistor.dart';
 import 'package:business/redux/app_state.dart';
 import 'package:business/redux/store.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:storage/storage.dart';
 
 /// [AppPersistor] is the one module here that can silently lose a user's data,

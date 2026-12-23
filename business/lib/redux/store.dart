@@ -1,3 +1,6 @@
+// `Wait`; why it stays is in business/lib/redux/common/action.dart.
+// ignore_for_file: deprecated_member_use
+
 import 'package:async_redux/async_redux.dart';
 import 'package:flutter/widgets.dart';
 import 'package:logging/logging.dart';

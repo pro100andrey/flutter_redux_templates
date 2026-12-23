@@ -1,3 +1,9 @@
+// `Wait` is deprecated in favour of `store.isWaiting(SomeAction)`, which asks
+// by exact class. The barrier asks by mixin,
+// `isWaitingForType<BlockingAction>()`, and selectors read the state and hold
+// no store, so nothing replaces it here.
+// ignore_for_file: deprecated_member_use
+
 import 'package:async_redux/async_redux.dart';
 import 'package:flutter/foundation.dart' show mustCallSuper;
 
@@ -21,22 +27,13 @@ abstract class Action extends ReduxAction<AppState> with Selectors {
 /// load wants exactly this and nothing more.
 ///
 /// **Both hooks call `super`, and that is load-bearing.** Dart gives a class
-/// one `after()` — the last mixin's. Through async_redux 28.1, `NonReentrant`,
-/// `Throttle` and `Fresh` overrode it to release their own lock *without*
-/// calling `super.after()`, so in `with WaitingAction, NonReentrant` this
-/// mixin's `after()` was never reached: the barrier went up and never came
-/// down, and every widget reading `isWaitingForType<T>()` stayed disabled for
-/// the rest of the session. Reversing the pair only moved the loss — then it
-/// was the reentrancy lock that was never released.
+/// one `after()` — the last mixin's. One that does not chain leaves every mixin
+/// before it without its cleanup: the barrier goes up and never comes down, or
+/// a reentrancy lock is never released. So this one passes the baton, and
+/// `add-action` puts it **last** in the `with` clause, where it is the one Dart
+/// calls. `frx doctor` checks both halves.
 ///
-/// Since 28.3.1 every mixin async_redux declares chains (this package requires
-/// ≥ 28.4), and this one always did: it cleans up and passes the baton, and
-/// `add-action` puts it **last** in the `with` clause so it is the one Dart
-/// calls — a rule that costs nothing and covers the next mixin that does not
-/// chain. `frx doctor` checks both halves.
-///
-/// Both hooks are `@mustCallSuper`, as async_redux's own are from 28.4: an
-/// action that writes its own `after()` and forgets `super` is the other way
+/// Both hooks are `@mustCallSuper`, as async_redux's own are: an action that writes its own `after()` and forgets `super` is the other way
 /// to end the chain, and this way the analyzer says so where it is written,
 /// before `doctor` does.
 ///

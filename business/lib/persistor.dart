@@ -1,6 +1,6 @@
 import 'package:async_redux/async_redux.dart';
-import 'package:flutter/material.dart';
 import 'package:logging/logging.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:storage/storage.dart';
 
 import 'redux/app_state.dart';

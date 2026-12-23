@@ -540,20 +540,18 @@ refusal a release build gets.
 **And one combination is a matter of order, not of pairing.** Dart runs one
 `after()` per class — the last mixin's — so a mixin that overrides it without
 calling `super.after()` ends the chain, and anything mixed in before it never
-cleans up; none of that is a compile error, an assert or an analyzer hint.
-Through async_redux 28.1, `nonReentrant`, `throttle` and `fresh` did exactly
-that:
+cleans up; none of that is a compile error, an assert or an analyzer hint:
 
 ```dart
-class SendVoiceAction extends Action with WaitingAction, NonReentrant {}  // dead under 28.1
+class SendVoiceAction extends Action with WaitingAction, NonReentrant {}  // fragile
 class SendVoiceAction extends Action with NonReentrant, WaitingAction {}  // right
 ```
 
-The first finished and left `isWaitingForType<SendVoiceAction>()` true for the
-rest of the session — a button that never re-enabled. Since 28.3.1 every mixin
-async_redux declares chains to `super.after()` (the template requires ≥ 28.4),
-so nothing is marked today; the rule stays, because it costs nothing and covers
-the next mixin that does not. `add-action` emits `WaitingAction` last;
+With a mixin that does not chain, the first finishes and leaves
+`isWaitingForType<SendVoiceAction>()` true for the rest of the session — a
+button that never re-enables. Every mixin async_redux ships today chains, so
+nothing is marked; the rule costs nothing and covers the next one that does
+not. `add-action` emits `WaitingAction` last;
 `list-mixins` marks any mixin that ends the chain; `doctor` reports a clause
 that has it wrong. It works only because the template's own `WaitingAction`
 calls `super` in both hooks, which `doctor` also checks — that file belongs to

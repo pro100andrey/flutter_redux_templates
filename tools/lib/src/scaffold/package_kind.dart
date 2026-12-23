@@ -39,7 +39,7 @@ enum PackageKind {
     writtenBy: ['add-model', 'add-enum'],
     dependents: {'business', 'http_client'},
     dependencies: {
-      'fast_immutable_collections': '^11.2.0',
+      'fast_immutable_collections': '^12.1.0',
       'freezed_annotation': '^3.1.0',
       'intl': '^0.20.2',
       'json_annotation': '^4.12.0',
@@ -71,7 +71,7 @@ enum PackageKind {
     dependents: {'business'},
     dependencies: {
       'dio': '^5.10.0',
-      'fast_immutable_collections': '^11.2.0',
+      'fast_immutable_collections': '^12.1.0',
       'freezed_annotation': '^3.1.0',
       'json_annotation': '^4.12.0',
       'logging': '^1.3.0',
@@ -201,7 +201,7 @@ enum PackageKind {
       ..writeln('version: 1.0.0')
       ..writeln()
       ..writeln('environment:')
-      ..writeln('  sdk: ^3.12.0')
+      ..writeln('  sdk: ^3.14.0')
       ..writeln()
       // The line that makes it a member rather than a package that happens to
       // sit in the tree. Without it `pub get` from the root ignores this

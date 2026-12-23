@@ -94,8 +94,7 @@ ${viewModelSeam('${n.pascal}Connector')}''';
     //
     // `WaitingAction` goes **last**, after the behaviour mixins. Dart calls one
     // `after()` — the last mixin's — and [ActionMixin.swallowsAfter] marks a
-    // mixin that overrides it without calling `super.after()`. None does since
-    // async_redux 28.3.1; one that did, placed after `WaitingAction`, would
+    // mixin that overrides it without calling `super.after()`. None does today; one that did, placed after `WaitingAction`, would
     // keep the wait barrier up for good, in a file that compiles and analyzes
     // clean. Last is safe whether or not such a mixin is present.
     //
