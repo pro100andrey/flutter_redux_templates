@@ -2589,3 +2589,15 @@ extension SelectComposites on Selectors {
     });
   });
 }
+
+extension on AppGraph {
+  List<Orphan> get deadSelectors => [
+    for (final o in orphans)
+      if (o.node.kind == NodeKind.selector) o,
+  ];
+
+  List<Orphan> get deadFields => [
+    for (final o in orphans)
+      if (o.node.kind == NodeKind.field) o,
+  ];
+}

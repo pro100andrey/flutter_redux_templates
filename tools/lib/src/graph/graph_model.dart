@@ -8,6 +8,11 @@
 /// entries rather than as edges that silently do not exist.
 library;
 
+import 'focus.dart';
+import 'orphans.dart';
+
+export 'focus.dart';
+
 /// What an artifact is. The node id is `<kind>:<name>`, and for artifacts that
 /// belong to a substate the name is qualified with it — `SetEmailAction` alone
 /// is not an identifier, this repo has three of them.
@@ -32,7 +37,7 @@ enum NodeKind {
   /// the graph draws it as the `via` of the edges into the substate rather
   /// than as a node of its own: a fifty-field slice would be fifty nodes, and
   /// every consumer of the graph would have to fold them back. The kind
-  /// exists so the orphan list can name one — [AppGraph.deadFields] — with
+  /// exists so the orphan list can name one — [AppGraph.orphans] — with
   /// the same record every other orphan has.
   field,
 }
@@ -269,10 +274,9 @@ class Unresolved {
 
   /// The node whose reading hit the gap — `page:logIn`, `selector:logIn.email`.
   ///
-  /// What makes a gap attributable, and therefore what lets [AppGraph.focusOn]
-  /// keep only the ones belonging to the subgraph it returns. [at] cannot do
-  /// it: it is a display string, and across the readers it has been a file
-  /// path, a node id and a route class name.
+  /// What makes a gap attributable, and therefore what lets
+  /// [AppGraphFocus.focusOn] keep only the ones belonging to the subgraph it
+  /// returns. [at] cannot do it: it is a display string.
   final String owner;
 
   /// The file to go read. No line number: the parse-only readers do not carry
@@ -332,7 +336,7 @@ class GraphFocus {
   final GraphDirection direction;
 
   /// The one field of a substate [node] the walk was narrowed to, when it was
-  /// — see [AppGraph.focusOn].
+  /// — see [AppGraphFocus.focusOn].
   final String? field;
 
   /// Hops followed, or null when unbounded.
@@ -365,10 +369,11 @@ class AppGraph {
     required this.edges,
     this.unresolved = const [],
   }) : focus = null,
-       orphans = _orphansOf(nodes, edges);
+       orphans = orphansOf(nodes, edges);
 
-  /// A subgraph carrying the whole graph's verdicts — see [orphans].
-  const AppGraph._focused({
+  /// A subgraph carrying the whole graph's verdicts — see [orphans] — and
+  /// built by [AppGraphFocus.focusOn].
+  const AppGraph.focused({
     required this.nodes,
     required this.edges,
     required this.unresolved,
@@ -411,351 +416,6 @@ class AppGraph {
   /// focus keeps the entries of the graph it came from that are about what it
   /// shows.
   final List<Orphan> orphans;
-
-  /// The selectors among [orphans].
-  List<Orphan> get deadSelectors => _orphansOfKind(NodeKind.selector);
-
-  /// The fields among [orphans].
-  List<Orphan> get deadFields => _orphansOfKind(NodeKind.field);
-
-  List<Orphan> _orphansOfKind(NodeKind kind) => [
-    for (final o in orphans)
-      if (o.node.kind == kind) o,
-  ];
-
-  static List<Orphan> _orphansOf(List<GraphNode> nodes, List<GraphEdge> edges) {
-    final dispatched = {
-      for (final e in edges)
-        if (e.kind == EdgeKind.dispatches) e.to,
-    };
-    final deadSelectors = _deadSelectors(nodes, edges);
-    return [
-      for (final n in nodes)
-        if (n.kind == NodeKind.action &&
-            n.resolved &&
-            !dispatched.contains(n.id))
-          (node: n, why: 'no dispatcher found'),
-      ..._unbuiltConnectors(nodes, edges),
-      ...deadSelectors,
-      ..._deadFields(nodes, edges, {for (final d in deadSelectors) d.node.id}),
-    ];
-  }
-
-  /// Connectors and service dispatchers no file constructs.
-  ///
-  /// In-degree on [EdgeKind.builds], not reachability, and the difference is
-  /// deliberate: "no file anywhere constructs this class" is a claim the source
-  /// settles, while "not reachable from the app's root widget" needs frx to
-  /// know which widget that is — and being wrong about *that* would report a
-  /// live screen as dead, which is the failure this whole list exists not to
-  /// have. A chain of two connectors that only build each other is therefore
-  /// not reported. That is the honest bound, and it errs the safe way.
-  ///
-  /// A dispatcher by the same rule: it is constructed where the app wires its
-  /// services, and one nothing constructs is dead with every action only it
-  /// dispatches — which is better said once, of the dispatcher, than once per
-  /// action.
-  static List<Orphan> _unbuiltConnectors(
-    List<GraphNode> nodes,
-    List<GraphEdge> edges,
-  ) {
-    final built = {
-      for (final e in edges)
-        if (e.kind == EdgeKind.builds) e.to,
-    };
-    return [
-      for (final n in nodes)
-        // Connectors and services only. A [NodeKind.consumer] is any file frx
-        // read that turned out to dispatch, read a selector or compose a
-        // screen, and "nothing constructs `RunEnv`" is not a claim about dead
-        // code — it is a claim about a class that was never a widget.
-        if ((n.kind == NodeKind.consumer && n.name.endsWith('Connector') ||
-                n.kind == NodeKind.service) &&
-            !built.contains(n.id))
-          (node: n, why: 'no construction found'),
-    ];
-  }
-
-  /// Selectors no live consumer reaches.
-  ///
-  /// Reachability, not in-degree: a selector read only by another selector that
-  /// nothing reads is dead just the same, and counting callers would report the
-  /// chain as healthy. Live roots are the `uses` edges that come from something
-  /// other than a selector — a connector, an action, a service.
-  static List<Orphan> _deadSelectors(
-    List<GraphNode> nodes,
-    List<GraphEdge> edges,
-  ) {
-    final selectors = {
-      for (final n in nodes)
-        if (n.kind == NodeKind.selector) n.id,
-    };
-    final usedBy = <String, Set<String>>{};
-    for (final e in edges) {
-      if (e.kind == .uses) {
-        usedBy.putIfAbsent(e.to, () => {}).add(e.from);
-      }
-    }
-
-    // Seed with the selectors a non-selector reads, then follow `uses` inward
-    // until nothing new goes live. Bounded by the selector count: each pass
-    // adds at least one, or stops.
-    final live = <String>{
-      for (final entry in usedBy.entries)
-        if (entry.value.any((from) => !selectors.contains(from))) entry.key,
-    };
-
-    for (var pass = 0; pass < selectors.length; pass++) {
-      final before = live.length;
-      for (final entry in usedBy.entries) {
-        if (entry.value.any(live.contains)) {
-          live.add(entry.key);
-        }
-      }
-
-      if (live.length == before) {
-        break;
-      }
-    }
-
-    return [
-      for (final n in nodes)
-        if (n.kind == .selector && !live.contains(n.id))
-          (
-            node: n,
-            why: usedBy.containsKey(n.id)
-                ? 'read only by selectors with no reader found'
-                : 'no reader found',
-          ),
-    ];
-  }
-
-  /// Fields of a substate nothing reads — written, often, and never looked
-  /// at.
-  ///
-  /// The question a dead selector could not settle. `SelectSetup.agentErrorOn`
-  /// on the dead list says the *getter* is unused; whether the field behind
-  /// it is, depends on every reducer and connector that might read the state
-  /// directly — which the `reads` edges now record, by field. So: a field is
-  /// live when something reads it that is not itself a dead selector, or
-  /// when anything live reads the whole slice — `state.session` handed on,
-  /// or a getter returning it, or a getter *on* it (`session.hasToken`) — since
-  /// that is a read of every field, and
-  /// guessing otherwise would report a live field as dead. The persistor's
-  /// reads do not count: it saves the slice, it does not use it.
-  ///
-  /// Only for a substate whose node lists its `fields`, which is one with a
-  /// state class of ours; a framework slice has nothing to list.
-  static List<Orphan> _deadFields(
-    List<GraphNode> nodes,
-    List<GraphEdge> edges,
-    Set<String> deadSelectorIds,
-  ) {
-    final kindOf = {for (final n in nodes) n.id: n.kind};
-    bool live(String reader) => !deadSelectorIds.contains(reader);
-
-    final out = <Orphan>[];
-    for (final n in nodes) {
-      if (n.kind != NodeKind.substate) {
-        continue;
-      }
-      final fields = n.stateFields;
-      if (fields == null || fields.isEmpty) {
-        continue;
-      }
-
-      final substate = n.name;
-      final readersOf = <String, Set<String>>{};
-      final wholeReaders = <String>{};
-      final written = <String>{};
-      var wholeWritten = false;
-      for (final e in edges) {
-        if (e.to != n.id) {
-          continue;
-        }
-        final via = e.via;
-        final whole = via == null || via == substate;
-        final field = whole ? null : _fieldOf(via, substate);
-        if (e.kind == .reads && kindOf[e.from] != NodeKind.persistor) {
-          // A name that is not a field is a getter or an extension on the
-          // slice — `session.hasToken` — and which fields its body reads is
-          // not followed, so it reads the whole slice.
-          if (whole || (field != null && !fields.contains(field))) {
-            wholeReaders.add(e.from);
-          } else if (field != null) {
-            readersOf.putIfAbsent(field, () => {}).add(e.from);
-          }
-        } else if (e.kind == .writes) {
-          if (whole) {
-            wholeWritten = true;
-          } else if (field != null) {
-            written.add(field);
-          }
-        }
-      }
-
-      if (wholeReaders.any(live)) {
-        continue;
-      }
-      for (final field in fields) {
-        if ((readersOf[field] ?? const {}).any(live)) {
-          continue;
-        }
-        out.add((
-          node: GraphNode(
-            id: NodeId.field(substate, field),
-            kind: NodeKind.field,
-            name: '$substate.$field',
-            substate: substate,
-            file: n.file,
-          ),
-          why: wholeWritten || written.contains(field)
-              ? 'written, no reader found'
-              : 'no reader found',
-        ));
-      }
-    }
-    return out;
-  }
-
-  /// `session.token` → `token`; `session.user.name` → `user`; anything not
-  /// under [substate] → null.
-  static String? _fieldOf(String via, String substate) {
-    final prefix = '$substate.';
-    if (!via.startsWith(prefix)) {
-      return null;
-    }
-    final rest = via.substring(prefix.length);
-    final dot = rest.indexOf('.');
-    return dot < 0 ? rest : rest.substring(0, dot);
-  }
-
-  /// The subgraph within [depth] hops of [id] — "show me everything around the
-  /// login screen", or, with [GraphDirection.inbound], "what breaks if I touch
-  /// this".
-  ///
-  /// [depth] null follows the edges until the set closes. Unbounded is the
-  /// sensible default for an impact question and terminates for the same reason
-  /// a bounded one does: the node set is finite and each pass either grows it
-  /// or stops.
-  ///
-  /// [field] narrows a substate focus to one field of it — "who touches
-  /// `console.seq`", not "who touches `console`". A slice with fifty fields is
-  /// a hub: every selector on it reads it, every setter writes it, and an
-  /// inbound walk from the slice is the whole app. The edges at the focus are
-  /// kept when their `via` names the field, or names the whole slice — a flat
-  /// `copyWith(console: …)` and the persistor's restore change every field —
-  /// and the walk goes on from what is left. Edges elsewhere are untouched.
-  AppGraph focusOn(
-    String id, {
-    int? depth = 1,
-    GraphDirection direction = GraphDirection.both,
-    String? field,
-  }) {
-    final substate = node(id)?.name;
-    final edges = field == null
-        ? this.edges
-        : [
-            for (final e in this.edges)
-              if ((e.from != id && e.to != id) ||
-                  _touchesField(e, substate, field))
-                e,
-          ];
-
-    Set<String> expand(Set<String> from) {
-      final next = {...from};
-      for (final e in edges) {
-        if (direction != GraphDirection.inbound && from.contains(e.from)) {
-          next.add(e.to);
-        }
-        if (direction != GraphDirection.outbound && from.contains(e.to)) {
-          next.add(e.from);
-        }
-      }
-      return next;
-    }
-
-    var reached = {id};
-    var closed = false;
-    for (var i = 0; depth == null || i < depth; i++) {
-      final next = expand(reached);
-      if (next.length == reached.length) {
-        closed = true;
-        break;
-      }
-      reached = next;
-    }
-    // One hop past the bound, to tell "there was nothing more" from "the bound
-    // stopped me" — which is the difference between a short answer and a wrong
-    // one.
-    final truncated = !closed && expand(reached).length > reached.length;
-
-    return AppGraph._focused(
-      nodes: [
-        for (final n in nodes)
-          if (reached.contains(n.id)) n,
-      ],
-      edges: [
-        for (final e in edges)
-          if (reached.contains(e.from) && reached.contains(e.to)) e,
-      ],
-      // Scoped to the subgraph. Kept whole, a gap belonging to an unrelated
-      // page was reported against whatever you focused, which misattributes it
-      // — and the one thing this list exists to do is say where the answer is
-      // incomplete.
-      unresolved: [
-        for (final u in unresolved)
-          if (reached.contains(u.owner)) u,
-      ],
-      focus: GraphFocus(
-        node: id,
-        field: field,
-        direction: direction,
-        depth: depth,
-        truncated: truncated,
-      ),
-      orphans: [
-        for (final o in orphans)
-          if (_showsOrphan(o.node, reached, id, field)) o,
-      ],
-    );
-  }
-
-  /// Whether a focus on [id], narrowed to [field] when it was, that [reached]
-  /// what it did shows the orphan [node].
-  ///
-  /// A field is never among the nodes, so it is shown with its substate — and,
-  /// with the focus narrowed to one field of that substate, only when it is
-  /// that field: the slice's other fields were left out of the answer on
-  /// purpose.
-  static bool _showsOrphan(
-    GraphNode node,
-    Set<String> reached,
-    String id,
-    String? field,
-  ) {
-    if (node.kind != NodeKind.field) {
-      return reached.contains(node.id);
-    }
-    final substate = NodeId.substate(node.substate!);
-    return reached.contains(substate) &&
-        (field == null ||
-            substate != id ||
-            node.name == '${node.substate}.$field');
-  }
-
-  /// Whether an edge at the node of [substate] concerns [field] of it.
-  ///
-  /// `via` on an edge into a substate is the place touched — `console.seq`,
-  /// or `console` for the whole slice — and an edge with no `via` at all
-  /// (the persistor's) touches the whole slice too.
-  static bool _touchesField(GraphEdge e, String? substate, String field) {
-    final via = e.via;
-    return via == null ||
-        via == substate ||
-        via == '$substate.$field' ||
-        via.startsWith('$substate.$field.');
-  }
 
   Map<String, Object?> toJson() => {
     'nodes': [for (final n in nodes) n.toJson()],
