@@ -201,9 +201,15 @@ lib/src/
                through `dart format` afterwards like every other write
   flow/        FlowReader + RouteMapReader (behaviour read out of the AST),
                ActionIndex (the one rule for which action a dispatch means),
+               ImportResolver — which file a name in this one comes from, a
+               barrel walked once; scope and dispatch_expression — what a name
+               means where it stands, and what an expression dispatches;
                mermaid renderers, FlowDocs (the docs/flows export & its check)
   graph/       GraphReader — joins every reader above into one AppGraph,
-               with the seams it could not follow named rather than dropped
+               with the seams it could not follow named rather than dropped:
+               GraphRead, each file read once, and a pass per question over it
+               (dispatch, selector, composition); orphans — what frx found no
+               use of; focus — the part around one node
   skills/      the agent skills, rendered from the commands they are handed
   upgrade/     frx's own self-update
   template/    the packed project template `create` unpacks

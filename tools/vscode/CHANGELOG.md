@@ -58,6 +58,11 @@ changes are marked as such.
   majors. It needs Flutter 3.50; on Linux, `libx11-dev` and `libxi-dev` to
   build. *(Repository)*
 
+- **`graph` and `flow --routes` take half the work, `doctor` two thirds.** Each
+  file is read once and a barrel walked once, however many ask. On an app of
+  770 files `graph` went from 5.3 to 2.8 billion instructions,
+  with the same output to the byte. *(CLI)*
+
 - **`frx create` decides everything before it writes.** `--without` used to
   write the whole project, then edit and delete the part left out. It takes a
   third of the work, and nothing is on disk when it refuses. *(CLI)*
