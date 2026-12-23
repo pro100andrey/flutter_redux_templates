@@ -88,3 +88,23 @@ test('a failed read is read again when asked, and one in flight is not doubled',
   await tick();
   assert.strictEqual(reads.length, 2, 'a read that landed is kept');
 });
+
+test('an unchanged graph is the same object, and is not announced again', async () => {
+  let name = 'a';
+  stub(frx, 'resolveFrx', async () => FAKE_INV);
+  stub(frx, 'run', async () => ({ code: 0, stdout: JSON.stringify(graph(name)), stderr: '' }));
+  const store = new GraphStore({} as any, '/repo');
+  let announced = 0;
+  store.onDidChange(() => announced++);
+
+  const first = await store.refresh();
+  await tick();
+  assert.strictEqual(await store.refresh(), first, 'not parsed a second time');
+  await tick();
+  assert.strictEqual(announced, 1);
+
+  name = 'b';
+  assert.strictEqual((await store.refresh())?.nodes[0].name, 'b');
+  await tick();
+  assert.strictEqual(announced, 2);
+});

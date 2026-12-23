@@ -19,12 +19,15 @@ export class GraphStore implements vscode.Disposable {
   private _latest: AppGraph | null | undefined;
   /** Whether the newest read has landed empty-handed — see [current]. */
   private _failed = false;
+  /** What keeps an unchanged graph the same object — see `queries.graph`. */
+  private readonly _memo: queries.GraphMemo = {};
   private readonly _changed = new vscode.EventEmitter<AppGraph | null>();
 
   /**
-   * Fired as each read lands — the newest read's only, so an older one that
-   * comes back late never replaces what a newer one said. Null when frx could
-   * not be read.
+   * Fired as each read lands with something new — the newest read's only, so an
+   * older one that comes back late never replaces what a newer one said. A
+   * graph equal to [latest] is not announced: nothing drawn from it would
+   * change. Null when frx could not be read.
    */
   readonly onDidChange = this._changed.event;
 
@@ -76,6 +79,7 @@ export class GraphStore implements vscode.Disposable {
     void read.then((graph) => {
       if (this._read !== read) return;
       this._failed = graph === null;
+      if (graph !== null && graph === this._latest) return;
       this._latest = graph;
       this._changed.fire(graph);
     });
@@ -96,7 +100,7 @@ export class GraphStore implements vscode.Disposable {
   private async _load(): Promise<AppGraph | null> {
     try {
       const inv = await frx.resolveFrx(this._context, this.root);
-      return inv ? await queries.graph(inv, this.root, this._signal) : null;
+      return inv ? await queries.graph(inv, this.root, this._signal, this._memo) : null;
     } catch (err) {
       frx.output().appendLine(`FRX: the graph could not be read — ${err}`);
       return null;

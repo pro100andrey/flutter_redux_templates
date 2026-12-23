@@ -220,8 +220,23 @@ async function _json(
   inv: Invocation,
   args: string[],
   root: string,
-  { ignoreCode = false, signal }: { ignoreCode?: boolean; signal?: AbortSignal } = {},
+  options: ReadOptions = {},
 ): Promise<any> {
+  return parse(await _stdout(inv, args, root, options));
+}
+
+interface ReadOptions {
+  ignoreCode?: boolean;
+  signal?: AbortSignal;
+}
+
+/** What [_json] parses: the command's stdout, or null when it is no answer. */
+async function _stdout(
+  inv: Invocation,
+  args: string[],
+  root: string,
+  { ignoreCode = false, signal }: ReadOptions = {},
+): Promise<string | null> {
   const res = await frx.run(inv, [...args, '--json', '--root', root], root, {
     quiet: true,
     signal,
@@ -229,11 +244,21 @@ async function _json(
   });
   // A stopped read printed part of its JSON at best: not an answer either way.
   if (res.code === -1 || (!ignoreCode && res.code !== 0)) return null;
+  return res.stdout;
+}
+
+function parse(stdout: string | null): any {
+  if (stdout === null) return null;
   try {
-    return JSON.parse(res.stdout);
+    return JSON.parse(stdout);
   } catch {
     return null;
   }
+}
+
+/** The last graph read through it, and the text it was parsed from — see [graph]. */
+export interface GraphMemo {
+  last?: { stdout: string; graph: AppGraph };
 }
 
 /**
@@ -244,20 +269,29 @@ async function _json(
  * don't carry (a route's `initial`/`public`, an action nothing dispatches). The
  * tree, the Map and the pickers all read it, once per change, through the
  * session's `GraphStore`.
+ *
+ * With a [memo], stdout equal to the last one read through it is answered with
+ * that read's object, unparsed — so an unchanged app costs one string
+ * comparison, and a caller can tell by identity that nothing changed.
  */
 export async function graph(
   inv: Invocation,
   root: string,
   signal?: AbortSignal,
+  memo?: GraphMemo,
 ): Promise<AppGraph | null> {
-  const data = await _json(inv, ['graph'], root, { signal });
+  const stdout = await _stdout(inv, ['graph'], root, { signal });
+  if (memo?.last && memo.last.stdout === stdout) return memo.last.graph;
+  const data = parse(stdout);
   if (!Array.isArray(data?.nodes)) return null;
-  return {
+  const graph: AppGraph = {
     nodes: data.nodes,
     edges: Array.isArray(data.edges) ? data.edges : [],
     unresolved: Array.isArray(data.unresolved) ? data.unresolved : [],
     orphans: Array.isArray(data.orphans) ? data.orphans : [],
   };
+  if (memo) memo.last = { stdout: stdout!, graph };
+  return graph;
 }
 
 /**

@@ -62,7 +62,9 @@ function provider(graph: AppGraph | null): {
   stub(frx, 'resolveFrx', async () => ({}));
   stub(queries, 'graph', async () => {
     reads++;
-    return graph;
+    // A new object per read, as a graph that changed is: the store keeps the
+    // old one, and says nothing, when the text is the same.
+    return graph && { ...graph };
   });
   const store = new GraphStore({} as any, '/repo');
   return { p: new tree.FrxTreeProvider(store), store, reads: () => reads };
