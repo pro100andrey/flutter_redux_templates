@@ -8,6 +8,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 
 import '../ast/declarations.dart';
+import '../ast/source_index.dart';
 import '../flow/disk_names.dart';
 import 'graph_model.dart';
 
@@ -44,10 +45,10 @@ class GraphBuilder {
   bool hasSubstate(String field) => hasNode(NodeId.substate(field));
 
   /// Records that [file] belongs to the node [id].
-  void own(String file, String id) => _owners[p.canonicalize(file)] = id;
+  void own(String file, String id) => _owners[sourceIndex.keyOf(file)] = id;
 
   /// The node [file] belongs to, or null when no artifact claimed it.
-  String? ownerOf(String file) => _owners[p.canonicalize(file)];
+  String? ownerOf(String file) => _owners[sourceIndex.keyOf(file)];
 
   /// The node [file] is read as: the artifact that owns it, or — for a file no
   /// artifact owns — a [NodeKind.consumer] node made for it, once.

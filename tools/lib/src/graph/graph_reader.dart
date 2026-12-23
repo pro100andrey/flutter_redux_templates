@@ -73,7 +73,7 @@ class _GraphRead {
       workspace.uiLib,
     ])
       for (final file in sourceIndex.filesUnder(dir))
-        p.canonicalize(file.path): _Consumer(file, flowReader),
+        sourceIndex.keyOf(file.path): _Consumer(file, flowReader),
   };
 
   AppGraph run() {
@@ -111,7 +111,7 @@ class _GraphRead {
           // `console.seq` can be refused when there is no such field —
           // rather than answered with whatever touches the whole slice,
           // which reads as "only the persistor" about a typo.
-          stateFields: file != null && file.existsSync()
+          stateFields: file != null && sourceIndex.exists(file.path)
               ? StateSource(file).fieldNames(className: s.type)
               : null,
         ),
@@ -249,7 +249,7 @@ class _GraphRead {
   /// file both meet a page's dispatches, and one gap is one entry. The walk
   /// runs first and names the page, which is the more useful owner.
   void _opaqueDispatch(DispatchStep step, String at, {required String owner}) {
-    if (!_opaqueSeen.add('${p.canonicalize(at)}|${step.target}')) {
+    if (!_opaqueSeen.add('${sourceIndex.keyOf(at)}|${step.target}')) {
       return;
     }
     graph.unresolved.add(
@@ -576,7 +576,7 @@ class _GraphRead {
   /// of its own to follow, so nothing else in the graph records the reference.
   void _addSelectors() {
     final file = workspace.selectorsFile;
-    if (!file.existsSync()) {
+    if (!sourceIndex.exists(file.path)) {
       return;
     }
 
@@ -715,7 +715,7 @@ class _GraphRead {
     // scanning only modelled files would report the selectors that only an
     // unrouted connector uses as dead — the one mistake here that costs
     // working code.
-    final facade = p.canonicalize(file.path);
+    final facade = sourceIndex.keyOf(file.path);
     for (final consumer in consumers.values) {
       if (consumer.path == facade) {
         continue; // the facade itself
@@ -796,8 +796,8 @@ class _GraphRead {
   // skipped: it is a blind spot the pass below declares, and an edge from it
   // would make the misplacement look like ordinary wiring.
   void _addStateReads() {
-    final facade = p.canonicalize(workspace.selectorsFile.path);
-    final ui = p.canonicalize(workspace.uiLib.path);
+    final facade = sourceIndex.keyOf(workspace.selectorsFile.path);
+    final ui = sourceIndex.keyOf(workspace.uiLib.path);
     for (final consumer in consumers.values) {
       final owner = graph.ownerOf(consumer.path);
       if (consumer.path == facade ||
@@ -941,7 +941,7 @@ class _GraphRead {
   );
 
   late final Set<String> misplacedSelectorFiles = {
-    for (final f in misplacedSelectors) p.canonicalize(f.file),
+    for (final f in misplacedSelectors) sourceIndex.keyOf(f.file),
   };
 
   void _addMisplacedSelectors() {
@@ -994,7 +994,7 @@ class _GraphRead {
   /// the app's packages shares the sweep's reading of it rather than being
   /// read again on its own.
   _Consumer _consumerAt(File file) =>
-      consumers[p.canonicalize(file.path)] ?? _Consumer(file, flowReader);
+      consumers[sourceIndex.keyOf(file.path)] ?? _Consumer(file, flowReader);
 }
 
 /// One Dart file of the app's own packages, and what the passes ask of it.
@@ -1010,7 +1010,7 @@ class _Consumer {
   final File file;
   final FlowReader _reader;
 
-  late final String path = p.canonicalize(file.path);
+  late final String path = sourceIndex.keyOf(file.path);
   late final CompilationUnit unit = sourceIndex.unitFor(file);
   late final Set<String> builds = constructedNamesIn(
     unit,
@@ -1056,7 +1056,7 @@ GraphNode _actionNode(GraphAction a, {required bool composed}) => GraphNode(
 /// that does not, so this answers false rather than throwing on the latter.
 bool _declaredIn(String path, String className) {
   final file = File(path);
-  if (!file.existsSync()) {
+  if (!sourceIndex.exists(file.path)) {
     return false;
   }
   return classNamed(sourceIndex.unitFor(file), className) != null;

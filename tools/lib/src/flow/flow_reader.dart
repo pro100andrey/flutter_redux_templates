@@ -96,7 +96,7 @@ class FlowReader {
     final seen = <String>{};
 
     void walk(File file, String? owner) {
-      if (!seen.add(p.canonicalize(file.path))) {
+      if (!seen.add(sourceIndex.keyOf(file.path))) {
         return;
       }
 
@@ -162,7 +162,7 @@ class FlowReader {
       // Depth-first in source order, so the regions read down the page the way
       // its slots are written.
       for (final nested in _connectorsIn(unit, file.parent).entries) {
-        if (seen.contains(p.canonicalize(nested.value.path))) {
+        if (seen.contains(sourceIndex.keyOf(nested.value.path))) {
           continue;
         }
         regionFiles[nested.key] = nested.value.path;
@@ -223,7 +223,7 @@ class FlowReader {
   /// view-model does, but it has no `_Vm` and no page — so a reader that only
   /// walks connectors reports its actions as dispatched by nobody.
   DispatchRead dispatchesIn(File file) =>
-      _scoped.dispatches[p.canonicalize(file.path)] ??= () {
+      _scoped.dispatches[sourceIndex.keyOf(file.path)] ??= () {
         final unit = sourceIndex.unitFor(file);
         final v = DispatchVisitor();
         unit.accept(v);
@@ -329,7 +329,7 @@ class FlowReader {
   /// imported `as login` — which is what [DispatchStep.importedName] looks it
   /// up by.
   Map<String, File> _actionFilesOf(File file, CompilationUnit unit) =>
-      _scoped.actionFiles[p.canonicalize(file.path)] ??= {
+      _scoped.actionFiles[sourceIndex.keyOf(file.path)] ??= {
         for (final c in _importedClasses(unit, file.parent, '_action.dart'))
           c.prefix == null ? c.name : '${c.prefix}.${c.name}': c.file,
       };
@@ -344,7 +344,7 @@ class FlowReader {
       if (directive.uri.stringValue case final uri?)
         if (_resolveImport(uri, from) case final file?
             when sourceIndex.exists(file.path))
-          p.canonicalize(file.path),
+          sourceIndex.keyOf(file.path),
   };
 
   /// Every class each import of [unit] ending in [suffix] declares, paired
@@ -433,7 +433,7 @@ class FlowReader {
       return;
     }
 
-    if (!seen.add(p.canonicalize(file.path))) {
+    if (!seen.add(sourceIndex.keyOf(file.path))) {
       return;
     }
     for (final export in _exportsOf(file)) {
@@ -455,7 +455,7 @@ class FlowReader {
   /// it asks. A private class is the library's own — an import does not bring
   /// it in, so a `_Started` there is not the `_Started` the importer names.
   List<String> _publicClassesOf(File file) =>
-      _scoped.publicClasses[p.canonicalize(file.path)] ??= [
+      _scoped.publicClasses[sourceIndex.keyOf(file.path)] ??= [
         for (final cls in classesIn(sourceIndex.unitFor(file)))
           if (!cls.namePart.typeName.lexeme.startsWith('_'))
             cls.namePart.typeName.lexeme,
@@ -465,7 +465,7 @@ class FlowReader {
   /// parsed: most imports are not barrels, and a file with no `export` in it
   /// has nothing to follow.
   List<ExportDirective> _exportsOf(File file) =>
-      _scoped.exports[p.canonicalize(file.path)] ??= [
+      _scoped.exports[sourceIndex.keyOf(file.path)] ??= [
         ...?sourceIndex
             .unitIf(file, (s) => s.contains('export'))
             ?.directives

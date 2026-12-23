@@ -89,13 +89,16 @@ class ActionIndex {
           when actions.existsSync())
         if (casingOf(p.basename(dir.path)) case final substate?)
           for (final file in sourceIndex.filesUnder(actions))
-            p.canonicalize(file.path): (substate: substate.camel, file: file),
+            sourceIndex.keyOf(file.path): (
+              substate: substate.camel,
+              file: file,
+            ),
   };
 
   /// The actions [file] declares, main first — empty when frx models none
   /// there.
   List<GraphAction> inFile(File file) {
-    final key = p.canonicalize(file.path);
+    final key = sourceIndex.keyOf(file.path);
     final listed = _files[key];
     if (listed == null) {
       return const [];
@@ -209,7 +212,7 @@ class ActionIndex {
 
   /// Whether [file] is one the index lists — under a substate's `actions/` —
   /// whether or not it declares an action.
-  bool holds(File file) => _files.containsKey(p.canonicalize(file.path));
+  bool holds(File file) => _files.containsKey(sourceIndex.keyOf(file.path));
 
   /// What the action called [className] in [file] does, wherever [file] is —
   /// or null when it declares no such action.
@@ -224,7 +227,7 @@ class ActionIndex {
     if (holds(file)) {
       return at(file, className)?.info;
     }
-    final infos = _unlisted[p.canonicalize(file.path)] ??= _read(file).infos;
+    final infos = _unlisted[sourceIndex.keyOf(file.path)] ??= _read(file).infos;
     for (final info in infos) {
       if (info.declaresClass && info.className == className) {
         return info;
