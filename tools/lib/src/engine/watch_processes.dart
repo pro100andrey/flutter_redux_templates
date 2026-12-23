@@ -139,7 +139,8 @@ List<_Watch> _watchProcesses({bool needCwd = false}) {
     final cwds = needCwd ? _cwds(pids) : const <int, String>{};
     return [
       for (final pid in pids)
-        if (watches[pid] case final self?)
+        if (watches[pid] case final self?
+            when !needCwd || cwds.containsKey(pid) || !_hasExited(pid))
           (
             pid: pid,
             orphaned: _isOrphan(self, parents[self.ppid]),
@@ -199,6 +200,26 @@ Map<int, String> _cwds(Iterable<int> pids) {
   }
 
   return out;
+}
+
+/// Whether [pid] is known to be over: gone from `/proc`, or a zombie there,
+/// waiting for its parent to ask.
+///
+/// Asked of a watch whose directory could not be read. "Cannot tell" is
+/// treated as this repository's, and one that stopped between the `pgrep` and
+/// the read is not that: a build handed to it is a build nobody runs.
+/// Elsewhere than Linux the question has no cheap answer, so it is no.
+bool _hasExited(int pid) {
+  if (!Platform.isLinux) {
+    return false;
+  }
+  try {
+    // `123 (name) S …`, and the name may hold anything, a `)` included.
+    final stat = File('/proc/$pid/stat').readAsStringSync();
+    return stat.substring(stat.lastIndexOf(')') + 1).trimLeft().startsWith('Z');
+  } on FileSystemException {
+    return true;
+  }
 }
 
 /// A process's parent and session, keyed by pid. Absent when `ps` did not see
