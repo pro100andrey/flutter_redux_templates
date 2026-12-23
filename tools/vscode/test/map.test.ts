@@ -4,9 +4,10 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vm from 'node:vm';
-import { buildHtml as htmlOf, picture } from '../src/map';
+import { buildHtml as htmlOf } from '../src/map/html';
+import { picture } from '../src/map/picture';
 import type { AppGraph, GraphEdge, GraphNode } from '../src/queries';
-import type { Picture, PictureNode } from '../src/map';
+import type { Picture, PictureNode } from '../src/map/picture';
 
 /**
  * The page's stylesheet and script, read from `media/map/` — where they live

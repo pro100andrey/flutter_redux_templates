@@ -4,7 +4,8 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import { JSDOM } from 'jsdom';
-import { buildHtml, picture } from '../src/map';
+import { buildHtml } from '../src/map/html';
+import { picture } from '../src/map/picture';
 import type { AppGraph, GraphEdge, GraphNode } from '../src/queries';
 
 /// The Map page, run.

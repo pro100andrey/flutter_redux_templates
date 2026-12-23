@@ -8,7 +8,7 @@ import * as assert from 'node:assert';
 import resolve = require('../src/resolve');
 import queries = require('../src/queries');
 import { GraphStore } from '../src/graph_store';
-import { followSession, showMap } from '../src/map';
+import { followSession, showMap } from '../src/map/panel';
 import type { AppGraph } from '../src/queries';
 
 const GRAPH: AppGraph = {

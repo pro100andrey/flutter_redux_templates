@@ -18,7 +18,7 @@ import * as create from './src/commands/create';
 import * as menu from './src/commands/menu';
 import * as scaffolders from './src/commands/scaffolders';
 import { showFlow, showRoutes } from './src/flow_view';
-import { followSession, showMap } from './src/map';
+import { followSession, showMap } from './src/map/panel';
 import * as paths from './src/paths';
 import * as plan from './src/plan_view';
 import * as queries from './src/queries';
