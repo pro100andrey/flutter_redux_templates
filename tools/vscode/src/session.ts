@@ -141,8 +141,13 @@ export class ProjectSession implements Session {
     // ask the first to exit — which is the shape that produces two half-working
     // watches. `dispose()` never ran for that first one, and nothing else in the
     // extension can reach it.
+    //
+    // Only while the watch is on. A crash leaves the persisted toggle ON, so
+    // that is when there can be a leftover of ours; off, the reap is a Dart VM
+    // spent on every window, and `build_runner stop` would end a watch someone
+    // runs in a terminal.
     const watch = this.watch;
-    void watch.reapStaleWatch().catch(() => {}).then(() => watch.resume());
+    if (watch.enabled) void watch.reapStaleWatch().catch(() => {}).then(() => watch.resume());
     // The initial audit into the Problems panel, and the graph's first read —
     // here, so the rows are there when the section is opened rather than read
     // on the click (see FrxTreeProvider).

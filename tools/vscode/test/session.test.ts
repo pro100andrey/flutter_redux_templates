@@ -14,6 +14,7 @@ import * as path from 'node:path';
 import frx = require('../src/frx');
 import queries = require('../src/queries');
 import { ProjectSession, SessionHost } from '../src/session';
+import { FrxWatch } from '../src/watch';
 
 class FakeSession {
   disposed = false;
@@ -227,4 +228,20 @@ test('pointing frx.path somewhere new reads the graph again', async () => {
   await tick();
   assert.strictEqual(refreshes, 1);
   session.dispose();
+});
+
+test('a leftover watch is reaped only while the watch is on', async () => {
+  offline();
+  captureWatchers();
+  let reaps = 0;
+  stub(FrxWatch.prototype, 'reapStaleWatch', async () => void reaps++);
+  stub(FrxWatch.prototype, 'resume', async () => undefined);
+
+  new ProjectSession(context(), project()).dispose();
+  assert.strictEqual(reaps, 0, '`build_runner stop` would end a watch run in a terminal');
+
+  const on = context();
+  on.workspaceState.get = () => true;
+  new ProjectSession(on, project()).dispose();
+  assert.strictEqual(reaps, 1);
 });
