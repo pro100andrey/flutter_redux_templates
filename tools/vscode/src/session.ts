@@ -24,7 +24,7 @@ import { FrxHealth } from './health';
 import { RefreshScheduler } from './refresh';
 import { FrxRenameProvider } from './rename_provider';
 import { FrxTreeProvider } from './tree';
-import * as upgradeCheck from './upgrade_check';
+import * as versions from './versions';
 import { FrxWatch } from './watch';
 
 /** What a session is, as far as whoever holds it is concerned. */
@@ -160,17 +160,13 @@ export class ProjectSession implements Session {
     // here, so the rows are there when the section is opened rather than read
     // on the click (see FrxTreeProvider).
     void this.refresh();
-    // Whether the CLI and this extension are the pair that shipped together,
-    // and once a day whether a newer release exists. After the audit rather
-    // than before it: the audit is what the window opened for, and this is
-    // news that can arrive a moment later. The mismatch is said, not awaited —
-    // it is worth a warning, never a wait.
+    // Whether the CLI and this extension are the pair that shipped together.
+    // After the audit rather than before it: the audit is what the window
+    // opened for, and this is news that can arrive a moment later.
     void resolve
       .resolveFrx(context, root)
       .then((inv) => {
-        if (!inv) return;
-        void upgradeCheck.noteCompatibility(context, inv);
-        return upgradeCheck.maybeCheckForUpgrade(context, inv);
+        if (inv) return versions.noteCompatibility(context, inv);
       })
       .catch(() => {});
   }

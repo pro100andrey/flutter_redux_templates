@@ -148,6 +148,10 @@ Each with what does the same:
   two lines it added there, under `# frx completions`, are harmless and can be
   deleted, and so can `~/.config/fish/completions/frx.fish`. *(CLI)*
 
+- **The daily question whether a newer `frx` exists.** `frx upgrade --check`
+  answers it, and the editor still says when the CLI and the extension are not
+  the pair that shipped together. *(Extension)*
+
 ### Fixed
 
 - **A new page, connector, widget or theme extension imports the Material

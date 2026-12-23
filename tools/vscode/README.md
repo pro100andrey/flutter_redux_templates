@@ -404,8 +404,8 @@ Type a name that matches none of them and it appears as its own row —
 `cards  ⊕ new folder`. `--dir` is deliberately open, and `showQuickPick` can
 only ever return one of its items, which is why this one is driven directly.
 
-The list comes from the CLI rather than from a directory scan here, so the
-shell completion and this picker cannot disagree about what exists.
+The list comes from the CLI rather than from a directory scan here, so
+`frx list-widget-dirs` and this picker cannot disagree about what exists.
 
 ### Add selector
 
@@ -792,8 +792,8 @@ tells you which of the three you are on:
 $ /home/you/.local/state/Dart/install/bin/frx graph --json --root /repo   (cwd: /repo)
 ```
 
-**A read that never answers is stopped.** The graph, doctor, which, flow and
-upgrade-check reads carry a 120-second deadline, and a project session that
+**A read that never answers is stopped.** The graph, doctor, which and flow
+reads carry a 120-second deadline, and a project session that
 closes stops the reads it started — before, one hung `frx graph` held every
 later refresh for the rest of the session. On Windows a stopped run is ended as
 a process tree (`taskkill /T`), so an `frx` behind a `.bat`/`.cmd` shim goes
@@ -820,17 +820,6 @@ is resolved, its `--version` and the extension's are compared by major.minor: a
 CLI that is behind
 gets a warning with an **Upgrade frx** action (`frx upgrade`, run from the
 editor); one that is ahead is told to update the extension.
-
-Once a day the extension also asks the binary it resolved — installed, or the
-one `frx.path` names — `frx upgrade --check`, and when a newer release exists
-offers to install it. The two offers share one run: an upgrade asked for while
-one is running answers with that one, rather than a second replacing the same
-binary. Never the `dart run` fallback, which has nothing to
-upgrade: that is told by where the invocation came from rather than by its
-command, since on Windows the fallback runs an absolute `dart.exe` and a check
-for the bare `dart` let it be asked. And never a word on failure: offline, the
-release endpoint down, a binary too old to know `--check` and a check past the
-read deadline all look the same from here.
 
 ## Project detection
 
@@ -929,7 +918,7 @@ tools/vscode/
 │   ├── resolve.ts          # finding the CLI and the `dart` behind it
 │   ├── frx.ts              # running the CLI (Invocation/RunResult, deadline/abort), output channel
 │   ├── proc.ts             # starting a process and collecting what it writes; how a .bat launches
-│   ├── upgrade_check.ts    # CLI ↔ extension version check, the daily `upgrade --check`
+│   ├── versions.ts         # whether the CLI and the extension are the pair that shipped together
 │   ├── queries.ts          # typed --json reads (graph/doctor/which/flow) + plan parse
 │   ├── paths.ts            # locating the project
 │   ├── discover.ts         # finding the installed CLI (pure: PATH + dart install)

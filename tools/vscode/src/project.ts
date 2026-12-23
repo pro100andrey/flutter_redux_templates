@@ -9,7 +9,7 @@ import { MARKER_PATH } from './generated/contract';
 import * as resolve from './resolve';
 import type { Invocation } from './frx';
 import * as paths from './paths';
-import * as versions from './upgrade_check';
+import * as versions from './versions';
 
 /**
  * Where "Install frx" sends someone who has the extension and no CLI.

@@ -1,6 +1,6 @@
 // Running the `frx` CLI from the extension: the shared output channel and one
 // run with its output streamed there. Finding what to run is resolve.ts; what a
-// version means is upgrade_check.ts.
+// version means is versions.ts.
 import * as vscode from 'vscode';
 
 import * as proc from './proc';
@@ -25,8 +25,7 @@ interface Command {
  *
  * The source is recorded rather than read back off `cmd`, which says less
  * than it seems: the fallback's command is `dart` on macOS and Linux and an
- * absolute `dart.exe` or `dart.bat` on Windows, so a check for the bare name
- * would ask the fallback whether it can be upgraded.
+ * absolute `dart.exe` or `dart.bat` on Windows.
  *
  * Only an installed binary has a `version` — its `--version` was read to
  * prove it is frx at all — and the union says so: a source and an optional

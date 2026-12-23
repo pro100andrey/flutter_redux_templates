@@ -96,7 +96,7 @@ let _known: { path: string; mtimeMs: number; size: number; version: Promise<stri
  * asked again, so nothing here needs invalidating by hand.
  *
  * What is kept is the probe, not its answer: the tree, the audit and the
- * upgrade check all resolve at activation in the same tick, and remembering
+ * version check all resolve at activation in the same tick, and remembering
  * only a settled answer let all three spawn before the first had one. A probe
  * that comes back empty is forgotten — unless a newer one has already taken
  * its place, which a late failure must not evict.
