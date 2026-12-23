@@ -32,6 +32,36 @@ changes are marked as such.
 
 ### Changed
 
+- **`remove` and `rename` no longer take `--force`.** It was a retired spelling
+  of `--apply`, kept out of `--help`; it is an unknown option now, exit `64`.
+  *(CLI)*
+
+- **The extension starts only in a frx project.** It was activated in every
+  window, loaded all its modules and searched three levels of folders. In a
+  folder without `app/lib/navigation/app_router.dart` nothing of it runs until
+  one of its commands is called. *(Extension)*
+
+- **A leftover `build_runner watch` is stopped only while the watch toggle is
+  on.** One started in a terminal was stopped with it off, too. *(Extension)*
+
+- **An unchanged graph redraws nothing.** Every save rebuilt the tree and laid
+  the map out again; when the CLI answers what it answered before, neither
+  moves. *(Extension)*
+
+- **The extension needs the CLI it ships with.** The fallbacks for older ones —
+  a Flow page without `--doc`, warnings read off stderr — are gone.
+  *(Extension)*
+
+- **A new project is on Dart 3.14 and async_redux 30.** With `material_ui` in
+  place of the deprecated `package:flutter/material.dart`, and equatable,
+  fast_immutable_collections, file_picker and window_manager at their current
+  majors. It needs Flutter 3.50; on Linux, `libx11-dev` and `libxi-dev` to
+  build. *(Repository)*
+
+- **`frx create` decides everything before it writes.** `--without` used to
+  write the whole project, then edit and delete the part left out. It takes a
+  third of the work, and nothing is on disk when it refuses. *(CLI)*
+
 - **A state file can be edited by hand.** The agent hook of a new project
   refused every edit to one, a comment included, and read shell commands with
   regular expressions to catch the rest. `check-wiring.sh` replaces it: it runs
@@ -51,6 +81,18 @@ changes are marked as such.
   out formatted. *(CLI)*
 
 ### Fixed
+
+- **A new page, connector, widget or theme extension imports the Material
+  library its package declares.** In a project on `material_ui` each one opened
+  with the deprecated import. *(CLI)*
+
+- **A class that takes its fields in the header is read.** Dart 3.13's
+  `class _Vm({required final int id})` was not a view-model to the equality
+  check, nor a source of route parameters, and `add-nav` refused it. *(CLI)*
+
+- **F2 and the lenses act on the project the file is in.** With several projects
+  in one window they acted on the selected one; F2 outside any project is now
+  Dart's own rename. *(Extension)*
 
 - **What frx inserts is laid out like its neighbours.** With `--no-format`
   three `add-field` in a row put three fields on one line and their getters in

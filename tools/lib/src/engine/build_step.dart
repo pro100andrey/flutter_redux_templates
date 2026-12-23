@@ -1,3 +1,7 @@
+/// Running one build_runner plan: in the foreground, or left to a live watch,
+/// or printed as the command to run by hand.
+library;
+
 import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
@@ -12,12 +16,6 @@ import 'watch_processes.dart';
 
 export 'watch_processes.dart'
     show buildRunnerWatchPid, orphanedBuildRunnerWatchPids;
-
-/// The post-write execution stage shared by every mutating command: format the
-/// files that were written, then either run build_runner or print the command
-/// the developer can run by hand. Centralizing it means the "which package,
-/// which build_runner flags, run-or-hint" decision — and the `.dart`-only
-/// format filter — live in one place instead of being copied per command.
 
 /// A build_runner plan: the [packageRoot] to run in, the [commands] to run in
 /// sequence (e.g. a lone `build`, or `clean` then `build`), and the [nextHint]

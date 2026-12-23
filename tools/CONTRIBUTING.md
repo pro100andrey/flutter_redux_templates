@@ -24,7 +24,7 @@ root, run by [`package:xtask`](https://pub.dev/packages/xtask): a body is argv,
 no shell sees it, so a task is the same command on Windows; `--dry-run` says
 what would run and `--why` says what put it in the plan. The handful with real
 logic in them — the version bump across six files, the VS Code profile check
-— are **verbs**, Dart functions in `bin/xtask.dart` that the file names by
+— are **verbs**, Dart functions in `bin/xtask/` that the file names by
 `do:`; that is why the command is spelled from `tools/`, the package whose
 entry point carries them. CI names no command of its own: each job runs one
 gate set (`ci-workspace`, `ci-tools`, `ci-installers`, `ci-extension`; the
@@ -165,15 +165,20 @@ lib/src/
                when broken); ast_edit — the splice every editor makes, and
                EditOutcome, the shape every editor's result has; Construction —
                a constructor told from a call, unresolved; declarations — a
-               class, getter, method or named constructor by name; RenameEdits
+               class, getter, method or named constructor by name;
+               field_parameters — a constructor and the fields it sets, in the
+               body or in the class header; import_edits — an import added in
+               its place or taken out; RenameEdits
                — one file's rename, off the token stream, so an identifier is
                never confused with a word inside a string; VmReader — a
                view-model's fields, for the equality check; workspace_uri — a
                directive's URI resolved to a file; FileSource — the spine every
                reader-editor above shares
   workspace/   FrxWorkspace — the repo root & packages, found once; locateFile;
+               pubspec — the one reader of a package's dependencies;
                TypeImports, ProjectTypeImports — what a generated file must
-               import to name a type
+               import to name a type; MaterialLibrary — which Material it
+               imports
   model/       SubstateArtifact, PageArtifact, WidgetArtifact — the SINGLE home
                for naming conventions (field, stateType, routeType, …);
                NamingConvention — the same conventions read *backwards*;
@@ -182,13 +187,17 @@ lib/src/
   redux/       AppStateSource, SelectorsSource, StateSource, StoreSource
   routing/     RoutesSource (and connectorFor — where the router finds a
                page's connector), NavSource, TabShellSource
-  engine/      Changeset — the planned edits, and the journal that undoes them;
-               write_path — plan, guard, apply, settle, report, and the
-               rollback boundary a batch widens; WriteReport (the machine write
-               format); build_step (format + build_runner, or the hand-off to a
-               live watch); dart_process — how `dart` is started on this
-               machine; watch supervision; diff
-  scaffold/    ArtifactTemplates + the scaffolders — string templates, run
+  engine/      Changeset — the planned edits, a value; transaction — all of
+               them or none, the journal that undoes them, and the rollback
+               boundary a batch widens; apply — a changeset carried out and
+               what is owed after; format — `dart format` over the lines a
+               command wrote; build_order — the owed codegen, a package after
+               what it depends on; build_step — one build_runner, or the
+               hand-off to a live watch; write_path — plan, guard, apply,
+               report; WriteReport (the machine write format); dart_process —
+               how `dart` is started on this machine; watch supervision; diff
+  scaffold/    project_identity — what can name a new project;
+               ArtifactTemplates + the scaffolders — string templates, run
                through `dart format` afterwards like every other write
   flow/        FlowReader + RouteMapReader (behaviour read out of the AST),
                ActionIndex (the one rule for which action a dispatch means),
@@ -208,7 +217,7 @@ lib/src/
   command_runner.dart   FrxRunner — registers the commands, applies .frxrc
   version_files.dart    where the version is declared, for xtask and its test
   contract/    the editor's generated constants, read off the runner
-bin/frx.dart   the entrypoint;  bin/xtask.dart — the repository's task verbs
+bin/frx.dart   the entrypoint;  bin/xtask/ — the repository's task verbs
 ```
 
 The wiring sources read through the index and return **edited source strings**
