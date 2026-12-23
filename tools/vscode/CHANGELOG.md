@@ -56,6 +56,11 @@ changes are marked as such.
   draws them there. Their buttons on every markdown preview are gone.
   *(Extension)*
 
+- **A rename or a removal is shown as the editor's own diffs,** with its files in
+  the FRX panel, grouped by what happens to them. It was a table of whole paths in
+  a markdown preview. **Apply** and **Discard** are words now, not ✓ and ✕.
+  *(Extension)*
+
 - **Adding an action is one window.** Its name and Enter: the kind used last is
   first, the slice is the one whose row, lens or open file it was asked from, and
   another slice or the mixins are a row away. It was up to four windows. **Add

@@ -2,13 +2,13 @@
 // artifact (files, classes, and every wiring reference).
 //
 // **Both always preview.** That is the risk grading as a rule: destructive
-// operations always show a plan, creative ones never do. The plan opens as a
-// markdown document beside the code and answers itself: ✓ Apply and ✕ Discard
-// are on that tab's own toolbar (see plan_view.ts). Nothing covers the plan while
-// you decide, which is the whole of what the modal got wrong.
+// operations always show a plan, creative ones never do. The plan opens as the
+// editor's own diffs, its files are listed in the FRX panel, and Apply and
+// Discard are words on both (see plan_view.ts). Nothing covers the plan while you
+// decide, which is the whole of what the modal got wrong.
 //
-// The document is built from the CLI's **machine** plan (`--json`), not by
-// re-parsing the human report: rendering a table needs the plan as data.
+// It is built from the CLI's **machine** plan (`--json`), not by re-parsing the
+// human report: a list of files and their diffs needs the plan as data.
 //
 // **Apply runs with `--json` too, and the two changesets are compared.** The CLI
 // recomputes from disk rather than replaying the preview, and the answer can now
@@ -23,7 +23,7 @@ import type { App } from '../app';
 import * as cursor from '../cursor';
 import { fail, reasonLines, warnWithOutput } from '../feedback';
 import * as frx from '../frx';
-import { drift } from '../plan_markdown';
+import { drift } from '../plan_files';
 import * as plan from '../plan_view';
 import * as project from '../project';
 import * as queries from '../queries';
@@ -198,7 +198,7 @@ export async function renameArtifact(app: App, arg?: ArtifactArg): Promise<void>
 interface Destructive {
   /** The command, its operands and `--root` — no `--json`, `--apply` or `-b`. */
   base: string[];
-  /** The plan document's title, and what the progress says: `Remove "x"`. */
+  /** The plan's title, and what the progress says: `Remove "x"`. */
   heading: string;
   /** What the status chip asks while the plan waits. */
   question: string;
@@ -240,10 +240,10 @@ async function previewAndApply(app: App, target: project.Target, d: Destructive)
   const planned = queries.parseWritePlan(preview.stdout);
   if (!planned) return fail(preview);
 
-  // The document carries the plan and what the CLI warned about — a tab
-  // shell's children left in place. The chip only asks.
+  // The plan carries what the CLI warned about — a tab shell's children left
+  // in place. The chip only asks.
   const go = await plan.askWithPlan(
-    app.context,
+    targetDir,
     planned,
     { title: d.heading, warnings: planned.warnings },
     d.question,

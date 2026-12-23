@@ -161,13 +161,12 @@ worked out and where it deliberately guesses "used".
 What is wrong with the project, and what is running for it, in words. The number
 of problems is on the panel's icon, so it is seen with the panel shut.
 
-- **Wiring** and **Generated code** — the last `frx doctor`: `no problems`, or
-  how many, each under it with a click to where it is. The wand runs `doctor
-  --fix`.
-- **Watch** — `build_runner watch`: off, generating, or stopped by itself, with
-  the button that starts or stops it. Click for its output.
+- **Wiring** and **Codegen** — the last `frx doctor`: `ok`, or how many problems,
+  each under it with a click to where it is. The wand runs `doctor --fix`.
+- **Watch** — `build_runner watch`: `on`, `off`, or `stopped` when it ended by
+  itself, with the button that starts or stops it. Click for its output.
 - **build_runner** — whether a change that needs generated code also generates
-  it. Click to change the answer; see
+  it: `always`, `never`, or `asks`. Click to change the answer; see
   [build_runner](#build_runner-one-decision-before-the-run).
 
 #### Where the rows come from
@@ -216,15 +215,15 @@ Picking from a group also tells FRX *which* kind you meant, so it passes
 **FRX: Remove…** (overlay, palette, or the right button on a panel row) is the inverse of the
 scaffolders: it previews the removal plan — files to delete, wiring to undo
 (`AppState` field, selectors, `AutoRoute` entry, auth-area membership) — in the
-same [plan document](#rename-f2) rename uses, and only applies it (CLI
-`remove --apply`) after you press ✓ Apply on that tab. Ambiguous names (both a
+same [plan](#rename-f2) rename shows, and only applies it (CLI
+`remove --apply`) after you press **Apply**. Ambiguous names (both a
 substate and a page exist) prompt for which one. Whether code is generated is
 decided just before that apply, the way every writing command decides it — see
 [build_runner](#build_runner-one-decision-before-the-run) — and the CLI's `-b`
 runs the build the change needs; one that fails is reported with the removal
 that did happen. What the CLI warns about — the files a removal leaves naming
-what it takes away, which will not compile — is listed in the plan, one per
-line, before you decide.
+what it takes away, which will not compile — is said over the plan's files, whole,
+before you decide.
 
 ### Rename (F2)
 
@@ -247,76 +246,46 @@ picker when the symbol is not one of ours (or no Dart editor is open).
 
 **Nothing is renamed sight-unseen.** Every path — F2 included — first runs the
 rename as a preview (frx writes nothing without `--apply`), and the plan opens as
-a **markdown document in the built-in preview, beside your code**:
-
-```markdown
-# Rename "theme" → "appTheme"
-
-**2 files moved · 1 file deleted · 8 files edited**
-
-| | file |
-| --- | --- |
-| move | `business/lib/redux/theme/models/theme_state.dart` → `…/app_theme_state.dart` |
-| delete | `business/lib/redux/theme/models/theme_state.freezed.dart` |
-| edit | `business/lib/redux/app_state.dart` |
-```
-
-Every path is a **monospace cell you can click into the file it names** (a move
-links its source — its destination does not exist yet), and each edit brings its
-unified diff along in a fenced `diff` block. **Remove** shows the same document.
-
-**The document answers itself.** Its own tab carries the two buttons — **✓ Apply**
-and **✕ Discard** — so nothing is ever in front of the plan while you decide:
+**the editor's own diffs**, with its files listed in the FRX panel:
 
 ```text
-┌ frx-plan-7.md ───────────────────────── ✓ Apply   ✕ Discard ┐
-│ # Rename "theme" → "appTheme"                               │
-│ **2 files moved · 1 file deleted · 8 files edited**          │
+┌ FRX: Plan: 17 files  Apply Discard ┬ Rename "theme" → "appTheme" (16 files) ── Apply  Discard ┐
+│ Nothing is written until you       │ ⌄ app_theme_state.dart                                   │
+│ press Apply.                       │   -abstract class ThemeState with _$ThemeState {          │
+│ ⌄ Moved  2                         │   +abstract class AppThemeState with _$AppThemeState {    │
+│     app_theme_state.dart  3 lines  │ ⌄ app_state.dart                                         │
+│ ⌄ Edited in business  12           │   -  required ThemeState theme,                           │
+│     app_state.dart  3 lines        │   +  required AppThemeState appTheme,                     │
+│ › Deleted  1                       │                                                          │
+└────────────────────────────────────┴──────────────────────────────────────────────────────────┘
 ```
 
-That replaces a modal, and the modal was not a cosmetic problem. VSCode's modals
-are *application*-modal: it blocked the whole workbench, so the document it
-pointed at ("the plan is open beside this dialog") could not be scrolled or
-clicked until you had already answered. You saw what a rename would do only after
-agreeing to it — the one thing a preview exists to prevent.
+- **The files, by what happens to them** — moved, edited in each package,
+  created, deleted. A row leads with the file's name, since a long path cut at the
+  panel's width showed only the folders every row shares; the tooltip has all of
+  it, both ends of a move. Click one for its diff alone. The plan has the panel to
+  itself while it waits; *App* and *Health* are back with the answer.
+- **The diffs**, in the same order, coloured as Dart, unchanged stretches folded.
+  What `build_runner` writes is in the list and not here: nobody reads it.
+- **Apply** and **Discard** are words, on the tab and on the section. They were ✓
+  and ✕, and a ✕ beside a tab's own is easily taken for *close*.
 
-**A preview can carry buttons**; just not in its body. Its tab's toolbar is where
-`frx.routes` and `frx.flow` had been living all along, and it is where ✓/✕ live
-now, gated on a context key raised exactly while the plan's own tab is active.
+**Remove** shows the same plan.
 
-Three things end the wait and nothing else does: ✓, ✕, and closing the tab (a No).
-Moving to another tab deliberately does not — following a path out of the table is
-the reading the plan is *for* — and neither does dragging the plan into another
-editor group, which VS Code reports as a close and an open. A plan that cannot
-be shown at all (read-only workspace storage, say) is a No with an error saying
-why, never a silent one. While an answer is outstanding a status-bar chip
-says so, and clicking it **shows the plan** rather than applying it: there is no
-route to applying that does not go past the plan.
+Three things end the wait and nothing else does: Apply, Discard, and closing the
+plan's tab (a No). Opening another file deliberately does not — following the plan
+into the code is the reading it is *for* — and neither does closing the diff of one
+file, or dragging the plan into another editor group, which VS Code reports as a
+close and an open. While an answer is outstanding a status-bar chip says so, and
+clicking it **shows the plan** rather than applying it: there is no route to
+applying that does not go past the plan. Nothing covers the plan meanwhile; it used
+to be a modal, which blocked the very document it asked about.
 
-**The extension ships no renderer for this.** The document is drawn by the
-built-in markdown preview, the same platform renderer the
-[Flow view](#flow) uses. It is opened
-through `vscode.openWith` rather than `markdown.showPreview`, and that is
-load-bearing: the preview-as-custom-editor gives the tab a **`uri`**, where
-`markdown.showPreview` gives a webview tab carrying only a `viewType`. Only the
-first can say *which document* a closed tab held — which is what makes "closing
-the tab is a No" exact, and what stops the buttons appearing on an unrelated
-markdown preview.
-
-**Every plan gets its own document** — hence the number in the tab name, and
-hence a tab and its file that are both retired the moment you answer. Plans used
-to share one path, and that was wrong twice over: VSCode caches a text model by
-URI and keeps it alive past the editor that used it, so writing a new plan to a
-familiar path and reopening it rendered *the previous one* (ask for a removal
-right after a rename, and the rename's plan is what appeared); and with one path,
-a plan replacing another could not close "the plan tab" without closing the tab
-its replacement had just opened. A fresh path has neither problem.
-
-And the document is built from the CLI's
-[machine plan](https://github.com/pro100andrey/flutter_redux_templates/blob/main/tools/README.md#machine-readable-output) (`rename --json`), not by
-re-parsing the human report: rendering a table needs the plan as data.
-
-Discarding leaves nothing written; closing the tab forgets it.
+The diffs are drawn from the CLI's
+[machine plan](https://github.com/pro100andrey/flutter_redux_templates/blob/main/tools/README.md#machine-readable-output) (`rename --json`): the
+file as it stands beside the same file with the plan's diff applied, in read-only
+documents that live only while the plan does. A diff that no longer fits its file
+is shown as the CLI wrote it, never as *no change*.
 
 **What ran is checked against what you read.** Because the answer can now wait as
 long as you like, the tree can move in between — and `--apply` recomputes from
@@ -330,11 +299,9 @@ was left — that what ran might not be what you read — is said out loud inste
 smoothed over.
 
 The native refactor-preview panel was considered and set aside, and the reason is
-worth recording: it would render paths as a real file tree with inline diffs, but
-its per-change checkboxes are only honest if the **editor** applies the edits —
+worth recording: its per-change checkboxes are only honest if the **editor** applies the edits —
 and application belongs to the CLI, together with formatting, the derived-docs
-refresh and codegen. Splitting that to get a prettier preview is a larger decision
-than a presentation change can make.
+refresh and codegen.
 
 ### Add action
 
@@ -743,7 +710,7 @@ the project's answer says.
 
 **A project is asked once.** Before the first command that needs generated code
 writes anything — a scaffold, a field, a rename or a removal, the last two once
-you press ✓ Apply — a dialog asks whether to generate code after every such
+you press **Apply** — a dialog asks whether to generate code after every such
 change: **Always**, **Never**, or **Just This Once**, which asks again next time.
 **Cancel** cancels the command. The answer is yours, not the repository's: it is
 kept in the editor for this project, and changed under **Health** in the panel
@@ -999,7 +966,7 @@ tools/vscode/
 │   │   └── webview.d.ts    #   acquireVsCodeApi, as the page sees it
 │   ├── flow_view.ts        # a flow or the hops as a diagram, in the built-in preview
 │   ├── plan_view.ts        # a rename/removal plan, shown and answered
-│   ├── plan_markdown.ts    # the plan as a markdown document, and as a summary
+│   ├── plan_files.ts       # the plan's files: merged, grouped, their text after (pure)
 │   ├── scratch.ts          # where the previewed documents are written
 │   ├── generated/          # contract.ts + graph.d.ts, generated from the CLI (`xtask contract`)
 │   └── commands/           # command handlers on the shared `app` context
@@ -1021,8 +988,8 @@ tools/vscode/
 (a small `vscode` stub in `test/helpers.ts` lets the modules load under plain
 node). It covers the pure logic (`naming`, the `queries` --json/plan parsing, the
 `buildlog` parser, `discover`'s CLI resolution, `layout`'s column ordering), the
-renderers that turn a CLI read into a document or a picture (`plan_view`,
-`flow_view`, `map`), the watch toggle's state machine (through a `spawn` seam,
+renderers that turn a CLI read into a document or a picture (`plan_files`,
+`plan_view`, `flow_view`, `map`), the watch toggle's state machine (through a `spawn` seam,
 so no `build_runner` runs), the tree and code-lens item building, `cursor`'s
 symbol→artifact mapping, the doctor quick-fixes, the overlay's rows, the
 `pickSubstate`/`pickArtifact`/`--dir` pickers, and a load-smoke over every module

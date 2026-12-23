@@ -238,14 +238,15 @@ void main() {
   });
 
   test('the editor types graph and changeset by the generated kinds', () {
-    // The unions in `queries.ts`, the op labels in `plan_view.ts` and the Map
+    // The unions in `queries.ts`, the op labels in `plan_files.ts` and the Map
     // page's edge classes were each hand-kept, and the page's two sets sent a
     // kind they did not know down a default branch. `tsc` holds a
     // `Record<EdgeKind, …>` complete — but only while the editor still names
     // the generated type rather than a list of its own, which is this check.
     final expectations = {
       'queries.ts': ['kind: NodeKind;', 'kind: EdgeKind;', 'op: ChangeOp;'],
-      'plan_markdown.ts': ['Record<ChangeOp,'],
+      'plan_files.ts': ['Record<ChangeOp,'],
+      'plan_view.ts': ['Record<ChangeOp,'],
       p.join('page', 'state.ts'): ['Record<EdgeKind,'],
       'refresh.ts': ['GENERATED_SUFFIXES'],
     };

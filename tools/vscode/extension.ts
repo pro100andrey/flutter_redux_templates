@@ -62,6 +62,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('frx.addPage', (item?: FrxTreeItem) => create.addPage(app, item?.frxRoot)),
     vscode.commands.registerCommand('frx.remove', (arg?: artifact.ArtifactArg) => artifact.removeArtifact(app, arg)),
     vscode.commands.registerCommand('frx.rename', (arg?: artifact.ArtifactArg) => artifact.renameArtifact(app, arg)),
+    ...plan.registerPlan(),
     // The two answers a pending plan's own tab carries, plus the way back to it
     // from the status-bar chip. Registered unconditionally rather than in the
     // monorepo branch: `frx.planTabActive` is only ever raised while a plan is

@@ -146,14 +146,12 @@
       {
         "command": "frx.planApply",
         "title": "Apply",
-        "category": "FRX",
-        "icon": "$(check)"
+        "category": "FRX"
       },
       {
         "command": "frx.planDiscard",
         "title": "Discard",
-        "category": "FRX",
-        "icon": "$(close)"
+        "category": "FRX"
       },
       {
         "command": "frx.planShow",
@@ -247,15 +245,20 @@
     "views": {
       "frx": [
         {
+          "id": "frx.plan",
+          "name": "Plan",
+          "when": "frx.planPending"
+        },
+        {
           "id": "frx.tree",
           "name": "App",
-          "when": "frx.isMonorepo",
+          "when": "frx.isMonorepo && !frx.planPending",
           "size": 4
         },
         {
           "id": "frx.health",
           "name": "Health",
-          "when": "frx.isMonorepo",
+          "when": "frx.isMonorepo && !frx.planPending",
           "size": 1
         }
       ]
@@ -397,6 +400,16 @@
       ],
       "view/title": [
         {
+          "command": "frx.planApply",
+          "when": "view == frx.plan",
+          "group": "navigation@1"
+        },
+        {
+          "command": "frx.planDiscard",
+          "when": "view == frx.plan",
+          "group": "navigation@2"
+        },
+        {
           "command": "frx.add",
           "when": "view == frx.tree",
           "group": "navigation@1"
@@ -520,12 +533,12 @@
         {
           "command": "frx.planApply",
           "when": "frx.planTabActive",
-          "group": "navigation@1"
+          "group": "navigation@-2"
         },
         {
           "command": "frx.planDiscard",
           "when": "frx.planTabActive",
-          "group": "navigation@2"
+          "group": "navigation@-1"
         }
       ]
     },

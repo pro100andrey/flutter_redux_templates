@@ -22,12 +22,18 @@ const said = (h: FrxHealth) => h.getChildren().map((r) => [r.label, r.descriptio
 test('a clean project says so, and puts no number on the icon', () => {
   const h = health({ findings: [] });
   assert.deepStrictEqual(said(h), [
-    ['Wiring', 'no problems'],
-    ['Generated code', 'up to date'],
+    ['Wiring', 'ok'],
+    ['Codegen', 'ok'],
     ['Watch', 'off'],
-    ['build_runner', 'asks first'],
+    ['build_runner', 'asks'],
   ]);
   assert.strictEqual(h.badge, undefined);
+});
+
+test('a row says one word, and all of it in the tooltip', () => {
+  const rows = health({ findings: [] }, { running: true, enabled: true }).getChildren();
+  assert.ok(rows.every((r) => `${r.label} ${r.description}`.length <= 21), 'a narrow panel cuts the rest');
+  assert.match(String(rows[2].tooltip), /^Generating code on save: /);
 });
 
 test('findings stand under what they are about, and are counted on the icon', () => {
@@ -61,9 +67,9 @@ test('no audit is not a clean one', () => {
 test('the watch offers the button that changes it, and answers for generated code while it runs', () => {
   const on = health({ findings: [] }, { running: true, enabled: true }, 'never').getChildren();
   assert.strictEqual(on[2].contextValue, 'frxWatchOn');
-  assert.strictEqual(on[3].description, 'run by the watch');
+  assert.strictEqual(on[3].description, 'by watch');
   const died = health({ findings: [] }, { running: false, enabled: true }).getChildren();
-  assert.deepStrictEqual([died[2].description, died[2].contextValue], ['stopped by itself', 'frxWatchOff']);
+  assert.deepStrictEqual([died[2].description, died[2].contextValue], ['stopped', 'frxWatchOff']);
 });
 
 test('the answer about generated code is changed here, and the setting still overrules it', async () => {

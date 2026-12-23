@@ -20,11 +20,15 @@ export class HealthItem extends vscode.TreeItem {
   findings?: readonly DoctorFinding[];
 }
 
-/** When build_runner is run, as its row says it. Short: the panel is narrow. */
+/**
+ * When build_runner is run, as its row says it. One word, like every row here:
+ * in a panel as narrow as VS Code opens it there is room for a dozen letters
+ * after the name, and the rest of a longer answer was cut.
+ */
 const RUNS: Record<BuildRunnerMode, string> = {
-  always: 'after every change',
-  never: 'by hand',
-  ask: 'asks first',
+  always: 'always',
+  never: 'never',
+  ask: 'asks',
 };
 
 export class FrxHealth implements vscode.TreeDataProvider<HealthItem>, vscode.Disposable {
@@ -64,8 +68,8 @@ export class FrxHealth implements vscode.TreeDataProvider<HealthItem>, vscode.Di
       'pending' in audit
         ? [row('Wiring', 'question', audit.pending)]
         : [
-            audited('Wiring', 'no problems', audit.findings.filter((f) => f.fix !== 'build_runner')),
-            audited('Generated code', 'up to date', audit.findings.filter((f) => f.fix === 'build_runner')),
+            audited('Wiring', audit.findings.filter((f) => f.fix !== 'build_runner')),
+            audited('Codegen', audit.findings.filter((f) => f.fix === 'build_runner')),
           ];
     return [...rows, this._watchRow(), this._modeRow()];
   }
@@ -73,20 +77,22 @@ export class FrxHealth implements vscode.TreeDataProvider<HealthItem>, vscode.Di
   private _watchRow(): HealthItem {
     const { running, enabled } = this._watch;
     const item = running
-      ? row('Watch', 'sync~spin', 'generating code on save')
+      ? row('Watch', 'sync~spin', 'on')
       : enabled
-        ? row('Watch', 'warning', 'stopped by itself', 'list.warningForeground')
+        ? row('Watch', 'warning', 'stopped', 'list.warningForeground')
         : row('Watch', 'sync-ignored', 'off');
     item.contextValue = running ? 'frxWatchOn' : 'frxWatchOff';
-    item.tooltip = 'dart run build_runner watch --workspace. Click for its output.';
+    item.tooltip =
+      (running ? 'Generating code on save' : enabled ? 'Stopped by itself' : 'Off') +
+      ': dart run build_runner watch --workspace. Click for its output.';
     item.command = { command: 'frx.showWatchOutput', title: 'Show watch output' };
     return item;
   }
 
   private _modeRow(): HealthItem {
     // The watch regenerates on save, so the answer waits until it is off.
-    const item = row('build_runner', 'gear', this._watch.running ? 'run by the watch' : RUNS[this._mode()]);
-    item.tooltip = 'Whether a change that needs generated code also generates it. Click to change.';
+    const item = row('build_runner', 'gear', this._watch.running ? 'by watch' : RUNS[this._mode()]);
+    item.tooltip = 'build_runner: whether a change that needs generated code also generates it. Click to change.';
     item.command = { command: 'frx.codegen', title: 'Generate code after a change…' };
     return item;
   }
@@ -100,15 +106,16 @@ export class FrxHealth implements vscode.TreeDataProvider<HealthItem>, vscode.Di
 function row(label: string, icon: string, description: string, color?: string): HealthItem {
   const item = new HealthItem(label, vscode.TreeItemCollapsibleState.None);
   item.description = description;
+  item.tooltip = `${label}: ${description}`;
   // Else a screen reader reads the tooltip, and not what the row says.
   item.accessibilityInformation = { label: `${label}, ${description}` };
   item.iconPath = new vscode.ThemeIcon(icon, color ? new vscode.ThemeColor(color) : undefined);
   return item;
 }
 
-/** One side of the audit: [well] when it found nothing, else how many, and them under it. */
-function audited(label: string, well: string, findings: readonly DoctorFinding[]): HealthItem {
-  if (findings.length === 0) return row(label, 'pass', well, 'testing.iconPassed');
+/** One side of the audit: ok when it found nothing, else how many, and them under it. */
+function audited(label: string, findings: readonly DoctorFinding[]): HealthItem {
+  if (findings.length === 0) return row(label, 'pass', 'ok', 'testing.iconPassed');
   const failed = findings.some((f) => f.severity === 'error');
   const item = row(
     label,

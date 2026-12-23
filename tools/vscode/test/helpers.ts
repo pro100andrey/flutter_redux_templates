@@ -46,14 +46,18 @@ export interface VscodeStub {
   _files: Map<string, string>;
   /** The status-bar items created and not yet disposed. */
   _statusBar: any[];
+  /** The tree views made by `createTreeView`, by view id. */
+  _views: Map<string, any>;
+  /** The virtual-document providers, by scheme. */
+  _documents: Map<string, any>;
   [key: string]: any;
 }
 
 /**
  * The tab model, scriptable.
  *
- * The plan surface stands on it: which tab is active decides whether the ✓/✕
- * toolbar entries are shown, and a tab closing is a No. Both are events in the
+ * The plan surface stands on it: which tab is active decides whether Apply
+ * and Discard are shown, and a tab closing is a No. Both are events in the
  * real API, so the stub has to be able to fire them rather than merely hold a
  * value — a test that could only assert the final state would pass against code
  * that never subscribed.
@@ -68,9 +72,11 @@ function makeTabGroups() {
     onDidChangeTabs: (h: (e: any) => void) => (tabHandlers.push(h), disposable),
     onDidChangeTabGroups: (h: () => void) => (groupHandlers.push(h), disposable),
     close: (tab: any) => {
-      group.tabs = group.tabs.filter((t: any) => t !== tab);
-      if (group.activeTab === tab) group.activeTab = group.tabs[0];
-      for (const h of tabHandlers) h({ opened: [], closed: [tab], changed: [] });
+      const closed: any[] = [tab].flat();
+      if (!closed.length) return Promise.resolve(true);
+      group.tabs = group.tabs.filter((t: any) => !closed.includes(t));
+      if (closed.includes(group.activeTab)) group.activeTab = group.tabs[0];
+      for (const h of tabHandlers) h({ opened: [], closed, changed: [] });
       return Promise.resolve(true);
     },
     /** Test helper: put a tab in the group and make it active. */
@@ -98,6 +104,8 @@ export const vscode: VscodeStub = {
   _commands: [],
   _files: new Map<string, string>(),
   _statusBar: [],
+  _views: new Map<string, any>(),
+  _documents: new Map<string, any>(),
 
   window: {
     showQuickPick: async (items: any[], opts: any) => {
@@ -198,7 +206,12 @@ export const vscode: VscodeStub = {
       };
       return item;
     },
-    createTreeView: () => disposable,
+    createTreeView: (id: string, options: any) => {
+      const view: any = { id, options, title: '', message: '', revealed: [], dispose: noop };
+      view.reveal = async (item: any) => void view.revealed.push(item);
+      vscode._views.set(id, view);
+      return view;
+    },
     showErrorMessage: async () => undefined,
     showWarningMessage: async () => undefined,
     showInformationMessage: async () => undefined,
@@ -214,6 +227,11 @@ export const vscode: VscodeStub = {
     onDidRenameFiles: () => disposable,
     onDidChangeConfiguration: () => disposable,
     openTextDocument: async () => ({}),
+    // Kept by scheme, so a test can read a document the way the editor would.
+    registerTextDocumentContentProvider: (scheme: string, provider: any) => {
+      vscode._documents.set(scheme, provider);
+      return disposable;
+    },
     fs: {
       createDirectory: async () => undefined,
       writeFile: async (uri: any, bytes: Uint8Array) => {
@@ -244,6 +262,10 @@ export const vscode: VscodeStub = {
   // from a stub that omits it, and the assertion then passes or fails for a
   // reason that has nothing to do with the code under test.
   Uri: {
+    from: ({ scheme, path = '', query = '' }: any) => ({
+      scheme, path, query, fsPath: path,
+      toString: () => `${scheme}:${path}?${query}`,
+    }),
     file: (f: string) => ({
       fsPath: f,
       path: f,
@@ -328,18 +350,16 @@ export const vscode: VscodeStub = {
   WorkspaceEdit: class {},
   ProgressLocation: { Notification: 15 },
   ViewColumn: { Active: -1, Beside: -2 },
-  // Real classes, because the code under test asks `input instanceof
-  // TabInputCustom` — that check is what separates a tab bound to a document
-  // (which carries a uri, so a plan tab can be identified) from a webview tab
-  // (which carries only a viewType, and cannot be).
-  TabInputCustom: class {
-    constructor(
-      public uri?: any,
-      public viewType?: string,
-    ) {}
+  // Real classes, because the code under test asks `input instanceof` them: that
+  // is how a tab of the plan is told from any other.
+  TabInputText: class {
+    constructor(public uri?: any) {}
   },
-  TabInputWebview: class {
-    constructor(public viewType?: string) {}
+  TabInputTextDiff: class {
+    constructor(
+      public original?: any,
+      public modified?: any,
+    ) {}
   },
 };
 
@@ -360,6 +380,8 @@ export function reset(): void {
   vscode._commands = [];
   vscode._files = new Map<string, string>();
   vscode._statusBar = [];
+  vscode._views = new Map<string, any>();
+  vscode._documents = new Map<string, any>();
   vscode.window.tabGroups = makeTabGroups();
 }
 
@@ -442,14 +464,4 @@ export function fakeFrx(answers: FakeFrx = {}): { runs: string[][] } {
       : { code: 0, stdout: JSON.stringify(payload), stderr: '' };
   });
   return { runs };
-}
-
-/** A tab standing in for the built-in markdown preview bound to [uri]. */
-export function previewTab(uri: any, viewType = 'vscode.markdown.preview.editor'): any {
-  return {
-    label: 'frx-plan.md',
-    input: new vscode.TabInputCustom(uri, viewType),
-    group: vscode.window.tabGroups._group,
-    isActive: true,
-  };
 }
