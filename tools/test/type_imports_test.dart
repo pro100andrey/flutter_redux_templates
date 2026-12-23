@@ -1,7 +1,7 @@
 import 'package:test/test.dart';
 import 'package:tools/src/scaffold/artifact_templates.dart';
-import 'package:tools/src/scaffold/type_imports.dart';
 import 'package:tools/src/util/casing.dart';
+import 'package:tools/src/workspace/type_imports.dart';
 
 import 'support/parses.dart';
 

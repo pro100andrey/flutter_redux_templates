@@ -3,15 +3,17 @@ import 'dart:io';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 
+import '../ast/ast_edit.dart';
 import '../ast/declarations.dart';
 import '../ast/directives.dart';
 import '../ast/file_source.dart';
+import '../ast/import_edits.dart';
 import '../ast/import_supply.dart';
 import '../model/selector_shape.dart';
-import '../refusal.dart';
-import '../scaffold/type_imports.dart';
+import '../util/doc_comment.dart';
 import '../util/identifier_text.dart';
-import 'ast_edit.dart';
+import '../util/refusal.dart';
+import '../workspace/type_imports.dart';
 import 'selector_accessors.dart';
 
 /// The outcome of adding a getter to a `Select<Pascal>` extension type.
@@ -20,7 +22,6 @@ class SelectorsAddResult implements EditOutcome {
     required this.source,
     required this.changes,
     required this.alreadyPresent,
-    this.retyped = false,
   });
 
   /// The full edited `selectors.dart` source (unchanged if [alreadyPresent]).
@@ -34,12 +35,11 @@ class SelectorsAddResult implements EditOutcome {
   /// True when a getter of that name already existed on the type.
   final bool alreadyPresent;
 
-  /// True when that getter's return type was rewritten — [alreadyPresent] is
-  /// also true, and the file *did* change.
-  final bool retyped;
-
+  /// Nothing to write exactly when there is nothing to report — a getter
+  /// already there and left as it was. [alreadyPresent] alone is not that: a
+  /// retyped getter is present and changed at once.
   @override
-  bool get unchanged => alreadyPresent && !retyped;
+  bool get unchanged => changes.isEmpty;
 }
 
 /// Reads and edits `business/lib/redux/selectors.dart` via the analyzer AST.
@@ -76,7 +76,7 @@ class SelectorsSource extends FileSource {
     required List<String> imports,
     bool force = false,
   }) {
-    final (source: content, :unit) = snapshot;
+    final (source: content, :unit) = snapshotToEdit;
     final type = SelectorShape.typeFor(pascal);
 
     final existing = extensionTypeNamed(unit, type);
@@ -118,16 +118,15 @@ class SelectorsSource extends FileSource {
       edits.add(Edit.replace(existing.offset, existing.end, block.trimRight()));
       changes.add('extension type $type (replaced)');
     } else {
-      // Fresh: add the facade getter just before the mixin's closing `}`
-      // (node.end - 1, so we don't depend on a `rightBracket` accessor), and
-      // append the new extension type at end of file.
+      // Fresh: add the facade getter as the mixin's last member, and append
+      // the new extension type at end of file.
       edits.add(
-        Edit.insert(selectors.end - 1, '  $type get $field => $type(state);\n'),
+        appendMember(selectors.body, '$type get $field => $type(state);'),
       );
       changes.add('${SelectorShape.mixinType}.$field => $type(state)');
       if (select != null) {
         edits.add(
-          Edit.insert(select.end - 1, '  $type get $field => $type(_state);\n'),
+          appendMember(select.body, '$type get $field => $type(_state);'),
         );
         changes.add('${SelectorShape.facadeType}.$field => $type(_state)');
       }
@@ -151,6 +150,10 @@ class SelectorsSource extends FileSource {
   /// already present. Throws [FrxRefusal] when the type isn't there (the
   /// substate isn't wired).
   ///
+  /// [doc] is what it answers, in words, and goes above it as `///` lines.
+  /// Without one there is none: a line saying `Returns email` over
+  /// `get email` was the first thing taken out by whoever read it.
+  ///
   /// [imports] are whatever [returnType] needs to resolve here. A getter is
   /// written into a different library than the state it reads, so a type that
   /// the state file imports — `IList` and friends — is undefined in this one
@@ -161,25 +164,29 @@ class SelectorsSource extends FileSource {
     required String returnType,
     required String expr,
     List<String> imports = const [],
+    String? doc,
     bool retype = false,
   }) {
-    final (source: content, :unit) = snapshot;
+    final (source: content, :unit) = snapshotToEdit;
     final ext = extensionTypeNamed(unit, selectorType);
     if (ext == null) {
       throw FrxRefusal(
         '$selectorType not found in ${file.path} — is the substate wired? '
-        '(see `frx list-substates`).',
+        '(see `frx graph`).',
       );
     }
 
-    final existing = _getters(ext.body, getterName).firstOrNull;
+    final existing = getterNamed(ext.body, getterName);
     if (existing != null) {
       // Retyping touches the return type and nothing else. The body is the
       // author's — a getter whose expression was hand-written must not be
       // reverted to the generated one just because its field changed type, and
       // the field's own read (`_state.<field>.<name>`) is unaffected anyway.
       final declared = existing.returnType?.toSource();
-      if (!retype || declared == null || declared == returnType) {
+      final redoc = retype ? docEdit(content, existing, doc) : null;
+      if (!retype ||
+          declared == null ||
+          (declared == returnType && redoc == null)) {
         return SelectorsAddResult(
           source: content,
           changes: const [],
@@ -188,24 +195,29 @@ class SelectorsSource extends FileSource {
       }
 
       final edits = <Edit>[
+        ?redoc,
         Edit.replace(
           existing.returnType!.offset,
           existing.returnType!.end,
           returnType,
         ),
       ];
-      // The doc line `add-substate` writes names the type —
-      // `/// Returns [IMap<int, Object>] table`. Left alone it says the
-      // opposite of the signature above it, which is worse than saying nothing.
-      final doc = existing.documentationComment;
-      if (doc != null) {
-        edits.addAll(docRetypeEdits(doc, from: declared, to: returnType));
+      // A doc line can name the type — `/// Returns [IMap<int, Object>] table`
+      // is what `add-substate` used to write. Left alone it says the opposite
+      // of the signature under it, which is worse than saying nothing.
+      final standing = existing.documentationComment;
+      if (standing != null && redoc == null) {
+        edits.addAll(docRetypeEdits(standing, from: declared, to: returnType));
       }
 
       edits.addAll(
         accessorRetypeEdits(ext, getterName, from: declared, to: returnType),
       );
-      final added = addImports(applyEdits(content, edits), imports);
+      final added = addImports(
+        applyEdits(content, edits),
+        imports,
+        names: TypeImports.namesIn([returnType]),
+      );
 
       return SelectorsAddResult(
         source: added.source,
@@ -214,28 +226,22 @@ class SelectorsSource extends FileSource {
           ...added.changes,
         ],
         alreadyPresent: true,
-        retyped: true,
       );
     }
 
-    // Before the type's closing `}` (node.end - 1, matching how [wire] inserts
-    // the facade getters), so `dart format` places it among the others.
-    //
-    // With the `///` line: every other getter in the facade carries one — the
-    // four written by hand in the template and every one `add-substate`
-    // scaffolds — and a getter arriving bare was this command disagreeing with
-    // its own neighbours. No `[…]` reference in it, because
-    // `comment_references` is on and a return type like `DateTime?` is not a
-    // resolvable one.
+    // The type's last member, as [wire] adds the facade getters.
     final edits = <Edit>[
-      Edit.insert(
-        ext.end - 1,
-        '  /// Returns $getterName\n'
-        '  $returnType get $getterName => $expr;\n',
+      appendMember(
+        ext.body,
+        '${docComment(doc)}$returnType get $getterName => $expr;',
       ),
     ];
 
-    final added = addImports(applyEdits(content, edits), imports);
+    final added = addImports(
+      applyEdits(content, edits),
+      imports,
+      names: TypeImports.namesIn([returnType]),
+    );
     return SelectorsAddResult(
       source: added.source,
       changes: ['$selectorType.$getterName => $expr', ...added.changes],
@@ -250,15 +256,12 @@ class SelectorsSource extends FileSource {
   /// `unused_import`. Relative model imports are folder-scoped instead (see
   /// [unwire]).
   ///
-  /// Asked of [TypeImports] rather than restated here. It was restated, and the
-  /// two copies drifted the moment the second one was written: this file's
-  /// pattern dropped the trailing `\b` so `IListConst` and `IMapOfSets` keep
-  /// the import alive, the other kept it, and the same `selectors.dart` then
-  /// got opposite answers depending on whether a field or a whole substate was
-  /// removed. A new shared import needs one entry, in [TypeImports].
+  /// Asked of [TypeImports] rather than restated here, so removing a field and
+  /// removing a whole substate cannot get opposite answers.
   static final Map<String, ImportProbe> _sharedImportProbes = {
-    for (final uri in [TypeImports.fastImmutableCollections])
-      uri: ?TypeImports.probeFor(uri),
+    TypeImports.fastImmutableCollections: TypeImports.probeFor(
+      TypeImports.fastImmutableCollections,
+    )!,
   };
 
   /// Removes the getter [getterName] from [selectorType], the methods derived
@@ -290,10 +293,8 @@ class SelectorsSource extends FileSource {
     List<({String selectorType, String getterName})> getters, {
     Map<String, ImportProbe> prune = const {},
   }) {
-    // Strict, like every other splice: see [StateSource.removeField].
     final (source: content, :unit) = snapshotToEdit;
 
-    final edits = <Edit>[];
     final changes = <String>[];
     // What the removal takes away, read while it is still there: the imports
     // this file no longer needs are the ones whose only reason was one of these
@@ -303,16 +304,18 @@ class SelectorsSource extends FileSource {
     // write layer per waiting getter, and taking the getter out left the
     // import.
     final removed = <String>{};
+    // Each declaration once: a getter asked for twice, or a method indexing
+    // two of the getters going, would otherwise be two removals of one range.
+    final taken = <MethodDeclaration>{};
     for (final (:selectorType, :getterName) in getters) {
       final ext = extensionTypeNamed(unit, selectorType);
       if (ext == null) {
         continue;
       }
-      final getter = _getters(ext.body, getterName).firstOrNull;
-      if (getter == null) {
+      final getter = getterNamed(ext.body, getterName);
+      if (getter == null || !taken.add(getter)) {
         continue;
       }
-      edits.add(removeDeclaration(content, getter));
       changes.add('$selectorType.$getterName');
       removed.addAll(namesIn(getter));
 
@@ -323,15 +326,18 @@ class SelectorsSource extends FileSource {
       // qualifies by *indexing* the getter, so a `byId` that reads something
       // else is somebody's own and stays.
       for (final member in derivedAccessorsOf(ext, getterName)) {
-        edits.add(removeDeclaration(content, member));
+        if (!taken.add(member)) {
+          continue;
+        }
         changes.add('$selectorType.${member.name.lexeme}()');
         removed.addAll(namesIn(member));
       }
     }
-    if (edits.isEmpty) {
+    if (taken.isEmpty) {
       return Unwired.absent(content);
     }
 
+    final edits = removeDeclarations(content, taken);
     final pruned = pruneImports(applyEdits(content, edits), prune);
     final unused = pruneUnusedImports(
       pruned.source,
@@ -355,7 +361,7 @@ class SelectorsSource extends FileSource {
     required String pascal,
     required String snake,
   }) {
-    final (source: content, :unit) = snapshot;
+    final (source: content, :unit) = snapshotToEdit;
     final type = SelectorShape.typeFor(pascal);
 
     final existing = extensionTypeNamed(unit, type);
@@ -363,7 +369,7 @@ class SelectorsSource extends FileSource {
       return Unwired.absent(content);
     }
 
-    final edits = <Edit>[removeDeclaration(content, existing)];
+    final gone = <AstNode>[existing];
     final changes = <String>['extension type $type'];
     final removed = {...namesIn(existing)};
 
@@ -374,13 +380,15 @@ class SelectorsSource extends FileSource {
     final select = extensionTypeNamed(unit, SelectorShape.facadeType);
     final selectors = mixinNamed(unit, SelectorShape.mixinType);
     for (final getter in [
-      if (select != null) ..._getters(select.body, field),
-      if (selectors != null) ..._getters(selectors.body, field),
+      if (select != null) ?getterNamed(select.body, field),
+      if (selectors != null) ?getterNamed(selectors.body, field),
     ]) {
-      edits.add(removeDeclaration(content, getter));
+      gone.add(getter);
       changes.add('getter $field');
       removed.addAll(namesIn(getter));
     }
+
+    final edits = removeDeclarations(content, gone);
 
     // The model import, scoped to this substate's folder (`<snake>/models/…`).
     // Match the leading folder segment, not any segment — a substate named for
@@ -464,17 +472,8 @@ class SelectorsSource extends FileSource {
   /// Where the getter [name] of [selectorType] is declared, or null when the
   /// facade has no such getter — the anchor for a finding about it.
   int? getterOffset(String selectorType, String name) {
-    for (final ext in unit.declarations.whereType<ExtensionTypeDeclaration>()) {
-      if (ext.namePart.typeName.lexeme != selectorType) {
-        continue;
-      }
-
-      for (final m in _getters(ext.body, name)) {
-        return m.name.offset;
-      }
-    }
-
-    return null;
+    final ext = extensionTypeNamed(unit, selectorType);
+    return ext == null ? null : getterNamed(ext.body, name)?.name.offset;
   }
 
   /// The getters keyed on the action type [className] — every
@@ -520,10 +519,9 @@ class SelectorsSource extends FileSource {
   /// The members of [selectorType] that still read [getterName] and are not
   /// the derived accessors [removeSelector] takes with it.
   ///
-  /// The facade is the one file of this architecture the guard *allows* a hand
-  /// edit to, precisely because a selector whose body needs statements is
-  /// written by hand — so a sibling reading the getter is normal, and it is not
-  /// frx's to delete. This repository's own template ships one:
+  /// A selector whose body needs statements is written by hand, so a sibling
+  /// reading the getter is normal, and it is not frx's to delete. This
+  /// repository's own template ships one:
   ///
   /// ```dart
   /// String? get token => _state.session.token;
@@ -567,10 +565,4 @@ class SelectorsSource extends FileSource {
     }
     return names;
   }
-
-  /// The getters called [name] among [body]'s members.
-  Iterable<MethodDeclaration> _getters(ClassBody body, String name) => body
-      .members
-      .whereType<MethodDeclaration>()
-      .where((m) => m.isGetter && m.name.lexeme == name);
 }

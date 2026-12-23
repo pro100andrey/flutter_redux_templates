@@ -1,7 +1,8 @@
+import 'dart:io';
+
 import 'package:args/args.dart';
 import 'package:path/path.dart' as p;
 
-import '../ast/source_index.dart';
 import '../engine/build_step.dart';
 import '../engine/changeset.dart';
 import '../model/substate_artifact.dart';
@@ -9,9 +10,11 @@ import '../redux/app_state_source.dart';
 import '../redux/selectors_source.dart';
 import '../redux/state_source.dart';
 import '../scaffold/artifact_templates.dart';
-import '../scaffold/type_imports.dart';
+import '../scaffold/table_add_action.dart';
 import '../util/console.dart';
+import '../util/dart_names.dart';
 import '../workspace/frx_workspace.dart';
+import '../workspace/type_imports.dart';
 import 'substate_target.dart';
 import 'wiring.dart';
 import 'writing_command.dart';
@@ -36,7 +39,6 @@ class AddFieldCommand extends WritingCommand {
   @override
   List<String> get positionals => const ['substate', 'name:type'];
 
-  @override
   /// `--force` is declared below rather than taken from the base, because here
   /// it means "the field is already there — change it", which is a narrower
   /// thing than "overwrite the file".
@@ -54,6 +56,12 @@ class AddFieldCommand extends WritingCommand {
             'A `@Default(<expr>)` for the field. Required for a non-nullable '
             'type (a state field must be nullable or defaulted).',
       )
+      ..addOption(
+        'doc',
+        help:
+            'What the field is, in words: written as a `///` comment above it '
+            'and above its selector getter. None is written without it.',
+      )
       ..addFlag(
         'action',
         abbr: 'a',
@@ -62,9 +70,8 @@ class AddFieldCommand extends WritingCommand {
       )
       // Retyping a field, not overwriting a file. `add-substate --kind table`
       // scaffolds `IMap<int, Object>` because the element type is unknown when
-      // the slice is made, and tightening it to `IMap<int, Task>` was hand work
-      // — until the guard refused hand edits to state files, at which point a
-      // traced run shipped `Object` because nothing could change it.
+      // the slice is made, and tightening it to `IMap<int, Task>` by hand is
+      // two files and an import.
       //
       // Behind a flag, not automatic: a silent retype would make a typo in the
       // type rewrite a field that was already right.
@@ -86,20 +93,16 @@ class AddFieldCommand extends WritingCommand {
   }
 
   @override
-  Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async =>
-      inSourceIndex(() => _plan(repo, results));
-
-  /// One snapshot for the whole plan.
-  ///
-  /// The same type is asked about three times — the state file, the facade and
-  /// the setter each import it independently — and answering "which model file
-  /// supplies `ResultSuccess`" reads `models/lib`. Outside a scope every lookup
-  /// builds its own index, so that directory was walked once per question.
-  WritePlan _plan(FrxWorkspace repo, ArgResults results) {
-    final substate = requireCasing(0);
-    final (field, type) = requireSpec(1);
+  Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
+    final substate = requireCasing(results, 0);
+    final (field, type) = requireSpec(
+      results,
+      1,
+      taken: DartNames.freezedMembers,
+    );
 
     final defaultExpr = results['default'] as String?;
+    final doc = requireDoc(results);
     // A freezed state is constructed with no args (`XState()`), so every field
     // must be nullable or carry a default — refuse a bare non-nullable one.
     if (!type.endsWith('?') && defaultExpr == null) {
@@ -147,6 +150,7 @@ class AddFieldCommand extends WritingCommand {
         ...TypeImports.forAll([type, defaultExpr]),
         ...ProjectTypeImports.forAll(repo, [type, defaultExpr]),
       ],
+      doc: doc,
       retype: retype,
     );
 
@@ -184,6 +188,7 @@ class AddFieldCommand extends WritingCommand {
               ...TypeImports.forType(type),
               ...typeImportsFromProject,
             ],
+            doc: doc,
             retype: retype,
           )
         : null;
@@ -200,22 +205,49 @@ class AddFieldCommand extends WritingCommand {
           )
         : null;
 
-    final state = Wiring.at(
-      stateFile,
-      result,
-      skipped:
-          'field "${field.camel}" already present — skipped. '
-          'Pass --force to rewrite its declaration to $type.',
-    );
+    final table = retype
+        ? _retypeTableAction(repo, artifact, field.camel, type)
+        : null;
+
+    // No `skipped:` on either: what was not written is a warning, which
+    // `--json` carries and narration does not.
+    final state = Wiring.at(stateFile, result);
     final selector = selectorResult == null
         ? null
-        : Wiring.at(
-            selectors!.file,
-            selectorResult,
-            skipped:
-                'getter "${field.camel}" already present — skipped. '
-                'Pass --force to rewrite its return type.',
-          );
+        : Wiring.at(selectors!.file, selectorResult);
+
+    // Everything asked for that did not happen.
+    final warnings = <String>[];
+    if (result.unchanged) {
+      warnings.add(
+        'field "${field.camel}" already present in ${artifact.stateType} '
+        '— skipped. Pass --force to rewrite its declaration to $type.',
+      );
+    }
+    if (withAction && !writeAction) {
+      warnings.add(
+        '${p.relative(actionFile.path)} already exists — left in place.',
+      );
+    }
+    if (selectors != null && selectorResult == null) {
+      // The getter is what a connector reads the field through, and its
+      // absence surfaces much later, as a compile error in the connector.
+      warnings.add(
+        'no ${p.relative(selectors.file.path)} — selector not added.',
+      );
+    }
+    if (selectorResult?.unchanged ?? false) {
+      warnings.add(
+        'getter "${field.camel}" already present in ${artifact.selectorType} '
+        '— skipped. Pass --force to rewrite its return type.',
+      );
+    }
+    if (table != null && table.edit == null) {
+      warnings.add(
+        "${p.relative(table.file.path)} no longer has the scaffold's Object "
+        'placeholders — left in place; retype it to $type by hand.',
+      );
+    }
 
     return WritePlan(
       changes: Changeset()
@@ -225,40 +257,72 @@ class AddFieldCommand extends WritingCommand {
               ? null
               : WriteFile(actionFile.path, setterContent),
         )
-        ..addIf(selector?.edit),
+        ..addIf(selector?.edit)
+        ..addIf(table?.edit),
       header: 'Add field "${field.camel}" ($type) to ${artifact.stateType}',
-      // Not [WiringList.narrate]: the two blocks are not adjacent, because
-      // two notes about what was *not* written can land between them.
       narrate: () {
-        state.narrate();
-        if (withAction && !writeAction) {
-          console.out
-            ..writeln()
-            ..writeln(
-              '  • ${p.relative(actionFile.path)} already exists '
-              '— left in place',
-            );
-        }
-        if (selectors != null && selectorResult == null) {
-          // Asked for, but there is no facade to add to. Said out loud: the
-          // getter is what a connector reads the field through, and its absence
-          // surfaces much later, as a compile error in the connector.
-          console.out
-            ..writeln()
-            ..writeln(
-              '  • no ${p.relative(selectors.file.path)} — selector not added.',
-            );
-        }
-        if (selector != null) {
+        for (final block in [
+          state,
+          ?selector,
+        ].where((w) => !w.silent)) {
+          block.narrate();
           console.out.writeln();
-          selector.narrate();
         }
-        console.out.writeln();
+        if (table?.edit != null) {
+          console.out
+            ..writeln('${p.relative(table!.file.path)}:')
+            ..writeln('  ~ retyped to $type')
+            ..writeln();
+        }
       },
-      build: (_) => BuildStep.build(
+      warnings: warnings,
+      build: BuildStep.build(
         FrxWorkspace.packageRootOf(stateFile.path),
         nextHint: 'regenerate the freezed part for the field',
       ),
     );
   }
+
+  /// The table substate's `Add<Pascal>Action`, retyped to follow its `table`
+  /// field — or null when this retype is not of a table, or the slice has no
+  /// such action. A non-null result with no edit is an action that no longer
+  /// has the scaffold's shape, which the plan names instead.
+  _TableAction? _retypeTableAction(
+    FrxWorkspace repo,
+    SubstateArtifact artifact,
+    String field,
+    String type,
+  ) {
+    final types = field == 'table' ? TableAddAction.tableTypes(type) : null;
+    final file = artifact.actionFile(
+      repo.businessRedux,
+      'add_${artifact.name.snake}',
+    );
+    if (types == null || !file.existsSync()) {
+      return null;
+    }
+
+    final before = file.readAsStringSync();
+    final after = TableAddAction.retype(
+      before,
+      key: types.key,
+      value: types.value,
+      // The key as well as the value: the retype writes both, into
+      // `IMap<K, V>.fromValues` and `K _idOf(V item)`.
+      imports: [
+        ...TypeImports.forAll([type]),
+        ...ProjectTypeImports.forAll(repo, [types.key, types.value]),
+      ],
+    );
+    return (
+      file: file,
+      edit: after == null || after == before
+          ? null
+          : EditFile(file.path, before: before, after: after),
+    );
+  }
 }
+
+/// The table action a retype touched, and the edit it makes (null when the
+/// action is not the scaffold's any more).
+typedef _TableAction = ({File file, EditFile? edit});

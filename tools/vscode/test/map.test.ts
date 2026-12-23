@@ -4,9 +4,10 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vm from 'node:vm';
-import { buildHtml as htmlOf, picture } from '../src/map';
+import { PAGE_SCRIPTS, buildHtml as htmlOf } from '../src/map/html';
+import { picture } from '../src/map/picture';
 import type { AppGraph, GraphEdge, GraphNode } from '../src/queries';
-import type { Picture, PictureNode } from '../src/map';
+import type { Picture, PictureNode } from '../src/map/picture';
 
 /**
  * The page's stylesheet and script, read from `media/map/` — where they live
@@ -16,7 +17,8 @@ import type { Picture, PictureNode } from '../src/map';
  */
 const MEDIA = path.join(__dirname, '..', '..', 'media', 'map');
 const CLIENT_CSS = fs.readFileSync(path.join(MEDIA, 'map.css'), 'utf8');
-const CLIENT_JS = fs.readFileSync(path.join(MEDIA, 'map.js'), 'utf8');
+const PAGE_FILES = PAGE_SCRIPTS.map((name) => fs.readFileSync(path.join(MEDIA, name), 'utf8'));
+const CLIENT_JS = PAGE_FILES.join('\n');
 
 /** The whole page as text: the skeleton `buildHtml` builds plus the two files it loads. */
 const buildHtml = (p: Picture): string => htmlOf(p) + '\n' + CLIENT_CSS + '\n' + CLIENT_JS;
@@ -125,8 +127,8 @@ test('actions and selectors collapse into their owner, and stay openable', () =>
   const logIn = p.state[0];
   assert.deepStrictEqual(
     logIn.owned.map((o) => [o.title, o.subtitle]),
-    [['LogInAction', 'action'], ['SetEmailAction', 'action'], ['email', 'selector']],
-    'a selector sheds its Select… qualifier — the row above says it',
+    [['logIn', 'action'], ['setEmail', 'action'], ['email', 'selector']],
+    'a selector sheds its Select… qualifier and an action its suffix, as in the panel',
   );
   // Clicking any node opens its source, and a selector lands on its getter: every
   // selector in the app shares one file.
@@ -181,6 +183,11 @@ test("a substate's own action writing it is not a line to itself", () => {
     }),
   );
   assert.deepStrictEqual(p.edges.map(relation), []);
+  assert.deepStrictEqual(
+    p.inside,
+    [{ kind: 'writes', via: 'logIn.email', from: 'action:logIn.A', to: 'substate:logIn' }],
+    'but the card says it: which of its actions writes which field',
+  );
 });
 
 test('an action writing a substate that is not its own is a line', () => {
@@ -294,7 +301,7 @@ test('hygiene marks do not reach the picture', () => {
   );
   const html = buildHtml(p);
   assert.ok(!html.includes('no dispatcher found'));
-  assert.ok(!html.includes('nothing reads it'));
+  assert.ok(!html.includes('no reader found'));
 });
 
 test('the columns are ordered by their edges, not by name', () => {
@@ -340,10 +347,10 @@ test('an edgeless node sinks below the connected ones', () => {
   assert.deepStrictEqual(p.state.map((n) => n.title), ['zCart', 'aWait']);
 });
 
-test('no graph at all draws an empty picture rather than throwing', () => {
-  const p = picture(null);
-  assert.deepStrictEqual(p, { actors: [], state: [], edges: [], gaps: [], crossings: 0 });
-  assert.match(buildHtml(p), /none/);
+test('an empty app draws an empty picture rather than throwing', () => {
+  const p = picture(graphOf({}));
+  assert.deepStrictEqual(p, { actors: [], state: [], edges: [], inside: [], gaps: [], crossings: 0 });
+  assert.match(buildHtml(p), /id="picture"/);
 });
 
 test('two kinds of relation between one pair are drawn once', () => {
@@ -382,9 +389,9 @@ test('a pair related both ways is still one line', () => {
   );
   assert.strictEqual(p.edges.length, 1);
   assert.deepStrictEqual(
-    p.edges[0].relations.map((r) => [r.via, r.reversed]),
-    [['onDone', false], ['onBack', true]],
-    'the one running against the drawn direction says so',
+    p.edges[0].relations.map((r) => [r.via, r.from, r.to]),
+    [['onDone', 'page:logIn', 'page:home'], ['onBack', 'page:home', 'page:logIn']],
+    'and each says which way it runs',
   );
 });
 
@@ -406,7 +413,7 @@ test('every row says its kind, so the page can colour it', () => {
     [['Bar', 'consumer'], ['P', 'persistor'], ['S', 'service'], ['logIn', 'page'], ['logIn', 'substate']],
   );
   assert.strictEqual(p.state[0].owned[0].kind, 'action');
-  assert.match(buildHtml(p), /\.node\.k-substate \{ border-left-color/);
+  assert.match(buildHtml(p), /\.k-substate \{ --kind: var\(--substate\)/);
 });
 
 test('a folded relation remembers the action or selector it ended on', () => {
@@ -425,21 +432,19 @@ test('a folded relation remembers the action or selector it ended on', () => {
   );
   assert.strictEqual(p.edges.length, 1, 'still one line');
   assert.deepStrictEqual(
-    p.edges[0].relations.map((r) => [r.kind, r.via, r.through]),
+    p.edges[0].relations.map((r) => [r.kind, r.via, r.to]),
     [
       ['dispatches', 'onSubmit', 'action:logIn.A'],
       ['dispatches', 'onSubmit', 'action:logIn.B'],
       ['uses', '', 'selector:SelectlogIn.email'],
-      ['reads', '', undefined],
+      ['reads', '', 'substate:logIn'],
     ],
-    'two actions behind one trigger are two relations; an edge already on the substate has none',
+    'two actions behind one trigger are two relations',
   );
 });
 
 test('an edge between two substates\' actions names the action dispatched', () => {
-  // Both ends fold. The one the pane names is the target — what got
-  // dispatched — not the action doing the dispatching, which used to win by
-  // being first in the pair; and two targets are two relations.
+  // Both ends fold, and the page names both: what got dispatched, and by what.
   const p = picture(
     graphOf({
       nodes: [SUB('logIn', 'L'), SUB('session', 'S'), ACTION('logIn', 'LogInAction'), ACTION('session', 'SetTokenAction'), ACTION('session', 'ClearTokenAction')],
@@ -451,8 +456,11 @@ test('an edge between two substates\' actions names the action dispatched', () =
   );
   assert.strictEqual(p.edges.length, 1);
   assert.deepStrictEqual(
-    p.edges[0].relations.map((r) => r.through),
-    ['action:session.SetTokenAction', 'action:session.ClearTokenAction'],
+    p.edges[0].relations.map((r) => [r.from, r.to]),
+    [
+      ['action:logIn.LogInAction', 'action:session.SetTokenAction'],
+      ['action:logIn.LogInAction', 'action:session.ClearTokenAction'],
+    ],
   );
 });
 
@@ -636,7 +644,7 @@ test('the page\'s script is JavaScript that actually parses', () => {
   // (src/page/map.ts), compiled to the file the page loads, and this parses
   // that file: the one thing a type check of the source cannot say about
   // its output.
-  assert.doesNotThrow(() => new vm.Script(CLIENT_JS), 'media/map/map.js must parse');
+  PAGE_FILES.forEach((js, i) => assert.doesNotThrow(() => new vm.Script(js), `media/map/${PAGE_SCRIPTS[i]} must parse`));
   // And the page reaches it: the data block it reads, and the script itself.
   const html = htmlOf(
     picture(
@@ -661,12 +669,13 @@ test('the page loads its stylesheet and script by the URIs it is given, under th
   const p = picture(graphOf({ nodes: [SUB('logIn', 'LogInState'), PAGE('logIn', '/login')] }));
   const assets = {
     css: 'vscode-resource://ext/media/map/map.css',
-    js: 'vscode-resource://ext/media/map/map.js',
+    js: ['vscode-resource://ext/media/map/state.js', 'vscode-resource://ext/media/map/map.js'],
     cspSource: 'vscode-resource://ext',
   };
   const html = htmlOf(p, assets, 'N0NCE');
   assert.strictEqual(html, htmlOf(p, assets, 'N0NCE'), 'pure');
   assert.match(html, /<link rel="stylesheet" href="vscode-resource:\/\/ext\/media\/map\/map\.css" \/>/);
+  assert.match(html, /<script nonce="N0NCE" src="vscode-resource:\/\/ext\/media\/map\/state\.js"><\/script>/);
   assert.match(html, /<script nonce="N0NCE" src="vscode-resource:\/\/ext\/media\/map\/map\.js"><\/script>/);
   assert.match(html, /style-src vscode-resource:\/\/ext;/, 'the stylesheet origin is allowed by the policy');
   assert.match(html, /script-src 'nonce-N0NCE';/);

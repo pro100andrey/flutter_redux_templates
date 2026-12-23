@@ -76,6 +76,10 @@ selector facade, so a screen says `todos.view` and so does a reducer —
   which before scaffolding — changing it later is a rewrite.
 - It wires the `AppState` field *and* its `initial()` entry, the selectors
   facade and the change log. What dispatches its starter actions is yours.
+- Every action mixes in a getter per slice, so a slice cannot be named like
+  a member an action already has — `value`, `store`, a project action's
+  `locale`. The command refuses such a name and says whose member it is;
+  pick another.
 
 ## Flags
 
@@ -87,7 +91,7 @@ selector facade, so a screen says `todos.view` and so does a reducer —
                                (defaults to on)
     --json                     Emit the changeset as JSON instead of the human report (with --dry-run it is marked not applied).
     --root                     Repo root to search from.
--b, --build-runner             Run build_runner in the artifact's package after writing.
+-b, --[no-]build-runner        Run build_runner in the artifact's package after writing.
 -k, --kind                     Which substate flavour to scaffold.
 
           [value] (default)    A single nullable `value` field + SetValueAction.
@@ -95,11 +99,15 @@ selector facade, so a screen says `todos.view` and so does a reducer —
           [table]              A byId `IMap` table + view + Add…/Retrieve… actions.
 ```
 
-Every writing command takes `--dry-run` (plan only), `--json` (the changeset as
-data), and `--force`. A non-zero exit means none of it landed.
+`--dry-run` prints the plan and keeps nothing; `--json` prints the
+changeset as data, its `warnings` being what the human report marks ⚠;
+`--force`: overwrite existing files. A non-zero exit means none of it
+landed — except a `-b` build that fails after the write: the files stay
+written, `--json` still reports them with `build.failed`, and the exit is
+build_runner's code (70 when `dart` could not start).
 
 ## After
 
 `frx doctor`, then `dart analyze`. When the feature is finished and before the
-next one starts, `frx graph` — it is the only one that names code nothing
-reaches.
+next one starts, `frx graph` — it lists what it found no use of. Search for a
+name before removing it: the list includes live code.

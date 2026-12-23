@@ -97,14 +97,16 @@ in one line: *label is data, not design*.
           [view] (default)    Draws a render model; the tap handler stays a parameter.
           [container]         Wraps other widgets; takes a child.
 
-    --dir                     Folder under ui/lib/ to write into, e.g. inputs. Required — a new name creates the folder. Completion lists the ones in use.
+    --dir                     Folder under ui/lib/ to write into, e.g. inputs. Required — a new name creates the folder. `frx list-widget-dirs` lists the ones in use.
 ```
 
-Every writing command takes `--dry-run` (plan only), `--json` (the changeset as
-data), and `--force`. A non-zero exit means none of it landed.
+`--dry-run` prints the plan and keeps nothing; `--json` prints the
+changeset as data, its `warnings` being what the human report marks ⚠;
+`--force`: overwrite existing files. A non-zero exit means none of it
+landed.
 
 ## After
 
 `frx doctor`, then `dart analyze`. When the feature is finished and before the
-next one starts, `frx graph` — it is the only one that names code nothing
-reaches.
+next one starts, `frx graph` — it lists what it found no use of. Search for a
+name before removing it: the list includes live code.

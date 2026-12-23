@@ -1,9 +1,8 @@
 import 'dart:collection';
 
 import 'package:async_redux/async_redux.dart';
-import 'package:flutter/cupertino.dart';
-import 'package:flutter/material.dart';
 import 'package:localization/localization.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Use it like this:
 ///
@@ -186,12 +185,11 @@ class _Vm extends Vm {
   int get hashCode => rebuild.hashCode;
 }
 
-typedef ShowUserExceptionDialog =
-    void Function({
-      required BuildContext context,
-      required UserException userException,
-      required bool useLocalContext,
-    });
+typedef ShowUserExceptionDialog = void Function({
+  required BuildContext context,
+  required UserException userException,
+  required bool useLocalContext,
+});
 
 Future<T?> showDialogSuper<T>({
   required BuildContext context,
@@ -211,33 +209,6 @@ Future<T?> showDialogSuper<T>({
     barrierColor: barrierColor,
     barrierLabel: barrierLabel,
     useSafeArea: useSafeArea,
-    useRootNavigator: useRootNavigator,
-    routeSettings: routeSettings,
-  );
-
-  if (onDismissed != null) {
-    onDismissed(result);
-  }
-
-  return result;
-}
-
-Future<T?> showCupertinoDialogSuper<T>({
-  required BuildContext context,
-  required WidgetBuilder builder,
-  bool barrierDismissible = true,
-  Color? barrierColor = Colors.black54,
-  String? barrierLabel,
-  bool useSafeArea = true,
-  bool useRootNavigator = true,
-  RouteSettings? routeSettings,
-  void Function(T?)? onDismissed,
-}) async {
-  final result = await showCupertinoDialog<T>(
-    context: context,
-    builder: builder,
-    barrierDismissible: barrierDismissible,
-    barrierLabel: barrierLabel,
     useRootNavigator: useRootNavigator,
     routeSettings: routeSettings,
   );

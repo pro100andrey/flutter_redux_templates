@@ -1,6 +1,8 @@
+import '../model/widget_artifact.dart' show LocatedWidget;
 import '../util/casing.dart';
+import '../workspace/material_library.dart';
+import '../workspace/type_imports.dart';
 import 'action_mixin.dart';
-import 'type_imports.dart';
 
 export 'action_mixin.dart';
 
@@ -53,34 +55,35 @@ class _Vm extends Vm {
 }
 ''';
 
-  /// A dumb `StatelessWidget` (in `ui/lib/widgets/`).
-  static String widget(Casing n) =>
-      '''
-import 'package:flutter/material.dart';
-
-class ${n.pascal} extends StatelessWidget {
-  const ${n.pascal}({super.key});
-
-  // TODO(frx): build the ${n.pascal} widget.
-  @override
-  Widget build(BuildContext context) => const Placeholder();
-}
-''';
-
-  /// A `StoreConnector` for the dumb widget of the same name (in
-  /// `ui/widgets/`).
-  static String connector(Casing n) =>
-      '''
+  /// A `StoreConnector` named for [n] over [widget], a dumb widget that
+  /// exists in `ui`.
+  ///
+  /// It builds the class that file holds, which need not be [n] in Pascal case
+  /// — `pin` connects `PinFormField` — and not `const`: every kind `add-widget`
+  /// writes takes a required view-model, callback or child, and binding those
+  /// to the `_Vm` is the author's. The `TODO` sits where the arguments go, so
+  /// the one edit the file needs is the one it points at.
+  static String connector(
+    Casing n,
+    LocatedWidget widget, {
+    MaterialLibrary material = MaterialLibrary.standalone,
+  }) {
+    final builds =
+        '${widget.className}(\n'
+        '      // TODO(frx): pass what ${widget.className} takes, from the _Vm.\n'
+        '    )';
+    return '''
 import 'package:async_redux/async_redux.dart';
 import 'package:business/redux/app_state.dart';
-import 'package:flutter/material.dart';
-import 'package:ui/widgets/${n.snake}.dart';
+import '${material.uri}';
+import '${widget.import}';
 
 class ${n.pascal}Connector extends StatelessWidget {
   const ${n.pascal}Connector({super.key});
 
-${storeConnectorBuild('const ${n.pascal}()')}}
+${storeConnectorBuild(builds)}}
 ${viewModelSeam('${n.pascal}Connector')}''';
+  }
 
   /// A `ReduxAction<AppState>` — `kind` picks the body shape, [mixins] adds
   /// async_redux behaviour mixins to the `with` clause (plus the tuning
@@ -95,12 +98,11 @@ ${viewModelSeam('${n.pascal}Connector')}''';
     // `Action extends ReduxAction<AppState>` pins it.
     //
     // `WaitingAction` goes **last**, after the behaviour mixins. Dart calls one
-    // `after()` — the last mixin's — and [ActionMixin.swallowsAfter] marks the
-    // three that override it without calling `super.after()`. Emitted first, as
-    // this used to, `WaitingAction` sat behind one of those and its `after()`
-    // never ran: the wait barrier went up and never came down, and every widget
-    // reading `isWaitingForType<T>()` stayed disabled for good. The generated
-    // file compiled, analyzed clean, and was wrong at runtime.
+    // `after()` — the last mixin's — and [ActionMixin.swallowsAfter] marks a
+    // mixin that overrides it without calling `super.after()`. None does today;
+    // one that did, placed after `WaitingAction`, would keep the wait barrier
+    // up for good, in a file that compiles and analyzes clean. Last is safe
+    // whether or not such a mixin is present.
     //
     // Last works only because the app's `WaitingAction` chains `super` in both
     // hooks — see `business/lib/redux/common/action.dart`, and the
@@ -148,9 +150,19 @@ ${viewModelSeam('${n.pascal}Connector')}''';
     return '$imports\nclass ${n.pascal}Action $clause {\n$overrides$body}\n';
   }
 
+  /// What a setter's payload field is called, whatever field it sets — as
+  /// every setter in the template names it (`SetEmailAction.value`).
+  ///
+  /// Never the field's own name: `Action` mixes in `Selectors`, which has a
+  /// getter per substate, so a payload called `language` overrides the
+  /// `language` slice's getter with a `String?`, and the analyzer refuses the
+  /// action. One fixed name is one name for `add-substate` to keep a slice
+  /// from taking.
+  static const setterPayload = 'value';
+
   /// A `Set<Field>Action` that copies [field] (of [type]) onto the [substate]
   /// via `state.copyWith.<substate>(...)` — the setter `add-field --action`
-  /// emits alongside a new state field.
+  /// emits alongside a new state field. Its payload is [setterPayload].
   ///
   /// [type] is written into the file, so whatever supplies it has to be
   /// imported here too — asked of [TypeImports] rather than left to the caller,
@@ -180,27 +192,39 @@ ${viewModelSeam('${n.pascal}Connector')}''';
     return '''
 $imports
 class Set${field.pascal}Action extends Action {
-  Set${field.pascal}Action(this.${field.camel});
+  Set${field.pascal}Action(this.$setterPayload);
 
-  final $type ${field.camel};
+  final $type $setterPayload;
 
   @override
   AppState reduce() =>
-      state.copyWith.${substate.camel}(${field.camel}: ${field.camel});
+      state.copyWith.${substate.camel}(${field.camel}: $setterPayload);
 }
 ''';
   }
 
-  /// The freezed preamble of a model file: the annotation import and the
-  /// `part` directives — the `.g.dart` one only when [json] asks for it.
-  static String _freezedHeader(Casing n, {required bool json}) =>
-      '''
-import 'package:freezed_annotation/freezed_annotation.dart';
-
+  /// The freezed preamble of the file [n] names: the annotation import beside
+  /// whatever [imports] its fields need, sorted, and the `part` directives —
+  /// the `.g.dart` one only when [json] asks for it.
+  ///
+  /// Shared by a model and a substate's state class, which are the same
+  /// freezed shape with a different factory under it.
+  static String freezedHeader(
+    Casing n, {
+    required bool json,
+    List<String> imports = const [],
+  }) {
+    final uris = {
+      'package:freezed_annotation/freezed_annotation.dart',
+      ...imports,
+    }.toList()..sort();
+    return '''
+${uris.map((uri) => "import '$uri';\n").join()}
 part '${n.snake}.freezed.dart';
 ${json ? "part '${n.snake}.g.dart';\n" : ''}
 @freezed
 ''';
+  }
 
   /// The `fromJson` factory a serializable model carries, or nothing.
   static String _fromJson(Casing n, {required bool json}) => json
@@ -211,7 +235,7 @@ ${json ? "part '${n.snake}.g.dart';\n" : ''}
   /// A `@freezed` model; with [json] it also emits `fromJson`/`toJson`.
   static String model(Casing n, {required bool json}) =>
       '''
-${_freezedHeader(n, json: json)}abstract class ${n.pascal} with _\$${n.pascal} {
+${freezedHeader(n, json: json)}abstract class ${n.pascal} with _\$${n.pascal} {
   factory ${n.pascal}({required int id}) = _${n.pascal};
 ${_fromJson(n, json: json)}}
 ''';
@@ -228,7 +252,7 @@ ${_fromJson(n, json: json)}}
   static String modelUnion(Casing n, List<Casing> cases, {required bool json}) {
     final factories = [for (final c in cases) _unionCase(n, c)].join('\n');
     return '''
-${_freezedHeader(n, json: json)}sealed class ${n.pascal} with _\$${n.pascal} {
+${freezedHeader(n, json: json)}sealed class ${n.pascal} with _\$${n.pascal} {
 $factories${_fromJson(n, json: json)}}
 ''';
   }
@@ -322,9 +346,12 @@ abstract class ${n.pascal}Service {
 ''';
 
   /// A `ThemeExtension` (in `ui/lib/theme/extensions/`), matching `AppRadii`.
-  static String themeExtension(Casing n) =>
+  static String themeExtension(
+    Casing n, {
+    MaterialLibrary material = MaterialLibrary.standalone,
+  }) =>
       '''
-import 'package:flutter/material.dart';
+import '${material.uri}';
 import 'package:theme_extensions_builder_annotation/theme_extensions_builder_annotation.dart';
 
 part '${n.snake}.g.theme.dart';

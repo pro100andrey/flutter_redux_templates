@@ -35,9 +35,8 @@ class Situation {
   /// five changes across two directories of which four alone leave a workspace
   /// that does not resolve, yet its skill said only "Answered by".
   ///
-  /// It is not `cmd is WritingCommand`: `batch` and `rename` wire artifacts
-  /// without extending it, and `update-skills` extends it and writes frx's own
-  /// files rather than the project's — though that one never reaches here,
+  /// It is not `cmd is WritingCommand`: `update-skills` extends that and writes
+  /// frx's own files rather than the project's — though it never reaches here,
   /// since a command with no situation gets no skill.
   final bool wires;
 

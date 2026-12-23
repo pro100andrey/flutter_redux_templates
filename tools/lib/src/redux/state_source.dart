@@ -1,16 +1,17 @@
 import 'package:analyzer/dart/ast/ast.dart';
 
+import '../ast/ast_edit.dart';
 import '../ast/declarations.dart';
 import '../ast/file_source.dart';
-import '../ast/source_index.dart' show SourceIndex;
-import '../refusal.dart';
+import '../ast/import_edits.dart';
+import '../util/doc_comment.dart';
 import '../util/identifier_text.dart';
-import 'app_state_source.dart' show AppStateSource;
-import 'ast_edit.dart';
+import '../util/refusal.dart';
+import '../workspace/type_imports.dart';
 
 /// Reads and edits a substate's `@freezed` state model — inserting a new field
 /// into its redirecting factory constructor, the same AST-splice approach
-/// [AppStateSource] uses for `AppState`.
+/// `AppStateSource` uses for `AppState`.
 class StateSource extends FileSource {
   StateSource(super.file);
 
@@ -19,15 +20,16 @@ class StateSource extends FileSource {
   /// are added (sorted) when the type needs them (e.g.
   /// fast_immutable_collections for an `IList`).
   ///
+  /// [doc] is what the field is, in words, and goes above it as `///` lines.
+  ///
   /// A field of that name already there is left alone unless [retype], which
-  /// rewrites its declaration to the one asked for.
+  /// rewrites its declaration to the one asked for — and its comment only when
+  /// there is a [doc] to put there.
   ///
   /// **Why retyping belongs here at all.** `add-substate --kind table`
   /// scaffolds `IMap<int, Object>` on purpose — the element type is not known
-  /// when the slice is made, and tightening it later was hand work. That was
-  /// fine while the state file could be edited by hand; once the guard refused
-  /// that channel, the only way to turn `Object` into `Task` was gone, and a
-  /// traced run shipped `IMap<int, Object>` because of it. A command that
+  /// when the slice is made, and tightening it by hand is an edit in two files
+  /// plus an import. A command that
   /// silently answers "already present" to "make this field a `Task`" is not
   /// idempotent, it is unhelpful.
   Edited addField({
@@ -36,21 +38,30 @@ class StateSource extends FileSource {
     required String type,
     String? defaultExpr,
     List<String> imports = const [],
+    String? doc,
     bool retype = false,
   }) {
-    final (source: content, :unit) = snapshot;
+    final (source: content, :unit) = snapshotToEdit;
     final params = _factoryParameters(unit, className);
 
     final existing = parameterNamed(params, name);
     if (existing != null) {
       final wanted = _declaration(type, name, defaultExpr);
-      if (!retype || existing.toSource() == wanted) {
+      final redoc = retype ? docEdit(content, existing, doc) : null;
+      if (!retype || (existing.toSource() == wanted && redoc == null)) {
         return Edited.nothing(content);
       }
 
-      final edits = <Edit>[Edit.replace(existing.offset, existing.end, wanted)];
+      final edits = <Edit>[
+        ?redoc,
+        Edit.replace(declarationStart(existing), existing.end, wanted),
+      ];
       // The new type may need an import the old one did not.
-      final added = addImports(applyEdits(content, edits), imports);
+      final added = addImports(
+        applyEdits(content, edits),
+        imports,
+        names: TypeImports.namesIn([type, defaultExpr]),
+      );
       return Edited(
         source: added.source,
         changes: ['field: ${existing.toSource()} → $wanted', ...added.changes],
@@ -58,22 +69,14 @@ class StateSource extends FileSource {
     }
 
     final decl = _declaration(type, name, defaultExpr);
-    final delimiter = params.rightDelimiter;
-    final edits = <Edit>[
-      // A factory with no named group at all has to grow one; from there the
-      // shared comma rule applies.
-      if (delimiter == null)
-        Edit.insert(params.rightParenthesis.offset, '{$decl}')
-      else
-        insertIntoList(
-          elements: params.parameters,
-          closer: delimiter,
-          element: decl,
-        ),
-    ];
+    final edits = insertNamedParameter(params, '${docComment(doc)}$decl');
 
     // Imports the field's type needs, each in sorted position in its section.
-    final added = addImports(applyEdits(content, edits), imports);
+    final added = addImports(
+      applyEdits(content, edits),
+      imports,
+      names: TypeImports.namesIn([type, defaultExpr]),
+    );
     return Edited(
       source: added.source,
       changes: [...added.changes, 'field: $decl'],
@@ -83,11 +86,9 @@ class StateSource extends FileSource {
   /// Removes field [name] from the factory of [className], along with any
   /// import in [prune] the removed declaration was the last user of.
   ///
-  /// The inverse of [addField], and the only way this file loses a field: the
-  /// guard refuses hand edits here, so a field the scaffolder put in — the
-  /// `value` every `--kind value` slice arrives with — had no way out at all.
-  /// `remove --kind action` deletes the setter and leaves the field; `rm`
-  /// cannot open the file.
+  /// The inverse of [addField], and the way out for the `value` every `--kind
+  /// value` slice arrives with. `remove --kind action` deletes the setter and
+  /// leaves the field.
   ///
   /// `found: false` when the class has no such field, which the caller reports
   /// rather than treating as done: nothing was removed, and saying "removed"
@@ -97,9 +98,6 @@ class StateSource extends FileSource {
     required String name,
     Map<String, ImportProbe> prune = const {},
   }) {
-    // [SourceIndex.snapshotToEdit], not `snapshot`: every edit below is a
-    // character offset read off this tree, and offsets from a tree the analyzer
-    // recovered out of broken source do not describe the file they land in.
     final (source: content, :unit) = snapshotToEdit;
     final params = _factoryParameters(unit, className);
 
@@ -108,9 +106,7 @@ class StateSource extends FileSource {
       return Unwired.absent(content);
     }
 
-    final edit = _emptiesItsGroup(params, param)
-        ? _removeGroup(content, params)
-        : removeListItem(content, param);
+    final edit = removeParameter(content, params, param);
 
     // Pruned after the removal, never before: whether the import is still
     // needed is a question about the text that remains.
@@ -121,48 +117,12 @@ class StateSource extends FileSource {
     );
   }
 
-  /// Whether `param` is the last one inside its delimiters — the `{…}` of a
-  /// named group or the `[…]` of an optional positional one.
-  ///
-  /// Counted within the group, not across the list. `parameters.length == 1`
-  /// reads as the same question and is a different one: for
-  /// `const factory CheckoutState(int id, {Payment? fallback})` it counts two
-  /// and leaves `(int id, {})` behind — an empty group does not parse, and the
-  /// file this writes is one the guard will not let anybody repair by hand.
-  static bool _emptiesItsGroup(FormalParameterList params, FormalParameter p) {
-    if (params.leftDelimiter == null || params.rightDelimiter == null) {
-      return false;
-    }
-
-    final group = params.parameters.where(
-      (other) => other.isNamed == p.isNamed,
-    );
-    return group.length == 1;
-  }
-
-  /// Removes a group's delimiters and everything in them, taking the comma that
-  /// separated it from the positional parameters before it.
-  ///
-  /// `(int id, {Payment? fallback})` → `(int id)`. Leaving the comma parses —
-  /// a trailing comma is legal — but writes `(int id, )` into a file that is
-  /// only formatted when `--format` is on.
-  static Edit _removeGroup(String source, FormalParameterList params) {
-    var start = params.leftDelimiter!.offset;
-    final before = indentationStart(source, start);
-    if (before > 0 && source[before - 1] == ',') {
-      start = before - 1;
-    }
-
-    return .replace(start, params.rightDelimiter!.end, '');
-  }
-
   /// The members of [className] whose source still names [field] — a computed
   /// getter over it, a method reading it.
   ///
   /// Asked before the field is taken out, because nothing else will catch them:
-  /// the guard refuses a hand edit to this file, so a
-  /// `bool get isAuthenticated => token != null;` left behind is a state class
-  /// that does not compile and that its owner is not allowed to fix. Named
+  /// a `bool get isAuthenticated => token != null;` left behind is a state
+  /// class that does not compile, under a command that reported success. Named
   /// rather than deleted — the factory is frx's to write, a member somebody
   /// added is not.
   List<String> readersOf({required String className, required String field}) {
@@ -216,10 +176,10 @@ class StateSource extends FileSource {
   /// declaration's own text (see `ImportProbes`), and after the removal there
   /// is no declaration left to read it from.
   ///
-  /// [SourceIndex.unitFor] and not `unitToEdit`, though an edit follows: what
-  /// this returns is *text*, and no offset of it reaches a splice. The strict
-  /// parse is [removeField]'s, where the offsets are taken — and it is also
-  /// what lets `remove` search a project holding one unparseable slice.
+  /// `SourceIndex.unitFor` and not `snapshotToEdit`, though an edit follows:
+  /// what this returns is *text*, and no offset of it reaches a splice. The
+  /// strict parse is [removeField]'s, where the offsets are taken — and it is
+  /// also what lets `remove` search a project holding one unparseable slice.
   String? declarationOf({required String className, required String name}) =>
       parameterNamed(_factoryParameters(unit, className), name)?.toSource();
 

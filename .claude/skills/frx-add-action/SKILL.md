@@ -65,9 +65,7 @@ class LogInWithEmailAction extends Action with WaitingAction {
 
 `with WaitingAction` raises a wait barrier for the duration — `before()` puts it
 up, `after()` takes it down — and a screen asks about it through a selector,
-`isWaiting => _state.wait.isWaitingForType<LogInWithEmailAction>()`. With
-behaviour mixins alongside it, `WaitingAction` goes **last**: several of them
-end the `after()` chain, so anything before one never takes the barrier down.
+`isWaiting => _state.wait.isWaitingForType<LogInWithEmailAction>()`.
 
 **How it is dispatched**, from a connector's `_Factory`: `dispatchSync` for a
 synchronous setter, `dispatchAndWait` when the next step depends on the result,
@@ -91,12 +89,10 @@ plain `dispatch` for fire-and-forget.
   half-wired.
 - The **order** of a `with` clause is load-bearing, and getting it wrong is
   not a compile error. Dart runs one `after()` — the last mixin's — so a
-  mixin that overrides it without `super.after()` ends the chain. Through
-  async_redux 28.1 `NonReentrant`, `Throttle` and `Fresh` did: `with
-  WaitingAction, NonReentrant` analyzed clean and never lowered the wait
-  barrier, and the button reading `isWaiting` stayed dead for the session.
-  Since 28.3.1 every mixin chains (this template requires ≥ 28.4), and the
-  rule stays for the next one that does not: `WaitingAction` goes **last**;
+  mixin that overrides it without `super.after()` ends the chain, the wait
+  barrier never comes down, and the button reading `isWaiting` stays dead
+  for the session. Every mixin async_redux ships today chains; the rule is
+  for the next one that does not: `WaitingAction` goes **last**;
   `add-action` writes it there, `frx list-mixins` says which mixins end the
   chain, and `frx doctor` reports a clause that has it wrong.
 
@@ -135,11 +131,13 @@ plain `dispatch` for fire-and-forget.
                                            (defaults to on)
 ```
 
-Every writing command takes `--dry-run` (plan only), `--json` (the changeset as
-data), and `--force`. A non-zero exit means none of it landed.
+`--dry-run` prints the plan and keeps nothing; `--json` prints the
+changeset as data, its `warnings` being what the human report marks ⚠;
+`--force`: overwrite existing files. A non-zero exit means none of it
+landed.
 
 ## After
 
 `frx doctor`, then `dart analyze`. When the feature is finished and before the
-next one starts, `frx graph` — it is the only one that names code nothing
-reaches.
+next one starts, `frx graph` — it lists what it found no use of. Search for a
+name before removing it: the list includes live code.

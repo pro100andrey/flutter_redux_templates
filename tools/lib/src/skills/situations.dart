@@ -1,3 +1,4 @@
+import '../scaffold/package_kind.dart';
 import 'situation.dart';
 
 /// The name rule every artifact whose class carries a suffix shares, with the
@@ -91,9 +92,18 @@ before it is handed over.
 ''';
 
 /// Authored: how each job sounds in the moment, plus what its help omits.
-/// `create`, `new` and `completions` are deliberately absent — they are not
-/// reached for mid-task, and the router names them.
-const situations = <String, Situation>{
+/// `create` is deliberately absent — it is not reached for mid-task, and the
+/// router names it.
+///
+/// `add-package` joins outside the literal: its skill carries a table of the
+/// packages it can create, rendered from [PackageKind.values], which no
+/// `const` can hold — and the rest of the map stays one.
+final Map<String, Situation> situations = {
+  ..._situations,
+  'add-package': _addPackage,
+};
+
+const _situations = <String, Situation>{
   'add-substate': Situation.wired(
     'A new slice of application state — a list or table of things, a search, '
     'or a single value the app holds onto.',
@@ -160,6 +170,10 @@ scaffolding — changing it later is a rewrite.''',
       '''
 It wires the `AppState` field *and* its `initial()` entry, the selectors
 facade and the change log. What dispatches its starter actions is yours.''',
+      '''
+Every action mixes in a getter per slice, so a slice cannot be named like a
+member an action already has — `value`, `store`, a project action's `locale`.
+The command refuses such a name and says whose member it is; pick another.''',
     ],
   ),
   'add-field': Situation.wired(
@@ -192,24 +206,27 @@ list.
 where it sits:
 
 ```dart
-/// Returns dueAt
 DateTime? get dueAt => _state.todos.dueAt;
 ```
+
+`--doc "…"` writes what the field is as a `///` comment above the field and
+above the getter. Say what the name does not — a unit, who sets it, what null
+means; without the flag there is no comment, which is right for `email`.
 
 `--no-selector` skips it. Rarely what you want: a field a connector cannot read
 is half-wired, and it is this getter that makes the read visible to `frx graph`.
 
-**3. A setter action**, with `--action` — positional constructor, `final` field,
-and freezed's nested `copyWith`:
+**3. A setter action**, with `--action` — positional constructor, a `final`
+payload named `value` as in every setter, and freezed's nested `copyWith`:
 
 ```dart
 class SetDueAtAction extends Action {
-  SetDueAtAction(this.dueAt);
+  SetDueAtAction(this.value);
 
-  final DateTime? dueAt;
+  final DateTime? value;
 
   @override
-  AppState reduce() => state.copyWith.todos(dueAt: dueAt);
+  AppState reduce() => state.copyWith.todos(dueAt: value);
 }
 ```
 
@@ -227,12 +244,14 @@ means hand-writing the facade too, and usually forgetting it.''',
       '''
 `IList` / `IMap` / `ISet` types auto-import `fast_immutable_collections`.
 `--action` scaffolds the `Set<Field>Action` setter and never clobbers an
-existing one.''',
+existing one. A field already there is skipped, not retyped, and said as a ⚠
+warning — `--force` is what retypes it.''',
       '''
 Taking one out is `frx remove <field> --kind field --state <slice>` — the
-inverse of this command, and the only way: the state file refuses a hand edit
-in either direction. It takes the factory parameter, the facade getter and the
-`Set<Field>Action` together, and prunes an import nothing else needs.''',
+inverse of this command. It takes the factory parameter, the facade getter and
+the `Set<Field>Action` together, and prunes an import nothing else needs; by
+hand that is an edit in each. Anything else in the state file — a comment, a
+default, a getter on the class — is yours to edit.''',
     ],
   ),
   'add-selector': Situation.wired(
@@ -251,10 +270,8 @@ one is a field access, and all of them live in a single file,
 
 ```dart
 extension type SelectLogin(AppState _state) {
-  /// Returns email value
   String? get email => _state.login.email;
 
-  /// Returns password value
   String? get password => _state.login.password;
 }
 ```
@@ -281,8 +298,8 @@ extension SelectComposites on Selectors {
 
 That works because `Selectors` has every slice in scope. A `SelectX` does not
 reach its siblings, and in the whole template not one of them tried to. Write
-one only for a reader that exists: `frx graph` lists a selector nothing reads
-under "nothing reaches", and the template shipped one there for months.
+one only for a reader that exists: a selector nothing reads compiles, passes the
+audit, and the template shipped one for months.
 
 `doctor` reports a selector declared anywhere but the facade
 (`selector-outside-facade`), so the file is the convention, not a habit.
@@ -290,11 +307,11 @@ under "nothing reaches", and the template shipped one there for months.
     traps: [
       '''
 `--expr` is the getter body and defaults to reading the state field of the
-same name; `--type` tightens the return type from `Object?`. No codegen —
-selectors are hand code.''',
+same name; `--type` tightens the return type from `Object?`; `--doc` puts a
+comment above it. No codegen — selectors are hand code.''',
       '''
-A selector nothing reads is reported by the graph as a fact, not a defect: in
-a template it can be API for whoever builds on it.''',
+A selector the graph found no reader of is not a defect: the graph misses some
+readers, and in a template a selector can be API for whoever builds on it.''',
     ],
   ),
   'add-action': Situation.wired(
@@ -352,9 +369,7 @@ class LogInWithEmailAction extends Action with WaitingAction {
 
 `with WaitingAction` raises a wait barrier for the duration — `before()` puts it
 up, `after()` takes it down — and a screen asks about it through a selector,
-`isWaiting => _state.wait.isWaitingForType<LogInWithEmailAction>()`. With
-behaviour mixins alongside it, `WaitingAction` goes **last**: several of them
-end the `after()` chain, so anything before one never takes the barrier down.
+`isWaiting => _state.wait.isWaitingForType<LogInWithEmailAction>()`.
 
 **How it is dispatched**, from a connector's `_Factory`: `dispatchSync` for a
 synchronous setter, `dispatchAndWait` when the next step depends on the result,
@@ -376,12 +391,10 @@ as a field's getter: a waiting action a page cannot ask about is half-wired.''',
       '''
 The **order** of a `with` clause is load-bearing, and getting it wrong is not
 a compile error. Dart runs one `after()` — the last mixin's — so a mixin that
-overrides it without `super.after()` ends the chain. Through async_redux 28.1
-`NonReentrant`, `Throttle` and `Fresh` did: `with WaitingAction, NonReentrant`
-analyzed clean and never lowered the wait barrier, and the button reading
-`isWaiting` stayed dead for the session. Since 28.3.1 every mixin chains (this
-template requires ≥ 28.4), and the rule stays for the next one that does not:
-`WaitingAction` goes **last**; `add-action` writes it there, `frx list-mixins`
+overrides it without `super.after()` ends the chain, the wait barrier never
+comes down, and the button reading `isWaiting` stays dead for the session.
+Every mixin async_redux ships today chains; the rule is for the next one that
+does not: `WaitingAction` goes **last**; `add-action` writes it there, `frx list-mixins`
 says which mixins end the chain, and `frx doctor` reports a clause that has
 it wrong.''',
     ],
@@ -397,13 +410,19 @@ auth-area membership (`--public`). Navigation **to** it is a separate decision
 — that is `add-nav`.''',
       '''
 `--param name:type` becomes both a `/:name` path segment and a constructor
-field.''',
+field. Two params that are one field (`user_id`, `userId`) are refused, and so
+are `vm` and `context`, which the connector's builder and the page bind.''',
     ],
   ),
   'add-tabs': Situation.wired(
     'A tabbed shell — several screens living under one tab bar, as a nested '
     'route.',
-    traps: [_SuffixTrap('Main', 'MainPage')],
+    traps: [
+      _SuffixTrap('Main', 'MainPage'),
+      '''
+Each tab is a page of its own name: a tab given twice, or named like the shell
+(`add-tabs main -t main`), is refused.''',
+    ],
   ),
   'add-nav': Situation.wired(
     'Getting from one screen to another — a tap that opens another page.',
@@ -495,6 +514,17 @@ not one in the package.''',
     context: _connectorContext,
     traps: [
       '''
+It connects a widget that **already exists** — `add-widget` first. It finds it
+by its class or its file name, wherever `--dir` put it, imports the file and
+builds the class the file declares, which the kind may have suffixed:
+`add-connector pin` over `-k field` builds `PinFormField`. The constructor
+call is left with a `TODO` for its arguments, because binding them to the
+`_Vm` is yours; until then it does not compile.''',
+      '''
+When a name answers to more than one widget it exits 64 and lists one
+`frx add-connector <folder>/<file>` per candidate. Run the one you meant — the
+path names the widget outright.''',
+      '''
 Converting a domain value here means **naming its type here**, and `app` does
 not depend on `models` out of the box — no connector in the template converts
 one. Add `models` to `app/pubspec.yaml` and run `flutter pub get`; `frx
@@ -519,54 +549,15 @@ Three answers as three cases beat a nullable field with a flag beside it.''',
   ),
   'add-enum': Situation.wired(
     'A fixed set of values — a status, a priority, a mode.',
+    traps: [
+      '''
+It writes into the `models` package. A project created without it is refused
+with the line that puts it back, `frx add-package models`.''',
+    ],
   ),
   'add-service': Situation.wired(
     'A service and the Redux dispatcher that lets it reach the store.',
     traps: [_SuffixTrap('Sync', 'SyncService')],
-  ),
-  'add-package': Situation.wired(
-    'A whole workspace member is missing — `add-model` or `add-retrofit` '
-    'refused because the package it writes into is not in this project.',
-    paths: ['pubspec.yaml'],
-    context: '''
-## Which packages are optional
-
-`models` and `http_client` are optional, and a project may have been created
-without them — `frx create --without models,http_client` is what leaves them
-out. `app`, `business`, `ui` and `localization` are not — the app does not
-compile without them, so there is nothing to add.
-
-| kind | holds | written into by |
-| --- | --- | --- |
-| `models` | freezed models and JSON converters shared between packages | `add-model` |
-| `http_client` | Dio + Retrofit clients and interceptors | `add-retrofit` |
-| `storage` | key-value persistence behind `BaseKeyValueStorage` | nothing — `AppPersistor` uses it |
-
-## What it writes
-
-Five files and two kinds of edit, applied together or not at all: the package's
-`pubspec.yaml` (with `resolution: workspace`, the line that makes it a member),
-`analysis_options.yaml`, `build.yaml` where a builder runs, `.gitignore`,
-`lib/.gitkeep` — one entry spliced into the root pubspec's `workspace:` list,
-and the path dependency spliced into each package that declares it (`business`
-for all three, and `http_client` for `models`).
-
-## After it runs
-
-**`flutter pub get` from the workspace root, before anything else.** A new
-member changes what pub resolves, and until it has run the package is a
-directory the analyzer cannot see. That is why this command runs no codegen of
-its own — build_runner needs the resolution it just invalidated.
-''',
-    traps: [
-      '''
-It declares the dependency in the packages the template declares it in, and
-nowhere else. A **different** package that wants to import `package:models/…`
-still needs the entry in its own `pubspec.yaml`.''',
-      '''
-Asking for a package that is already a member is not an error: it writes
-nothing and says so.''',
-    ],
   ),
   'add-retrofit': Situation.wired(
     'An HTTP API client — endpoints against a base URL.',
@@ -574,23 +565,6 @@ nothing and says so.''',
   'add-theme-extension': Situation.wired(
     'Theme values the design needs — colours, sizes, spacing read off the '
     'theme.',
-  ),
-  'batch': Situation.wired(
-    "Several artifacts at once — a whole feature's worth of state, screens "
-    'and actions, wired together.',
-    traps: [
-      '''
-One rollback boundary where eight invocations are eight boundaries: a failure
-at the fifth intent leaves nothing of the first four.''',
-      '''
-Intents apply **in the order written** and fail loudly — `add-action` refuses
-a substate that is not there — so a prerequisite comes first. Nothing is
-reordered for you, on purpose.''',
-      '''
-Creation commands only. `rename` and `remove` are refused, and an intent
-carrying `--dry-run`, `--json`, `--build-runner` or `--format` is refused too:
-those decide whether the batch writes.''',
-    ],
   ),
   'remove': Situation.wired(
     'Deleting any artifact — a state slice, a field on one, a screen, an '
@@ -600,13 +574,15 @@ those decide whether the batch writes.''',
       'Previews by default; `--apply` is what touches disk.',
       '''
 The kind is auto-detected; pass `--kind` only when the name matches more than
-one, and `--state` when an action name is used under more than one substate.''',
+one, and `--state` when an action name is used under more than one substate.
+An ambiguous name exits 64 naming the flag that picks one.''',
       '''
 A **field** is the exception: it is never auto-detected, so it is `--kind
 field` every time, plus `--state` unless one slice alone has a field of that
 name. It takes the factory parameter, the `Select…` getter and the
-`Set<Field>Action` together — and it is the only way out of a field, since the
-state file refuses a hand edit.''',
+`Set<Field>Action` together, where a hand edit leaves two of the three. A
+**selector** is asked for the same way, `--kind selector`, named as `frx graph` prints it
+(`selector:SelectTheme.mode`) or as `SelectTheme.mode`.''',
       '''
 Removing a field is **refused** while something still reads it — a computed
 getter on the state class, a hand-written selector over it. Rewrite those
@@ -619,9 +595,10 @@ rest of the set: a service's dispatcher, a model's `.freezed.dart` and
 `.g.dart` — and those two stop the package compiling once their source is
 gone.''',
       '''
-It deletes the artifact and unwires what registered it. It does not chase the
-code that used it: what still dispatches a deleted action or imports a deleted
-model is yours to fix, so run the audit after.''',
+It deletes the artifact and unwires what registered it. It does not rewrite
+the code that used it, but names it: each file left importing, naming or
+reading what goes is a ⚠ warning in the plan (and in `--json`'s `warnings`),
+marked as what will not compile. Fixing those is yours; run the audit after.''',
     ],
   ),
   'rename': Situation.wired(
@@ -631,6 +608,10 @@ model is yours to fix, so run the audit after.''',
       '''
 Previews by default; `--apply` is what touches disk. Identifiers move off the
 parse tree, so a name inside a persistence key survives untouched.''',
+      '''
+It rewrites only the packages that can see the artifact — the one declaring it
+and every package that depends on that one, by pubspec. A same-named string or
+class in a package that cannot import it is left alone, as it should be.''',
     ],
   ),
   'doctor': Situation.read(
@@ -639,16 +620,21 @@ parse tree, so a name inside a persistence key survives untouched.''',
     traps: [
       '''
 It finds wiring drift, ungenerated code and misplaced declarations — what the
-Dart analyzer cannot know. Run both.''',
+Dart analyzer cannot know. Run both. For the wiring of one file just edited,
+`frx check <file>` answers sooner, and says nothing when it is whole.''',
       '''
-`--fix` repairs what is safe to repair: runs codegen, removes an orphan
-substate folder that holds nothing. Placement findings never auto-fix — a
-deliberately placed file is the false positive being accepted.''',
+`--fix` repairs what is safe to repair: runs codegen, regenerates
+`docs/flows` and the skills, and removes a substate folder only when `AppState`
+composes it neither by field name nor by type and it holds nothing but
+build_runner output. A folder holding a state file `AppState` does not compose
+is a warning with no fix — wire it back, or `frx remove <x> --kind substate`,
+which previews. Placement findings never auto-fix — a deliberately placed file
+is the false positive being accepted.''',
     ],
   ),
   'graph': Situation.read(
     'What reaches what — who can change this slice, what breaks if it is '
-    'touched, and which selectors or actions nothing reaches at all.',
+    'touched, and which selectors or actions frx found no use of.',
     traps: [
       '''
 `--focus` takes a node id, a symbol or a bare name; `-d inbound` answers "what
@@ -658,11 +644,14 @@ The `unresolved` section matters as much as the edges: a missing edge and a
 relation that does not exist look identical, so the gaps are named rather than
 dropped.''',
       '''
-**"No dispatcher found" is not always dead code.** The walk starts at
-connectors, actions and service dispatchers, so an action dispatched from
-anywhere else — the boot in `run_env.dart` being the one the template itself
-needs — is reported as reached by nobody. Check where it is dispatched before
-deleting it; a substate's `Retrieve…Action` is the expected case.''',
+**"No use found" is not "unused".** The graph reads text, not types, and on a
+real project 28 of the 29 names on that list were live. Shapes it misses: an
+action held in a variable or passed as an argument, a named constructor
+(`SaveAction.draft(…)`), a base class only its subclasses name, a connector
+picked in a `switch`, a getter read by its short name inside its own type or
+through `?.`, an action dispatched at boot. Never remove a name because it is
+listed: search for it across the project first, and let the analyzer confirm the
+removal.''',
       '''
 **Every action class is a node**, including a private step declared beside
 the action that dispatches it. Its id is qualified by the file's main action —
@@ -675,11 +664,8 @@ only what touches that field — the setters writing it, the selectors and
 reducers reading it, and the persistor, which restores all of it — where
 `--focus substate:session` on a slice with fifty fields returns the whole app.
 A `reads` edge is drawn for a direct `state.session.token` in a reducer or a
-connector as much as for a selector, so a selector on the "nothing reads it"
-list beside a reducer reading the same field is a dead selector, not a dead
-field — and `field:setup.agentErrorOn  written, nothing reads it` on the same
-list is a field to remove along with its selector and every write of it
-(`frx remove agentErrorOn --kind field --state setup`).''',
+connector as much as for a selector, so a selector listed with no reader found,
+beside a reducer reading the same field, says nothing about the field.''',
     ],
   ),
   'flow': Situation.read(
@@ -689,16 +675,17 @@ list is a field to remove along with its selector and every write of it
       '''
 `--md` writes `docs/flows/`; `--check` verifies it is current and exits 1 when
 not. Never hand-edit that folder.''',
+      '''
+An action matched by class name alone — no import said which file — is a
+guess, and marked as one: `"inferred": true` in `--json`, "matched by name" in
+the diagram, `≈` in the doc table. Check which action it is before trusting
+what it writes.''',
     ],
   ),
   'which': Situation.read(
     'What artifact a class, route or field belongs to — and the canonical name '
     'to hand `rename`.',
   ),
-  'list-substates': Situation.read(
-    'What state slices exist and are composed into `AppState`.',
-  ),
-  'list-routes': Situation.read('What routes the router registers.'),
   'list-widget-dirs': Situation.read(
     'Where widgets already live, before inventing a folder for a new one.',
   ),
@@ -706,7 +693,72 @@ not. Never hand-edit that folder.''',
     'Which action mixins imply what, and which exclude which — before passing '
     'a second `--mixin`.',
   ),
-  'watch': Situation.read(
-    'Running codegen continuously while working, instead of after each write.',
-  ),
 };
+
+final _addPackage = Situation.wired(
+  'A whole workspace member is missing — `add-model`, `add-enum` or '
+  '`add-retrofit` refused because the package it writes into is not in this '
+  'project.',
+  paths: const ['pubspec.yaml'],
+  context:
+      '''
+## Which packages are optional
+
+Each package below is optional, and a project may have been created without it
+— `frx create --without <kind>,…` is what leaves one out. `app`, `business`,
+`ui` and `localization` are not — the app does not compile without them, so
+there is nothing to add.
+
+${_packageTable()}
+
+## What it writes
+
+Five files and two kinds of edit, applied together or not at all: the package's
+`pubspec.yaml` (with `resolution: workspace`, the line that makes it a member),
+`analysis_options.yaml`, `build.yaml` where a builder runs, `.gitignore`,
+`lib/.gitkeep` — one entry spliced into the root pubspec's `workspace:` list,
+and the path dependency spliced into each package that declares it
+(${_declarers()}).
+
+## After it runs
+
+**`flutter pub get` from the workspace root, before anything else.** A new
+member changes what pub resolves, and until it has run the package is a
+directory the analyzer cannot see. That is why this command runs no codegen of
+its own — build_runner needs the resolution it just invalidated.
+''',
+  traps: const [
+    '''
+It declares the dependency in the packages the template declares it in, and
+nowhere else. A **different** package that wants to import `package:models/…`
+still needs the entry in its own `pubspec.yaml`.''',
+    '''
+Asking for a package that is already a member is not an error: it writes
+nothing and says so.''',
+  ],
+);
+
+/// One row per package `add-package` can create, read off the catalogue it
+/// creates from: a table typed out beside an enum is one that drifts a kind at
+/// a time.
+String _packageTable() => [
+  '| kind | holds | written into by |',
+  '| --- | --- | --- |',
+  for (final kind in PackageKind.values) _packageRow(kind),
+].join('\n');
+
+String _packageRow(PackageKind kind) {
+  final writers = kind.writtenBy.isEmpty
+      ? 'nothing'
+      : kind.writtenBy.map((w) => '`$w`').join(', ');
+  return '| `${kind.dir}` | ${kind.summary} | $writers |';
+}
+
+/// Which packages declare each one — [PackageKind.dependents], in words.
+String _declarers() => [
+  for (final kind in PackageKind.values)
+    '`${kind.dir}` in ${_quoted(kind.dependents).join(' and ')}',
+].join('; ');
+
+Iterable<String> _quoted(Set<String> names) =>
+    (names.toList()..sort()).map((n) => '`$n`');

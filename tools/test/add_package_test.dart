@@ -3,12 +3,13 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:tools/src/refusal.dart';
 import 'package:tools/src/scaffold/package_scaffold.dart';
+import 'package:tools/src/util/refusal.dart';
 import 'package:yaml/yaml.dart';
 
 import 'support/fixture.dart';
 import 'support/in_process.dart';
+import 'support/paths.dart';
 
 /// The root pubspec's `workspace:` block, as the template writes it — prose
 /// comment and all. The comment is the point: a parse-and-re-serialise would
@@ -49,10 +50,7 @@ dev_dependencies:
 ''';
 
 void main() {
-  late Fixture fx;
-
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
 
   /// Removes an optional package from the fixture, which ships the full set.
   ///
@@ -118,8 +116,6 @@ void main() {
   /// template use one: a project made by `frx create` carries neither the
   /// catalogue nor the packages to compare it against.
   group('the catalogue matches the template', () {
-    final repoRoot = p.dirname(Directory.current.absolute.path);
-
     YamlMap? load(PackageKind kind, String file) {
       final f = File(p.join(repoRoot, kind.dir, file));
       if (!f.existsSync()) {
@@ -542,6 +538,23 @@ void main() {
         );
       },
     );
+
+    test('add-enum refuses when models is absent, as add-model does', () async {
+      prune('models');
+      final r = await runInProcess(fx, [
+        'add-enum',
+        'priority',
+        '-v',
+        'low',
+        '-v',
+        'high',
+        '--no-format',
+      ]);
+
+      expect(r.exitCode, 70);
+      expect(r.stderr, contains('frx add-package models'));
+      expect(Directory(fx.path('models')).existsSync(), isFalse);
+    });
 
     test('add-retrofit refuses when http_client is absent', () async {
       prune('http_client');

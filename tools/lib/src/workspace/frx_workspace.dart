@@ -1,22 +1,22 @@
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:yaml/yaml.dart';
 
 import '../ast/source_index.dart';
 import '../config/frx_config.dart';
-import '../model/target_resolver.dart' show TargetResolver;
-import '../redux/app_state_source.dart' show AppStateSource;
-import '../refusal.dart';
-import '../routing/routes_source.dart' show RoutesSource;
 import '../util/ancestors.dart';
+import '../util/paths.dart';
+import '../util/refusal.dart';
+import 'pubspec.dart';
 
 /// Walks up from [startDir] (or the current directory) until an ancestor
 /// containing [marker] (a repo-relative path) is found, returning that ancestor
 /// directory. Throws [FrxRefusal] with `describe(origin)` when neither the walk
 /// up nor the search below finds one.
 ///
-/// The single root-finding primitive: [FrxWorkspace], [AppStateSource] and
-/// [RoutesSource] all resolve their roots through it, each supplying its own
+/// The single root-finding primitive: [FrxWorkspace], `AppStateSource` and
+/// `RoutesSource` all resolve their roots through it, each supplying its own
 /// marker and not-found message. The climb itself is [nearestAncestorWith],
 /// shared with the walks that want no search below.
 ///
@@ -74,7 +74,7 @@ Directory walkUpForMarker(
 /// with a `pubspec.yaml` or a `.git` — which is true of `bloom/` (the case this
 /// exists for) and false of the places the cost was paid in.
 ///
-/// And [TargetResolver] asks this three times per command, once per marker
+/// And `TargetResolver` asks this three times per command, once per marker
 /// (`app_router.dart`, `app_state.dart`, …), so one `frx remove` outside a
 /// project paid for three full scans. Memoised per question, which is safe for
 /// a process that lives for one command.
@@ -156,10 +156,10 @@ List<Directory> _holdersBelow(Directory from, String marker, [int depth = 0]) {
 /// passed down, so no
 /// command re-walks the tree.
 ///
-/// Also the home for the two filesystem facts every command needs — which files
-/// are generated ([isGenerated]) and which package a file belongs to
-/// ([packageRootOf]) — so those rules live here instead of being copied into
-/// each command.
+/// Also the home for the filesystem fact every command needs — which package a
+/// file belongs to ([packageRootOf]) — so that rule lives here instead of being
+/// copied into each command. Which files are generated is `isGenerated`'s, in
+/// util, because the source index below this layer asks it too.
 class FrxWorkspace {
   FrxWorkspace(this.root);
 
@@ -184,13 +184,24 @@ class FrxWorkspace {
   /// invocation directory, before any root is known — so it loads its own.
   late final config = FrxConfig.load(startDir: root.path);
 
-  /// The marker that identifies the repo root — the same file [RoutesSource]
+  /// The marker that identifies the repo root — the same file `RoutesSource`
   /// keys on, so both agree on where the monorepo begins.
   ///
   /// Public because the editor needs it too, and used to carry its own copy:
   /// `ContractGen` emits it into the extension's generated constants rather
   /// than anyone keeping a fourth declaration in step by hand.
   static const marker = 'app/lib/navigation/app_router.dart';
+
+  /// [path] relative to [root]: how a finding, a graph note or a generated doc
+  /// names a project file, so it reads the same whichever directory frx was
+  /// run from, `--root` or not.
+  ///
+  /// [posix] spells it with `/` for text that leaves this machine — a doc or
+  /// contract that must read the same after a clone on another platform.
+  String rel(String path, {bool posix = false}) {
+    final relative = p.relative(path, from: root.path);
+    return posix ? posixPath(relative) : relative;
+  }
 
   Directory _dir(List<String> parts) =>
       Directory(p.joinAll([root.path, ...parts]));
@@ -224,16 +235,36 @@ class FrxWorkspace {
     }
   }
 
+  /// Every `.dart` file of the project's own source that somebody wrote: the
+  /// `lib/` of each of [packages] (by default all of [sourcePackages]) that is
+  /// there, and its `test/` too unless [tests] is off.
+  ///
+  /// The sweep the audit's import check, `remove`'s leftovers and `rename`
+  /// each walk. Build_runner output is left out ([SourceIndex.filesUnder]
+  /// asks `isGenerated`): nobody decided what it says, and the next build
+  /// rewrites it. Listed through the index, so a run that sweeps twice walks
+  /// once.
+  Iterable<File> sourceFiles({
+    bool tests = true,
+    Iterable<String>? packages,
+  }) sync* {
+    for (final package in packages ?? sourcePackages) {
+      for (final tree in ['lib', if (tests) 'test']) {
+        yield* sourceIndex.filesUnder(_dir([package, tree]));
+      }
+    }
+  }
+
   Directory get uiThemeExtensions => _dir(['ui', 'lib', 'theme', 'extensions']);
   Directory get uiPages => _dir(['ui', 'lib', 'pages']);
   Directory get uiLib => _dir(['ui', 'lib']);
 
   /// Directories under `ui/lib/` that hold widgets, by folder name, sorted.
   ///
-  /// Backs both `--dir` completion and the extension's folder picker, so the
-  /// two never disagree about what exists. The list is a suggestion, not the
-  /// allowed set: `--dir` also takes a name that does not exist yet, and
-  /// creates it.
+  /// Backs both `list-widget-dirs` and what `add-widget` says of a missing
+  /// `--dir`, so the two never disagree about what exists. The list is a
+  /// suggestion, not the allowed set: `--dir` also takes a name that does not
+  /// exist yet, and creates it.
   ///
   /// Only folders that already contain a `.dart` file are offered. An empty
   /// folder is not an established home — offering `widgets/`, left behind by
@@ -325,14 +356,86 @@ class FrxWorkspace {
   /// the writer, the audit and the repair agree on where the tree lives.
   Directory get claudeSkills => _dir(['.claude', 'skills']);
 
-  /// Whether [path] is build_runner output (freezed / json_serializable /
-  /// theme_extensions / auto_route). The one place the generated-file suffixes
-  /// are listed — sweeps, deletions and part-checks all defer to it.
-  static bool isGenerated(String path) =>
-      path.endsWith('.freezed.dart') ||
-      path.endsWith('.g.dart') ||
-      path.endsWith('.g.theme.dart') ||
-      path.endsWith('.gr.dart');
+  /// A package name is an identifier, so what is on the line past one is
+  /// YAML's — the quotes of `name: "business"`, a trailing comment — and not
+  /// part of the name.
+  static final _pubspecName = RegExp(
+    r'''^name:\s*['"]?([A-Za-z_][A-Za-z0-9_]*)''',
+    multiLine: true,
+  );
+
+  /// The `name:` of the pubspec in [dir], or null when there is none to read.
+  /// Read rather than assumed: `models` is what the template calls it, and a
+  /// project that renamed the package is not wrong.
+  static String? packageNameIn(Directory dir) {
+    final pubspec = File(p.join(dir.path, 'pubspec.yaml'));
+    if (!pubspec.existsSync()) {
+      return null;
+    }
+    return _pubspecName.firstMatch(pubspec.readAsStringSync())?.group(1);
+  }
+
+  /// Package name → absolute `lib/` directory, for every one of
+  /// [sourcePackages] that is there — what a `package:` URI into the project
+  /// resolves against without a `package_config.json` to hand.
+  Map<String, String> packageLibs() => {
+    for (final (:package, :lib) in sourceLibs())
+      packageNameIn(Directory(p.join(root.path, package))) ?? package: p
+          .normalize(lib.absolute.path),
+  };
+
+  /// The [sourcePackages] that can see what [owners] declare, in
+  /// [sourcePackages] order: each owner, and every package whose pubspec
+  /// depends on one of them — directly, or through a package that does.
+  ///
+  /// What a sweep that rewrites references walks. Every package is too many:
+  /// `models` and `http_client` cannot import `business`, so a rule for the
+  /// slot a substate holds, or the route path a page derives, matched their
+  /// own `theme` field and `@GET('/home')` endpoint and rewrote them. Only the
+  /// owner is too few: `app` reads `business` without being it.
+  ///
+  /// Transitively, though Dart imports only a direct dependency: a package
+  /// two steps away still reads a member through a type it is handed or a
+  /// library re-exported to it, and a sweep that missed such a read left it
+  /// naming the old one. Dependencies and dev dependencies both, since the
+  /// sweep walks the tests too. A pubspec frx cannot read declares nothing.
+  List<String> packagesSeeing(Iterable<String> owners) {
+    final names = <String, String>{};
+    final dependsOn = <String, Set<String>>{};
+    for (final package in sourcePackages) {
+      final dir = _dir([package]);
+      names[package] = packageNameIn(dir) ?? package;
+      dependsOn[package] = _dependencyNamesIn(dir);
+    }
+
+    final seeing = {...owners};
+    for (var grew = true; grew;) {
+      grew = false;
+      for (final package in sourcePackages) {
+        if (!seeing.contains(package) &&
+            seeing.any((s) => dependsOn[package]!.contains(names[s]))) {
+          seeing.add(package);
+          grew = true;
+        }
+      }
+    }
+    return [
+      for (final package in sourcePackages)
+        if (seeing.contains(package)) package,
+    ];
+  }
+
+  /// The package names [dir]'s pubspec depends on, dev dependencies included.
+  static Set<String> _dependencyNamesIn(Directory dir) {
+    try {
+      return dependencyNames(pubspecIn(dir), const [
+        'dependencies',
+        'dev_dependencies',
+      ]);
+    } on YamlException {
+      return const {};
+    }
+  }
 
   /// Walks up from [filePath] to the nearest directory containing a
   /// `pubspec.yaml` — the package root where build_runner must run. Falls back

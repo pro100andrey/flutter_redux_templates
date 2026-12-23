@@ -25,9 +25,13 @@ class AddServiceCommand extends WritingCommand {
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
     // See [ArtifactName]: `Sync` and `SyncService` are one artifact.
-    final name = ArtifactName.serviceStem(requireName());
+    final typed = requireName(results);
+    final name = ArtifactName.serviceStem(typed);
 
-    final files = serviceFiles(repo, name);
+    // The typed name, not the stem: [serviceFiles] strips it itself, as
+    // `remove` relies on, and handed the stem it would take a second `Service`
+    // off the paths that the classes and the dispatcher's import keep.
+    final files = serviceFiles(repo, typed);
 
     return WritePlan(
       changes: Changeset([

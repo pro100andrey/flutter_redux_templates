@@ -4,8 +4,9 @@ import 'package:path/path.dart' as p;
 import '../../ast/positions.dart';
 import '../../ast/source_index.dart';
 import '../../model/page_artifact.dart';
-import '../../refusal.dart';
 import '../../routing/routes_source.dart';
+import '../../util/refusal.dart';
+import '../../util/text_search.dart';
 import '../../workspace/frx_workspace.dart';
 import '../finding.dart';
 
@@ -31,18 +32,14 @@ void checkRoutesAndConnectors(FrxWorkspace repo, List<Finding> into) {
       continue;
     }
 
-    final connector = page.connectorFile(routes.connectorsDir);
-    if (!connector.existsSync()) {
-      final at = entry.offset == null
-          ? null
-          : positionIn(routes.unit, entry.offset!);
+    if (routes.connectorFor(page, repo) == null) {
+      final connector = page.connectorFile(routes.connectorsDir);
       into.add(
         Finding.error(
-          'Route $type has no ${p.relative(connector.path)}.',
+          'Route $type has no ${repo.rel(connector.path)}.',
           // The connector is missing; anchor on the route registration.
           file: routes.file.path,
-          line: at?.line,
-          column: at?.column,
+          at: positionIn(routes.unit, entry.offset),
         ),
       );
     }
@@ -50,10 +47,7 @@ void checkRoutesAndConnectors(FrxWorkspace repo, List<Finding> into) {
 
   // page connector → route (only @RoutePage() connectors are meant to be
   // routed; wrappers like TopLevelPageConnector are not).
-  for (final f in sourceIndex.filesUnder(
-    routes.connectorsDir,
-    recursive: false,
-  )) {
+  for (final f in sourceIndex.filesUnder(routes.connectorsDir)) {
     const suffix = '_page_connector.dart';
     final fname = p.basename(f.path);
     if (!fname.endsWith(suffix)) {
@@ -63,7 +57,7 @@ void checkRoutesAndConnectors(FrxWorkspace repo, List<Finding> into) {
     // decides, so this check and the placement rules cannot come to differ.
     final unit = sourceIndex.unitIf(
       f,
-      (s) => s.contains('@${PageArtifact.routePageAnnotation}'),
+      (s) => holdsWord(s, '@${PageArtifact.routePageAnnotation}'),
     );
     if (unit == null || !PageArtifact.carriesRoutePage(unit)) {
       continue;
@@ -77,15 +71,14 @@ void checkRoutesAndConnectors(FrxWorkspace repo, List<Finding> into) {
           .whereType<ClassDeclaration>()
           .where(PageArtifact.isRoutePage)
           .firstOrNull;
-      final at = decl == null
-          ? null
-          : positionIn(unit, decl.namePart.typeName.offset);
       into.add(
         Finding.warn(
-          'connectors/$fname — $type is not registered in AppRouter.',
+          // From the root, as every finding's path is: the sweep is
+          // recursive, and a basename under `connectors/` named a file that
+          // is not there for one in a subfolder.
+          '${repo.rel(f.path)} — $type is not registered in AppRouter.',
           file: f.path,
-          line: at?.line,
-          column: at?.column,
+          at: positionIn(unit, decl?.namePart.typeName.offset),
         ),
       );
     }

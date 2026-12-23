@@ -9,10 +9,9 @@ library;
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
+import '../flow/names.dart';
 import '../model/selector_shape.dart';
 
-/// A dotted chain — `context.session.token`, `_state.logIn.email`.
-///
 /// The selector ids [node] calls, given an index of call site → node id.
 ///
 /// Walks the AST rather than scanning source text. Text scanning counted a
@@ -32,14 +31,54 @@ import '../model/selector_shape.dart';
 /// [facades] are the names in the enclosing file that hold the facade itself —
 /// see [facadesIn]. A read through one of those has a segment in front of it
 /// that is neither a substate nor a view-model, and without them it is refused.
+///
+/// [hops] is [hopsIn] of [index], for a caller asking about many nodes.
 Set<String> selectorUsesIn(
   AstNode node,
   Map<String, String> index, {
   Set<String> facades = const {},
+  Set<String>? hops,
 }) {
-  final visitor = _SelectorUseVisitor(index, facades);
-  node.accept(visitor);
+  final visitor = _SelectorUseVisitor(index, facades, hops ?? hopsIn(index));
+  node
+    ..accept(_HopAliases(visitor))
+    ..accept(visitor);
   return visitor.used;
+}
+
+/// The substate hops [index] reaches selectors through — `logIn` for
+/// `logIn.email`.
+Set<String> hopsIn(Map<String, String> index) => {
+  for (final key in index.keys)
+    if (key.contains('.')) key.substring(0, key.indexOf('.')),
+};
+
+/// The locals holding one substate's selectors — `final t = todos;` — so
+/// `t.filter` is judged as `todos.filter`.
+///
+/// Without it the read had a head that was neither a hop nor the facade, was
+/// refused, and `SelectTodos.filter` was reported as read by nothing beside
+/// the line reading it. Bound by what the initializer *is*, a hop reached the
+/// way the chain rule accepts one, never by the local's name.
+class _HopAliases extends RecursiveAstVisitor<void> {
+  _HopAliases(this._uses);
+
+  final _SelectorUseVisitor _uses;
+
+  @override
+  void visitVariableDeclaration(VariableDeclaration node) {
+    final initializer = node.initializer;
+    if (initializer != null) {
+      final parts = _uses._segments(initializer);
+      if (parts != null &&
+          parts.isNotEmpty &&
+          _uses._hops.contains(parts.last) &&
+          (parts.length == 1 || _uses._isFacade(parts[parts.length - 2]))) {
+        _uses._aliases[node.name.lexeme] = parts.last;
+      }
+    }
+    super.visitVariableDeclaration(node);
+  }
 }
 
 /// The names in [unit] that hold a selector facade — a variable, a field, a
@@ -92,11 +131,25 @@ Set<String> facadesIn(CompilationUnit unit) {
     }
   }
 
-  final names = _FacadeNameVisitor(types);
-  unit.accept(names);
+  final names = boundNamesIn(
+    unit,
+    typed: types,
+    // An unresolved parse cannot tell a constructor from a function call, so
+    // `_Reader(state)` arrives as a method invocation; the name being a facade
+    // type is what settles it.
+    initializedBy: (e) => switch (e) {
+      MethodInvocation(target: null, :final methodName) => types.contains(
+        methodName.name,
+      ),
+      InstanceCreationExpression(:final constructorName) => types.contains(
+        constructorName.type.name.lexeme,
+      ),
+      _ => false,
+    },
+  );
   // The types as well: `_Reader(state).chats.unreadTotal` names no variable at
   // all, and the head of that chain is the type.
-  return {...types, ...names.names};
+  return {...types, ...names};
 }
 
 /// Every class and mixin in a unit and what it is built from, so [facadesIn]
@@ -124,54 +177,10 @@ Map<String, List<String>> _supertypesIn(CompilationUnit unit) {
   return out;
 }
 
-/// The names bound to one of [types] — declared as one, or assigned one.
-class _FacadeNameVisitor extends RecursiveAstVisitor<void> {
-  _FacadeNameVisitor(this.types);
-
-  final Set<String> types;
-  final names = <String>{};
-
-  @override
-  void visitVariableDeclarationList(VariableDeclarationList node) {
-    final annotated = _named(node.type);
-    for (final v in node.variables) {
-      if (annotated || _constructs(v.initializer)) {
-        names.add(v.name.lexeme);
-      }
-    }
-    super.visitVariableDeclarationList(node);
-  }
-
-  @override
-  void visitRegularFormalParameter(RegularFormalParameter node) {
-    final name = node.name?.lexeme;
-    if (name != null && _named(node.type)) {
-      names.add(name);
-    }
-    super.visitRegularFormalParameter(node);
-  }
-
-  bool _named(TypeAnnotation? type) =>
-      type is NamedType && types.contains(type.name.lexeme);
-
-  /// Whether [expression] builds a facade. An unresolved parse cannot tell a
-  /// constructor from a function call, so `_Reader(state)` arrives as a method
-  /// invocation; the name being a facade type is what settles it.
-  bool _constructs(Expression? expression) => switch (expression) {
-    MethodInvocation(target: null) => types.contains(
-      expression.methodName.name,
-    ),
-    InstanceCreationExpression() => types.contains(
-      expression.constructorName.type.name.lexeme,
-    ),
-    _ => false,
-  };
-}
-
 /// Finds selector reads by shape, so a mention in a comment or a string cannot
 /// be one.
 class _SelectorUseVisitor extends RecursiveAstVisitor<void> {
-  _SelectorUseVisitor(this.index, this.facades);
+  _SelectorUseVisitor(this.index, this.facades, this._hops);
 
   final Map<String, String> index;
 
@@ -182,7 +191,16 @@ class _SelectorUseVisitor extends RecursiveAstVisitor<void> {
 
   final used = <String>{};
 
-  bool _isFacade(String name) => name == 'select' || facades.contains(name);
+  /// See [hopsIn].
+  final Set<String> _hops;
+
+  /// Local → the hop it holds — see [_HopAliases].
+  final _aliases = <String, String>{};
+
+  /// `this` among them: inside a class mixing in `Selectors` it *is* the
+  /// facade — see [_segments].
+  bool _isFacade(String name) =>
+      name == 'select' || name == 'this' || facades.contains(name);
 
   @override
   void visitPrefixedIdentifier(PrefixedIdentifier node) {
@@ -194,6 +212,23 @@ class _SelectorUseVisitor extends RecursiveAstVisitor<void> {
   void visitPropertyAccess(PropertyAccess node) {
     _chain(node);
     super.visitPropertyAccess(node);
+  }
+
+  /// A selector *method* called through the facade — `todos.byIndex(0)`.
+  ///
+  /// The call is not a property access, so the chain rule never saw it, and
+  /// the method read as called by nobody. Judged exactly as the access would
+  /// be, with the method's name as the chain's last segment. A bare
+  /// `byIndex(0)` is a composite's shape and [visitSimpleIdentifier]'s.
+  @override
+  void visitMethodInvocation(MethodInvocation node) {
+    final target = node.target;
+    if (target != null) {
+      if (_segments(target) case final head?) {
+        _judge([...head, node.methodName.name]);
+      }
+    }
+    super.visitMethodInvocation(node);
   }
 
   @override
@@ -226,15 +261,21 @@ class _SelectorUseVisitor extends RecursiveAstVisitor<void> {
         (parent is PrefixedIdentifier && parent.prefix == node)) {
       return;
     }
-    final parts = _segments(node);
-    if (parts == null) {
-      return;
+    if (_segments(node) case final parts?) {
+      _judge(parts);
     }
+  }
 
+  /// Records the selectors a chain of plain names reads — see [_chain].
+  void _judge(List<String> parts) {
     for (var i = 0; i + 1 < parts.length; i++) {
       // The receiver either heads the chain, or the facade is in front of it —
       // `…select.logIn.email`, `selectors.logIn.email`.
       if (i > 0 && !_isFacade(parts[i - 1])) {
+        continue;
+      }
+      // Asked first, so a chain that names no hop is not joined into a key.
+      if (!_hops.contains(parts[i])) {
         continue;
       }
       final id = index['${parts[i]}.${parts[i + 1]}'];
@@ -260,12 +301,19 @@ class _SelectorUseVisitor extends RecursiveAstVisitor<void> {
   /// reads frx cannot attribute, and guessing at them is what the graph's
   /// blind-spot discipline exists to avoid.
   List<String>? _segments(Expression node) => switch (node) {
-    // `this` is transparent: inside a class mixing in `Selectors`,
+    // `this` is the facade: inside a class mixing in `Selectors`,
     // `this.logIn.email` is the same read as the bare `logIn.email`, and
-    // refusing it would report a live selector as dead.
-    ThisExpression() => const [],
-    SimpleIdentifier() => [node.name],
-    PrefixedIdentifier() => [node.prefix.name, node.identifier.name],
+    // refusing it would report a live selector as dead. A segment of its own
+    // rather than nothing, because a composite needs something in front of
+    // it to be judged at all — as nothing, `this.isBusy` was a chain of one
+    // name and `SelectComposites.isBusy` read as read by nobody.
+    ThisExpression() => const ['this'],
+    // A local holding a hop stands for the hop — see [_HopAliases].
+    SimpleIdentifier() => [_aliases[node.name] ?? node.name],
+    PrefixedIdentifier() => [
+      _aliases[node.prefix.name] ?? node.prefix.name,
+      node.identifier.name,
+    ],
     // `_Reader(state).chats.unreadTotal` — the facade built where it is read,
     // which the tray does twice. Only a facade type roots a chain this way;
     // `of(context).logIn.email` stays unreadable, since what `of` returns is

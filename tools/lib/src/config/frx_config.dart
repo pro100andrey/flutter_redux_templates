@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:args/args.dart';
 import 'package:path/path.dart' as p;
 
 import '../util/ancestors.dart';
@@ -14,6 +15,7 @@ import '../util/console.dart';
 /// Recognized keys (all optional):
 /// ```json
 /// {
+///   "frx": "0.4.0",           // the version this project is kept with
 ///   "buildRunner": true,      // default -b on codegen scaffolders
 ///   "format": true,           // default --format
 ///   "substateKind": "table",  // default --kind for add-substate
@@ -24,6 +26,8 @@ import '../util/console.dart';
 /// ```
 class FrxConfig {
   const FrxConfig({
+    this.path,
+    this.frx,
     this.buildRunner,
     this.format,
     this.substateKind,
@@ -41,6 +45,9 @@ class FrxConfig {
     try {
       final json = jsonDecode(file.readAsStringSync()) as Map<String, dynamic>;
       return FrxConfig(
+        path: file.path,
+        // `v0.4.0` is how the release's tag spells it.
+        frx: (json['frx'] as String?)?.replaceFirst(RegExp('^v'), ''),
         buildRunner: json['buildRunner'] as bool?,
         format: json['format'] as bool?,
         substateKind: json['substateKind'] as String?,
@@ -55,6 +62,24 @@ class FrxConfig {
       return const FrxConfig();
     }
   }
+
+  /// The file this was read from, or null when there is none.
+  final String? path;
+
+  /// The frx version this project is kept with, or null when it names none.
+  ///
+  /// Not a flag either, so [applyTo] leaves it alone. `docs/flows/` and
+  /// `.claude/skills/` are functions of the frx that wrote them, so two
+  /// machines with two versions each find the other's files stale and rewrite
+  /// them. See [isPinnedElsewhere].
+  final String? frx;
+
+  /// Whether the project names a version and [running] is not it.
+  ///
+  /// Compared as written: a pin is one version, not a range. A range would
+  /// admit two versions that generate different files, which is the
+  /// disagreement it is there to end.
+  bool isPinnedElsewhere(String running) => frx != null && frx != running;
 
   final bool? buildRunner;
   final bool? format;
@@ -85,38 +110,62 @@ class FrxConfig {
 
   /// Returns [args] with this config's defaults injected for the command
   /// [cmdName], skipping any the user already set or the command doesn't
-  /// accept. [options] is the command's option-name set.
-  List<String> applyTo(List<String> args, String cmdName, Set<String> options) {
+  /// accept. [options] is the command's parser's options.
+  ///
+  /// The options themselves rather than their names, because whether a
+  /// default can be written at all is the option's to say: `args` refuses a
+  /// `--no-` form a flag was not declared with. `build-runner` and `format`
+  /// both have one, so either default can be taken back on the command line
+  /// in either direction.
+  ///
+  /// Injected before a `--`, and only what precedes it is asked whether a
+  /// flag was set: after `--` every argument is a positional, so a default
+  /// appended there would be read as a name — which is why a caller could
+  /// not pass `--` to keep a name like `-x` from being read as an option.
+  List<String> applyTo(
+    List<String> args,
+    String cmdName,
+    Map<String, Option> options,
+  ) {
     if (isEmpty) {
       return args;
     }
-    final out = [...args];
+    final end = args.indexOf('--');
+    final rest = end < 0 ? const <String>[] : args.sublist(end);
+    final head = end < 0 ? args : args.sublist(0, end);
+    final out = [...head];
 
-    void injectFlag(String name, String? abbr, bool? value) {
-      if (value == null || !options.contains(name)) {
+    void injectFlag(String name, bool? value) {
+      final option = options[name];
+      if (value == null || option == null || !option.isFlag) {
         return;
       }
 
-      if (_present(args, name, abbr)) {
+      if (_present(head, name, option.abbr)) {
         return;
       }
 
-      out.add(value ? '--$name' : '--no-$name');
+      if (value) {
+        out.add('--$name');
+      } else if (option.negatable ?? false) {
+        out.add('--no-$name');
+      }
+      // Off, for a flag that cannot be negated, is where it already starts.
     }
 
-    injectFlag('build-runner', 'b', buildRunner);
-    injectFlag('format', null, format);
+    injectFlag('build-runner', buildRunner);
+    injectFlag('format', format);
     // `kind` means different things per command (substate flavour vs action
     // body shape), so only default it for add-substate.
     if (substateKind != null &&
         cmdName == 'add-substate' &&
-        options.contains('kind') &&
-        !_present(args, 'kind', 'k')) {
+        options.containsKey('kind') &&
+        !_present(head, 'kind', options['kind']!.abbr)) {
       out
         ..add('--kind')
         ..add(substateKind!);
     }
-    return out;
+    return [...out, ...rest];
   }
 
   /// Whether the user already passed `--name` / `--no-name` / `--name=…`, or

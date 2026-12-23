@@ -1,25 +1,18 @@
 import 'dart:io';
 
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
 
 import 'support/fixture.dart';
+import 'support/in_process.dart';
 
-/// The folder list behind `--dir` completion and the extension's picker. It is
+/// The folder list behind `list-widget-dirs` and the extension's picker. It is
 /// a suggestion, not the allowed set — `--dir` also takes a name that does not
 /// exist yet — so what matters is that it only ever suggests real homes.
 void main() {
-  late Fixture fx;
+  final fx = useFixture(format: false);
 
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
-
-  void put(String relative) {
-    final f = File(p.join(fx.root.path, relative));
-    f.parent.createSync(recursive: true);
-    f.writeAsStringSync('// x\n');
-  }
+  void put(String relative) => fx.put(relative, '// x\n');
 
   List<String> dirs() => FrxWorkspace(fx.root).widgetDirs();
 
@@ -61,7 +54,7 @@ void main() {
   });
 
   test('a ui package with no lib yields nothing rather than throwing', () {
-    Directory(p.join(fx.root.path, 'ui', 'lib')).deleteSync(recursive: true);
+    Directory(fx.path('ui/lib')).deleteSync(recursive: true);
     expect(dirs(), isEmpty);
   });
 
@@ -71,7 +64,7 @@ void main() {
       // The exclusion list governs what is offered; without it also guarding
       // the command, `--dir theme` drops a widget into the theme layer.
       for (final dir in ['pages', 'theme', 'models']) {
-        final res = await runFrx(fx, [
+        final res = await runInProcess(fx, [
           'add-widget',
           'card',
           '-k',
@@ -87,11 +80,11 @@ void main() {
 
   test('an existing folder is targetable as it is named', () async {
     // widgetDirs lists basenames verbatim, so a folder that predates the
-    // convention must still be usable — otherwise completion offers a value
+    // convention must still be usable — otherwise the picker offers a value
     // the command rejects.
     put('ui/lib/myWidgets/legacy.dart');
     expect(dirs(), contains('myWidgets'));
-    final res = await runFrx(fx, [
+    final res = await runInProcess(fx, [
       'add-widget',
       'card',
       '-k',
@@ -99,12 +92,12 @@ void main() {
       '--dir',
       'myWidgets',
     ]);
-    expect(res.exitCode, 0, reason: res.stderr.toString());
+    expect(res.exitCode, 0, reason: res.stderr);
     expect(fx.file('ui/lib/myWidgets/card.dart').existsSync(), isTrue);
   });
 
   test('a new folder still has to follow the convention', () async {
-    final res = await runFrx(fx, [
+    final res = await runInProcess(fx, [
       'add-widget',
       'card',
       '-k',

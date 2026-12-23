@@ -24,14 +24,14 @@
 /// either a bad one or an old one.
 ///
 /// This module is the *primitive*: it owns the facade's vocabulary and the test
-/// for belonging to it. [SubstateArtifact] keeps the substate-shaped questions
+/// for belonging to it. `SubstateArtifact` keeps the substate-shaped questions
 /// and asks here for the naming, so `Select` is spelled in one place rather
 /// than in each module that happens to need it.
 library;
 
 import 'package:analyzer/dart/ast/ast.dart';
 
-import 'substate_artifact.dart' show SubstateArtifact;
+import '../util/dart_names.dart';
 
 /// One selector declaration, read off the parse tree.
 class SelectorDecl {
@@ -177,8 +177,7 @@ abstract final class SelectorShape {
     if (!type.startsWith(facadeType) || type.length == facadeType.length) {
       return false;
     }
-    final rest = type.substring(facadeType.length);
-    return rest[0].toUpperCase() == rest[0];
+    return DartNames.isTypeLike(type.substring(facadeType.length));
   }
 
   /// How a substate's selector type is written.

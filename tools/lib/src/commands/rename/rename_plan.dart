@@ -1,5 +1,6 @@
 import '../../ast/rename_edits.dart';
 import '../../engine/build_step.dart';
+import '../../workspace/frx_workspace.dart';
 
 /// A planned file move.
 typedef Move = ({String from, String to});
@@ -9,12 +10,14 @@ typedef Move = ({String from, String to});
 /// new one.
 ///
 /// The two kinds `rename` knows — a substate and a page — differ only in how
-/// they fill this in. Everything after it, from the preview to the codegen, is
-/// one path; see `rename_execution.dart`.
+/// they fill this in. `rename_sweep.dart` turns it into the `WritePlan` the
+/// base carries out, from the preview to the codegen, as it does every other
+/// writing command's.
 class RenamePlan {
   const RenamePlan({
     required this.what,
-    required this.repoRoot,
+    required this.repo,
+    required this.declaredIn,
     required this.moves,
     required this.rename,
     required this.build,
@@ -26,14 +29,20 @@ class RenamePlan {
   /// The headline — `substate "Old" → "New"`.
   final String what;
 
-  /// The monorepo root the sweep and the report are anchored on.
-  final String repoRoot;
+  /// The monorepo the sweep and the report are anchored on.
+  final FrxWorkspace repo;
+
+  /// Paths inside the packages that declare the renamed artifact — `AppState`
+  /// for a substate, the router and the pages for a page. The sweep covers
+  /// those packages and every one that can see them, and no other.
+  final List<String> declaredIn;
 
   /// The files that change path.
   final List<Move> moves;
 
-  /// The identifier, path-token and literal rewrites, applied to every
-  /// non-generated `.dart` under the `business`/`app`/`ui` lib trees.
+  /// The identifier, field, URI and literal rewrites, applied to every
+  /// non-generated `.dart` in the lib and test trees of the packages that can
+  /// see [declaredIn].
   final RenameEdits rename;
 
   /// The codegen that remakes what the old name generated.

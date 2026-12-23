@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'error_response.dart';
@@ -9,6 +9,7 @@ part of 'error_response.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 
@@ -28,16 +29,21 @@ $ServerErrorCopyWith<ServerError> get copyWith => _$ServerErrorCopyWithImpl<Serv
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ServerError&&(identical(other.type, type) || other.type == type)&&const DeepCollectionEquality().equals(other.errors, errors)&&(identical(other.code, code) || other.code == code));
+  final _this = this as ServerError;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ServerError&&(identical(other.type, _this.type) || other.type == _this.type)&&const DeepCollectionEquality().equals(other.errors, _this.errors)&&(identical(other.code, _this.code) || other.code == _this.code));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,type,const DeepCollectionEquality().hash(errors),code);
+int get hashCode {
+  final _this = this as ServerError;
+  return Object.hash(runtimeType,_this.type,const DeepCollectionEquality().hash(_this.errors),_this.code);
+}
 
 @override
 String toString() {
-  return 'ServerError(type: $type, errors: $errors, code: $code)';
+  final _this = this as ServerError;
+  return 'ServerError(type: ${_this.type}, errors: ${_this.errors}, code: ${_this.code})';
 }
 
 
@@ -66,7 +72,7 @@ class _$ServerErrorCopyWithImpl<$Res>
 /// Create a copy of ServerError
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? type = null,Object? errors = null,Object? code = null,}) {
-  return _then(_self.copyWith(
+  return _then(ServerError(
 type: null == type ? _self.type : type // ignore: cast_nullable_to_non_nullable
 as String,errors: null == errors ? _self.errors : errors // ignore: cast_nullable_to_non_nullable
 as IList<ErrorItem>,code: null == code ? _self.code : code // ignore: cast_nullable_to_non_nullable
@@ -102,16 +108,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _ServerError&&(identical(other.type, type) || other.type == type)&&const DeepCollectionEquality().equals(other.errors, errors)&&(identical(other.code, code) || other.code == code));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _ServerError&&(identical(other.type, type) || other.type == type)&&const DeepCollectionEquality().equals(other.errors, errors)&&(identical(other.code, code) || other.code == code));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,type,const DeepCollectionEquality().hash(errors),code);
+int get hashCode {
+    return Object.hash(runtimeType,type,const DeepCollectionEquality().hash(errors),code);
+}
 
 @override
 String toString() {
-  return 'ServerError(type: $type, errors: $errors, code: $code)';
+    return 'ServerError(type: $type, errors: $errors, code: $code)';
 }
 
 
@@ -168,16 +176,21 @@ $ErrorItemCopyWith<ErrorItem> get copyWith => _$ErrorItemCopyWithImpl<ErrorItem>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ErrorItem&&(identical(other.source, source) || other.source == source)&&(identical(other.detail, detail) || other.detail == detail));
+  final _this = this as ErrorItem;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ErrorItem&&(identical(other.source, _this.source) || other.source == _this.source)&&(identical(other.detail, _this.detail) || other.detail == _this.detail));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,source,detail);
+int get hashCode {
+  final _this = this as ErrorItem;
+  return Object.hash(runtimeType,_this.source,_this.detail);
+}
 
 @override
 String toString() {
-  return 'ErrorItem(source: $source, detail: $detail)';
+  final _this = this as ErrorItem;
+  return 'ErrorItem(source: ${_this.source}, detail: ${_this.detail})';
 }
 
 
@@ -206,7 +219,7 @@ class _$ErrorItemCopyWithImpl<$Res>
 /// Create a copy of ErrorItem
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? source = freezed,Object? detail = null,}) {
-  return _then(_self.copyWith(
+  return _then(ErrorItem(
 source: freezed == source ? _self.source : source // ignore: cast_nullable_to_non_nullable
 as String?,detail: null == detail ? _self.detail : detail // ignore: cast_nullable_to_non_nullable
 as String,
@@ -240,16 +253,18 @@ Map<String, dynamic> toJson() {
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _ErrorItem&&(identical(other.source, source) || other.source == source)&&(identical(other.detail, detail) || other.detail == detail));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _ErrorItem&&(identical(other.source, source) || other.source == source)&&(identical(other.detail, detail) || other.detail == detail));
 }
 
 @JsonKey(includeFromJson: false, includeToJson: false)
 @override
-int get hashCode => Object.hash(runtimeType,source,detail);
+int get hashCode {
+    return Object.hash(runtimeType,source,detail);
+}
 
 @override
 String toString() {
-  return 'ErrorItem(source: $source, detail: $detail)';
+    return 'ErrorItem(source: $source, detail: $detail)';
 }
 
 

@@ -13,6 +13,32 @@
       "const": 1,
       "description": "Required. The only version this engine reads; an unknown one is refused rather than read as best it can."
     },
+    "entry": {
+      "type": "string",
+      "pattern": "^[^\\\\]+\\.dart$",
+      "description": "The project's entry point — the Dart file calling `runXtask` with this project's verbs — from the root, with `/`. The installed `xtask` hands a run to it. Leave it out for `bin/xtask.dart`."
+    },
+    "secret-env": {
+      "type": "array",
+      "items": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^[^\\r\\n=]*\\S[^\\r\\n=]*$"
+      },
+      "description": "Variables whose values the engine prints as `***` — in `--dry-run`, a failure, an annotation, a refusal and the `--report` file — with the value this machine has and any top-level or task `env:` gives it. On GitHub Actions each is also handed to `::add-mask::` before a run prints anything. A value shorter than 4 characters is not masked. What a body prints itself is not filtered."
+    },
+    "env": {
+      "type": "object",
+      "propertyNames": {
+        "type": "string",
+        "minLength": 1,
+        "pattern": "^[^\\r\\n=]*\\S[^\\r\\n=]*$"
+      },
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Environment variables inherited by every task in this file, unless removed by a task `env-unset:` or overridden by a task `env:` / `env-paths:`."
+    },
     "gates": {
       "type": "array",
       "items": {
@@ -64,10 +90,19 @@
                 },
                 "description": "Patterns removed from what `include:` matched."
               },
+              "containing": {
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1
+                },
+                "minItems": 1,
+                "description": "Paths, relative to a member, that a member must hold to stay one — `[pubspec.yaml]`, `[test]`. Paths only, never patterns, and never a question about what a file says. A set this leaves empty is refused as any empty set is."
+              },
               "produced-by": {
                 "type": "string",
                 "minLength": 1,
-                "description": "The task that makes this set's members. A set is read when the task naming it is about to run, so `--validate` and `--dry-run` see a different moment; naming the producer buys exactly one thing — the emptiness of this set is not judged before that task has run. Every task reading the set has to reach the producer through `needs:`, and a run still refuses the set empty."
+                "description": "The task that makes this set's members. A set is read when the task naming it is about to run, so `--validate` and `--dry-run` see a different moment; naming the producer buys exactly one thing — the emptiness of this set is not judged before that task has run. Every task reading or checking `unchanged:` on the set has to reach the producer through `needs:` (the producer itself may check `unchanged:`), and a run still refuses the set empty."
               }
             },
             "description": "Globs, expanded by the engine rather than by a shell, in a deterministic order."
@@ -107,13 +142,67 @@
         "required": [
           "desc"
         ],
-        "not": {
-          "required": [
-            "run",
-            "do"
-          ],
-          "$comment": "a task has one body or none, never two"
-        },
+        "allOf": [
+          {
+            "not": {
+              "required": [
+                "run",
+                "do"
+              ]
+            },
+            "$comment": "a task has one body or none, never two"
+          },
+          {
+            "not": {
+              "required": [
+                "all",
+                "each"
+              ]
+            },
+            "$comment": "`each:` runs the body once per member and `all:` once for all of them; a task is one or the other"
+          },
+          {
+            "if": {
+              "not": {
+                "required": [
+                  "run"
+                ]
+              }
+            },
+            "then": {
+              "not": {
+                "anyOf": [
+                  {
+                    "required": [
+                      "timeout"
+                    ]
+                  },
+                  {
+                    "required": [
+                      "interruptible"
+                    ],
+                    "properties": {
+                      "interruptible": {
+                        "const": true
+                      }
+                    }
+                  },
+                  {
+                    "required": [
+                      "interactive"
+                    ],
+                    "properties": {
+                      "interactive": {
+                        "const": true
+                      }
+                    }
+                  }
+                ]
+              }
+            },
+            "$comment": "`timeout:`, `interruptible: true`, and `interactive: true` need a `run:` body to act on"
+          }
+        ],
         "properties": {
           "desc": {
             "type": "string",
@@ -139,6 +228,7 @@
           "do": {
             "type": "string",
             "minLength": 1,
+            "pattern": "\\S",
             "description": "A verb: `remove`, or one this project registered in its own `bin/xtask.dart`. The engine ships no project verbs."
           },
           "args": {
@@ -181,28 +271,57 @@
           "env-required": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[^\\r\\n=]*\\S[^\\r\\n=]*$"
             },
             "description": "Variables that must already be set. Checked before the body runs; the engine installs nothing, it only says which one is missing."
+          },
+          "env-unset": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[^\\r\\n=]*\\S[^\\r\\n=]*$"
+            },
+            "description": "Variables the body must not see, whatever this machine has set — removed, not emptied. A name the same task's `env:` sets is refused, compared without case: Windows reads `Path` and `PATH` as one variable, and there a name is removed whatever its case."
+          },
+          "env-paths": {
+            "type": "object",
+            "propertyNames": {
+              "type": "string",
+              "minLength": 1,
+              "pattern": "^[^\\r\\n=]*\\S[^\\r\\n=]*$"
+            },
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Variables whose values are paths from the repository root: the body gets the root joined to each, absolute, normalised and in its machine's separators, whatever `in:` says. Nothing absolute and no `..`. `$each` may end one, as in `in:`. A name `env:` or `env-unset:` of the same task also holds is refused, compared without case."
           },
           "needs": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "description": "Direct requirements, run before this task. Each runs once per invocation however many tasks need it."
           },
           "then": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "description": "Continuations, run after this task's body rather than before it. A body that succeeded and a continuation that failed is its own outcome, with its own exit code."
           },
           "gate": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "description": "The gate sets this task belongs to. A gate set is named after who runs it: one person's command, or one CI job's."
           },
@@ -217,14 +336,43 @@
           "exclusive": {
             "type": "array",
             "items": {
-              "type": "string"
+              "type": "string",
+              "minLength": 1,
+              "pattern": "\\S"
             },
             "description": "Tokens this task holds alone while it runs. Two tasks the graph calls independent may still share a port or a browser; naming what they share is what keeps them apart."
+          },
+          "alone": {
+            "type": "boolean",
+            "description": "Whether this task runs with nothing else running at all. Under `-j` the run waits for what it has started to end, runs this, and starts nothing until it has ended — a benchmark, which shares the machine rather than one nameable thing. Its `each:` members run one at a time."
+          },
+          "interactive": {
+            "type": "boolean",
+            "description": "Whether this task runs interactively with live terminal stdio. Runs alone, never buffers output, and lets the child process handle Ctrl-C (`SIGINT`) while still stopping on `SIGTERM`. Valid only on `run:`."
+          },
+          "platforms": {
+            "type": "array",
+            "items": {
+              "enum": [
+                "linux",
+                "macos",
+                "windows"
+              ]
+            },
+            "minItems": 1,
+            "uniqueItems": true,
+            "description": "The operating systems this task is for; absent, every one. Elsewhere it does not run and is reported as skipped — `linux only` — and what needs it, or follows it by `then:`, runs as though it had passed: being for another platform is not a failure."
           },
           "timeout": {
             "type": "integer",
             "minimum": 1,
             "description": "Seconds a `run:` body may take before it is killed. A `do:` cannot carry one: a verb is a Dart function and nothing outside it can stop one, so the limit would pass while the verb kept running. Under `each:` it is a limit per member."
+          },
+          "unchanged": {
+            "type": "string",
+            "minLength": 1,
+            "pattern": "^[^\\r\\n]*\\S[^\\r\\n]*$",
+            "description": "A set of paths whose files this task must leave as the run found them: read byte for byte when the run begins, before any `needs:`, and again when the task ends. A file changed, added or removed fails the task, naming it. Not git: it works in a dirty tree and without one."
           }
         }
       }

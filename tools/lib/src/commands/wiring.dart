@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
+import '../ast/ast_edit.dart';
 import '../engine/changeset.dart';
-import '../redux/ast_edit.dart';
 import '../util/console.dart';
 
 /// One file a wiring command edits, and what happened to it.

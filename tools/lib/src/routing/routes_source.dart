@@ -3,14 +3,20 @@ import 'dart:io';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 
+import '../ast/ast_edit.dart';
 import '../ast/construction.dart';
+import '../ast/declarations.dart';
 import '../ast/directives.dart';
 import '../ast/file_source.dart';
 import '../ast/function_bodies.dart';
-import '../redux/app_state_source.dart' show AppStateSource;
-import '../redux/ast_edit.dart';
-import '../refusal.dart';
+import '../ast/import_edits.dart';
+import '../ast/source_index.dart';
+import '../ast/workspace_uri.dart';
+import '../model/page_artifact.dart';
+import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
+import '../workspace/locate_file.dart';
+import '../workspace/material_library.dart';
 import 'route_entry.dart';
 import 'route_results.dart';
 import 'router_ast.dart';
@@ -20,7 +26,7 @@ export 'route_results.dart';
 
 /// Reads and edits `app/lib/navigation/app_router.dart` via the analyzer AST.
 ///
-/// The auto_route analogue of [AppStateSource]: instead of hand-editing the
+/// The auto_route analogue of `AppStateSource`: instead of hand-editing the
 /// `routes` list (and the connector import, and the auth-area set) after
 /// generating a page, `frx add-page` inserts them at precise AST offsets. Only
 /// parses — no package config needed — and leans on `dart format` to normalize
@@ -56,6 +62,110 @@ class RoutesSource extends FileSource {
   Directory get connectorsDir =>
       Directory(p.join(file.parent.parent.path, 'connectors'));
 
+  /// The file holding [page]'s connector, or null when there is none.
+  ///
+  /// Where `add-page` puts it, or else the file of that name the router
+  /// imports: a connector moved into `connectors/auth/` with its import fixed
+  /// compiles, and a check that looked only at the flat path called it
+  /// missing. One answer for doctor and for the route map, so the audit and
+  /// the flow docs cannot disagree about whether a page has a connector.
+  ///
+  /// The imported file has to declare [PageArtifact.connectorClass], not just
+  /// carry its basename: `connectors/admin/settings_page_connector.dart` can
+  /// hold `AdminSettingsPageConnector`, and taken for the `settings` page's
+  /// connector it was what `remove` deleted and `rename` moved.
+  File? connectorFor(PageArtifact page, FrxWorkspace repo) {
+    final flat = page.connectorFile(connectorsDir);
+    if (sourceIndex.exists(flat.path)) {
+      return flat;
+    }
+    return importedDeclaring(
+      from: file,
+      source: content,
+      basename: p.basename(flat.path),
+      className: page.connectorClass,
+      packages: repo.packageLibs(),
+    );
+  }
+
+  /// The file holding [page]'s dumb widget, or null when there is none.
+  ///
+  /// The page-side twin of [connectorFor]: the file the connector imports
+  /// under the page's basename — `package:ui/pages/auth/log_in_page.dart` or a
+  /// relative path — when it declares [PageArtifact.pageClass], and else the
+  /// flat path `add-page` writes. Looked for only at the flat path, a page
+  /// moved into `pages/auth/` beside its moved connector was left behind by
+  /// `remove`, kept its old class under `rename`, and `add-nav` wired the
+  /// connector half of a hop into a page it never edited.
+  File? pageFor(PageArtifact page, FrxWorkspace repo) {
+    final flat = page.pageFile(pagesDir);
+    final connector = connectorFor(page, repo);
+    final imported = connector == null
+        ? null
+        : importedDeclaring(
+            from: connector,
+            source: sourceIndex.sourceOf(connector),
+            basename: p.basename(flat.path),
+            className: page.pageClass,
+            packages: repo.packageLibs(),
+          );
+    return imported ?? (sourceIndex.exists(flat.path) ? flat : null);
+  }
+
+  /// The file [source] — the text of [from] — imports under [basename] that
+  /// declares [className], or null when none of its imports does.
+  ///
+  /// Read off the imports as text, because the question is asked of every
+  /// route by the audit and a directive is one line of a known shape; the
+  /// candidate itself is parsed, and only when its basename already matched.
+  static File? importedDeclaring({
+    required File from,
+    required String source,
+    required String basename,
+    required String className,
+    required Map<String, String> packages,
+  }) {
+    for (final (:uri, offset: _) in directivesIn(source)) {
+      final target = workspaceTarget(
+        uri,
+        from: from.absolute.path,
+        packages: packages,
+      );
+      if (target == null || p.basename(target) != basename) {
+        continue;
+      }
+      final candidate = File(target);
+      if (sourceIndex.exists(target) &&
+          classNamed(sourceIndex.unitFor(candidate), className) != null) {
+        return candidate;
+      }
+    }
+    return null;
+  }
+
+  /// The directive among [imports] that resolves to [target], relative or
+  /// `package:` alike — or null when none does.
+  ImportDirective? _importOf(
+    List<ImportDirective> imports,
+    File target,
+    FrxWorkspace repo,
+  ) {
+    final wanted = p.normalize(target.absolute.path);
+    final packages = repo.packageLibs();
+    for (final d in imports) {
+      if (d.uri.stringValue case final uri?
+          when workspaceTarget(
+                uri,
+                from: file.absolute.path,
+                packages: packages,
+              ) ==
+              wanted) {
+        return d;
+      }
+    }
+    return null;
+  }
+
   /// The `ui/lib/pages` directory that holds the dumb pages.
   Directory get pagesDir =>
       Directory(p.join(repoRoot.path, 'ui', 'lib', 'pages'));
@@ -90,9 +200,9 @@ class RoutesSource extends FileSource {
     required String connectorImport,
     required String path,
     required bool public,
-    bool importMaterial = false,
+    MaterialLibrary? material,
   }) {
-    final (source: content, :unit) = snapshot;
+    final (source: content, :unit) = snapshotToEdit;
     final list = _routesList(unit);
 
     if (registeredRoute(list, routeType) != null) {
@@ -103,21 +213,7 @@ class RoutesSource extends FileSource {
     final changes = <String>[];
     final warnings = <String>[];
 
-    // 1) connector import, sorted among the relative imports.
-    final imports = importsOf(unit);
-    if (importNamed(imports, connectorImport) == null) {
-      edits.add(importInsertion(imports, connectorImport));
-      changes.add("import '$connectorImport';");
-    }
-
-    // A route with path params generates an args class referencing `Key`; the
-    // generated `.gr.dart` is a `part`, so the library must import Flutter.
-    if (importMaterial && importNamed(imports, _material) == null) {
-      edits.add(importInsertion(imports, _material));
-      changes.add("import '$_material';");
-    }
-
-    // 2) AutoRoute entry.
+    // 1) AutoRoute entry.
     final entry = "AutoRoute(page: $routeType.page, path: '$path')";
     edits.add(
       insertIntoList(
@@ -128,7 +224,7 @@ class RoutesSource extends FileSource {
     );
     changes.add('routes: $entry');
 
-    // 3) auth-area membership, when the page is reachable while logged out.
+    // 2) auth-area membership, when the page is reachable while logged out.
     if (public) {
       final authArea = authAreaSetOf(unit);
       if (authArea == null) {
@@ -149,9 +245,18 @@ class RoutesSource extends FileSource {
       }
     }
 
+    // 3) the connector import, sorted among the relative imports — and, for a
+    // route with path params, Flutter's: its generated args class references
+    // `Key`, and the generated `.gr.dart` is a `part`, so this library must
+    // import it.
+    final added = addImports(applyEdits(content, edits), [
+      connectorImport,
+      ?material?.uri,
+    ]);
+
     return RouteWireResult(
-      source: applyEdits(content, edits),
-      changes: changes,
+      source: added.source,
+      changes: [...added.changes, ...changes],
       alreadyWired: false,
       warnings: warnings,
     );
@@ -173,7 +278,7 @@ class RoutesSource extends FileSource {
     required String path,
     required List<({String route, String path})> tabs,
   }) {
-    final (source: content, :unit) = snapshot;
+    final (source: content, :unit) = snapshotToEdit;
     final list = _routesList(unit);
 
     if (registeredRoute(list, shellRoute) != null) {
@@ -205,31 +310,42 @@ class RoutesSource extends FileSource {
     );
   }
 
-  /// Removes a page from `AppRouter`: drops its
-  /// `AutoRoute(page: <routeType> .page, …)` entry, the connector import
-  /// [connectorImport], and `<routeType>.name` from the guard's `_authArea` set
-  /// when present. The inverse of [wirePage]; `found: false` when no such route
-  /// is registered. A removed entry carrying nested `children` (a tab shell) is
-  /// flagged so the caller can note the child pages were left in place.
+  /// Removes a page from `AppRouter`: drops every
+  /// `AutoRoute(page: <routeType> .page, …)` entry — top-level and nested
+  /// under a shell alike — the import that resolves to [connector], and
+  /// `<routeType>.name` from the guard's `_authArea` set when present. The
+  /// inverse of [wirePage]; `found: false` when no such route is registered. A
+  /// removed entry carrying nested `children` (a tab shell) is flagged so the
+  /// caller can note the child pages were left in place.
   RouteUnwireResult unwirePage({
     required String routeType,
-    required String connectorImport,
+    required File connector,
+    required FrxWorkspace repo,
   }) {
-    final (source: content, :unit) = snapshot;
+    final (source: content, :unit) = snapshotToEdit;
     final list = _routesList(unit);
 
-    final registered = registeredRoute(list, routeType);
-    if (registered == null) {
+    // Nested inside another of the same route's registrations, an entry goes
+    // with that one: removed twice, the two splices would overlap.
+    final registered = registrationsOf(list, routeType);
+    final outermost = [
+      for (final route in registered)
+        if (!_nestedIn(route, registered)) route,
+    ];
+    if (outermost.isEmpty) {
       return RouteUnwireResult.absent(content);
     }
 
-    final entry = registered.element;
-
-    final edits = <Edit>[removeListItem(content, entry)];
-    final changes = <String>['route $routeType'];
+    final edits = removeListItems(content, [
+      for (final route in outermost) route.element,
+    ]);
+    final twice = outermost.length > 1;
+    final changes = <String>[
+      'route $routeType${twice ? ' (${outermost.length} registrations)' : ''}',
+    ];
     final warnings = <String>[];
 
-    if (namedArgumentIn(registered.args, 'children') != null) {
+    if (outermost.any((r) => namedArgumentIn(r.args, 'children') != null)) {
       warnings.add(
         '$routeType has nested children (a tab shell) — its child tab pages '
         'and '
@@ -237,12 +353,14 @@ class RoutesSource extends FileSource {
       );
     }
 
-    // The connector import, matched exactly against the path add-page used.
+    // The connector import, by the file it names rather than by its text: a
+    // connector moved into a subfolder is not imported by the path add-page
+    // writes, and matched on text its import would stay behind naming nothing.
     final imports = importsOf(unit);
-    final imp = importNamed(imports, connectorImport);
+    final imp = _importOf(imports, connector, repo);
     if (imp != null) {
       edits.add(removeDirective(content, imp));
-      changes.add("import '$connectorImport'");
+      changes.add("import '${imp.uri.stringValue}'");
     }
 
     // Auth-area membership, if the page was reachable while logged out.
@@ -262,12 +380,14 @@ class RoutesSource extends FileSource {
     // lint, so drop it when no route path *other than the one leaving* carries
     // a `:` segment — judged on the same tree as the edits above, with the
     // removed entry (and, for a shell, its children) left out.
-    final materialImport = importNamed(imports, _material);
-    if (materialImport != null &&
-        !identical(materialImport, imp) &&
-        !anyParamPath(list.elements.where((e) => !identical(e, entry)))) {
-      edits.add(removeDirective(content, materialImport));
-      changes.add("import '$_material'");
+    if (!anyParamPath(list, except: outermost)) {
+      for (final MaterialLibrary(:uri) in MaterialLibrary.values) {
+        final materialImport = importNamed(imports, uri);
+        if (materialImport != null && !identical(materialImport, imp)) {
+          edits.add(removeDirective(content, materialImport));
+          changes.add("import '$uri'");
+        }
+      }
     }
 
     return RouteUnwireResult(
@@ -278,15 +398,19 @@ class RoutesSource extends FileSource {
     );
   }
 
-  static const _material = 'package:flutter/material.dart';
+  /// Whether [route] sits under one of [others] other than itself.
+  static bool _nestedIn(PageRouteNode route, List<PageRouteNode> others) {
+    for (var at = route.parent; at != null; at = at.parent) {
+      if (others.any((o) => identical(o.element, at!.element))) {
+        return true;
+      }
+    }
+    return false;
+  }
 
   /// The `[...]` literal returned by `AppRouter`'s `routes` getter.
   ListLiteral _routesList(CompilationUnit unit) {
-    final router = classIn(unit, 'AppRouter');
-    final getter = router.body.members
-        .whereType<MethodDeclaration>()
-        .where((m) => m.isGetter && m.name.lexeme == 'routes')
-        .firstOrNull;
+    final getter = getterNamed(classIn(unit, 'AppRouter').body, 'routes');
     if (getter == null) {
       throw FrxRefusal('AppRouter.routes getter not found in "${file.path}".');
     }

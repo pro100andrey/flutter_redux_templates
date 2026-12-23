@@ -49,18 +49,15 @@ bool get isWaiting => _state.wait.isWaitingForType<LogInWithEmailAction>();
 **`WaitingAction` goes last in the `with` clause.** Dart runs one `after()` —
 the last mixin's — so a mixin that overrides it without calling `super.after()`
 ends the chain, and anything before it never cleans up; none of that is a
-compile error or an analyzer hint. Through async_redux 28.1 `NonReentrant`,
-`Throttle` and `Fresh` did exactly that; since 28.3.1 every mixin chains, and
-this template requires ≥ 28.4. The rule stays because it costs nothing and
-covers the next mixin that does not:
+compile error or an analyzer hint. Every mixin async_redux ships today chains;
+the rule costs nothing and covers the next one that does not:
 
 ```dart
 class SendVoiceAction extends Action with WaitingAction, NonReentrant {}  // fragile
 class SendVoiceAction extends Action with NonReentrant, WaitingAction {}  // right
 ```
 
-Under 28.1 the first one finished and left `isWaitingForType<SendVoiceAction>()` true
-forever. `frx add-action` writes the second; `frx doctor` reports the first.
+`frx add-action` writes the second; `frx doctor` reports the first.
 `BlockingAction` is the one exception, and Dart enforces it — it is declared
 `on WaitingAction`, so it follows it and overrides nothing.
 
@@ -76,9 +73,17 @@ message can be localised without `business` depending on the app's locale.
 
 `AppPersistor` (`business/lib/persistor.dart`) is a `Persistor<AppState>` over
 `KeyValueStorage` from `storage`. Boot goes through `createStore`: open storage,
-read the persisted state, fall back to `AppState.initial()`. The app layer never
-touches the storage backend. A persistor rebuilds state without dispatching,
-which is why `frx graph` gives it a node of its own.
+then `restoreState` — a value that does not read back as its type falls back to
+its `AppState.initial()` value, and a state that cannot be read at all boots
+from `AppState.initial()`. So a new persisted field is read through the
+persistor's own checked `_read`, never cast. The app layer never touches the
+storage backend. A persistor rebuilds state without dispatching, which is why
+`frx graph` gives it a node of its own.
+
+Saves are throttled. A change that must survive the app being closed a moment
+later — a log-out — calls `store.persistNow()` in its action's `after()`, not a
+`PersistAction`; `persistAcrossLifecycle(store)` (installed in `run_env.dart`)
+already saves when the app is hidden.
 
 ## Injected dependencies and environment
 

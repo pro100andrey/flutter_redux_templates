@@ -6,9 +6,12 @@ import 'package:test/test.dart';
 import 'package:tools/src/audit/checks.dart';
 import 'package:tools/src/audit/finding.dart';
 import 'package:tools/src/audit/text_bytes.dart';
+import 'package:tools/src/command_runner.dart';
+import 'package:tools/src/skills/skill_gen.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
 
 import 'support/fixture.dart';
+import 'support/paths.dart';
 
 /// Every tracked source file in this repository can be searched.
 ///
@@ -27,8 +30,6 @@ import 'support/fixture.dart';
 /// `dart analyze` was clean, 690 tests passed, and the only symptom was an
 /// architecture review undercounting because its own greps came back empty.
 void main() {
-  final repoRoot = p.dirname(Directory.current.absolute.path);
-
   /// Extensions whose files are meant to be read by a human and searched by a
   /// tool. An allowlist and not a binary-file denylist: the template ships
   /// fonts, icons and platform blobs, and a new one of those must not be able
@@ -113,10 +114,7 @@ void main() {
   });
 
   group('the audit half — what a created project gets', () {
-    late Fixture fx;
-
-    setUp(() => fx = Fixture.create());
-    tearDown(() => fx.dispose());
+    final fx = useFixture();
 
     List<Finding> run() {
       final found = <Finding>[];
@@ -139,7 +137,10 @@ void main() {
         ..parent.createSync(recursive: true)
         ..writeAsBytesSync([0xff, 0xfe, ...utf8.encode('\nclass X {}\n')]);
 
-      final found = audit(FrxWorkspace(fx.root));
+      final found = audit(
+        FrxWorkspace(fx.root),
+        skills: SkillGen(FrxRunner().visibleCommands),
+      );
 
       expect(
         found.where((f) => f.message.contains('undecodable.dart')),

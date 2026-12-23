@@ -164,7 +164,6 @@ dart run bin/frx.dart <command>     # or `dart install .` to get `frx` on PATH
 
 | Command | What it scaffolds / does |
 | --- | --- |
-| `new` | **Interactive wizard** — pick an artifact, answer prompts; echoes the equivalent command |
 | `add-substate` | AsyncRedux substate (value / search / table) + AppState & selectors wiring |
 | `add-page` | Page + `@RoutePage()` connector + `AutoRoute` in `AppRouter` (`--public`, `--param`, `--path`) |
 | `add-tabs` | `AutoTabsScaffold` shell + tab pages + nested route |
@@ -172,24 +171,20 @@ dart run bin/frx.dart <command>     # or `dart install .` to get `frx` on PATH
 | `add-field` | Add a field to an existing substate's `@freezed` state (`--default`, `--action` scaffolds its setter, and a `Select` getter unless `--no-selector`) |
 | `add-selector` | Add a computed getter to a substate's `Select<Pascal>` facade (`--type`, `--expr`) |
 | `add-widget` | Widget in `ui` — `-k field\|choice\|action\|view\|container` picks what it takes in and which primitive it wraps; `--dir` names the folder (required) |
-| `add-connector` | A `StoreConnector` in `app` for a dumb widget |
+| `add-connector` | A `StoreConnector` in `app` that builds a widget `add-widget` wrote |
 | `add-nav` | Wire a navigation hop between two pages — the `_Vm` callback, the `GoAction` dispatch, the page parameter, typed route args |
 | `add-model` / `add-retrofit` | freezed model (`--case` ×N → sealed union) / Retrofit client |
 | `add-enum` | Plain enum in `models` (`-v` per value) |
 | `add-service` | Service + Redux dispatcher pair |
 | `add-theme-extension` | `ThemeExtension` in `ui` |
-| `batch` | Wire a declared list of artifacts (JSON file or stdin) in **one transaction** |
-| `remove` | Delete an artifact **and unwire it** — substate, page, action, model, widget, connector, service, or a state field (`--kind field`, which takes its `Select` getter and setter action too); previews first, `--apply` applies |
+| `remove` | Delete an artifact **and unwire it** — substate, page, action, model, widget, connector, service, a state field (`--kind field`, which takes its `Select` getter and setter action too), or one selector (`--kind selector`); previews first, `--apply` applies |
 | `rename` | Rename a substate/page — files, classes, **every wiring reference** (previews first) |
-| `list-substates` / `list-routes` | Inventory, human table or `--json` |
 | `list-widget-dirs` | The `ui/lib` folders that hold widgets — what `add-widget --dir` suggests |
 | `list-mixins` | The action mixins, what each implies and what it excludes |
 | `which` | Resolve an identifier (class/route/field) to its artifact (powers the editor's F2 rename) |
 | `flow` | Diagram a page's use cases (`<page>`), the whole app's navigation (`--routes`), or export both to `docs/flows/` (`--md`) |
 | `graph` | The whole app as one graph — substates, actions, pages, selectors, services and the edges between them, plus what frx **could not** resolve (`--json`, `--focus <id>`, `--fail-on-orphans` as a CI gate) |
-| `watch` | Run `build_runner watch` from anywhere (whole workspace, or one `--package`) |
 | `upgrade` | Replace the installed binary with the newest release — `--check` reports without installing |
-| `completions` | Print a shell completion script for bash / zsh / fish — `source <(frx completions zsh)` (completes commands, flags & live substate/route names) |
 | `doctor` | Audit wiring, codegen & placement drift; `--fix` auto-repairs what it can |
 
 Every generator supports `--dry-run`, `--force`, and `--format`; the ones whose
@@ -197,9 +192,8 @@ output needs codegen (substate, page, tabs, model, retrofit, theme extension,
 and `add-field`) also take `--build-runner`/`-b` to run it right after. The
 commands that edit existing files (`rename`, `remove`, `add-field`,
 `add-selector`, `add-nav`) take `--diff` to print a unified diff of the change
-alongside the plan. Everything that writes accepts `--json` — `frx new`, a
-dialogue, is the one exception — and emits the changeset in one format, marked
-applied or not; see
+alongside the plan. Everything that writes accepts `--json` and emits the
+changeset in one format, marked applied or not; see
 [the CLI README](tools/README.md#machine-readable-output).
 
 **Behaviour diagrams that can't rot.** `frx flow` reads the connectors' AST and
@@ -214,17 +208,18 @@ house style once — `{"buildRunner": true, "format": true, "substateKind": "tab
 Each value is applied only when the command accepts that flag and you didn't pass
 it; an explicit CLI flag always wins. A `"placement"` block is the exception —
 not a flag, but a [per-rule opt-out](tools/README.md#placement-findings) for the
-audit's placement warnings.
+audit's placement warnings. So is `"frx": "0.4.0"`, the version the project is
+kept with: `frx doctor` says when another one is running.
 
 ### VS Code extension
 
 [`tools/vscode/`](tools/vscode/) wraps the CLI in an editor UI: every capability
 by name in the Command Palette plus a status-bar **frx** action overlay, a
-`build_runner watch` toggle that survives reloads, an **FRX** tree view
-(substates expanding into their actions and selectors, routes with their path and
-access, click-to-open throughout), **F2** on a symbol renaming the whole artifact,
-a **Flow** sequence diagram and **Navigation map** in the markdown preview, a
-**Map** webview of the whole wiring graph, and `frx doctor` findings mirrored into
+`build_runner watch` toggle that survives reloads, an **FRX** panel (slices of
+state with their actions and fields, screens with where they lead, the project's
+health, click-to-open throughout), **F2** on a symbol renaming the whole artifact,
+a **Map** that stands on one screen or slice and shows what it touches, where the
+app's screens lead and what each can do, and `frx doctor` findings mirrored into
 the Problems panel.
 
 Install it by searching **FRX** in the VSCode Marketplace. Cursor, Windsurf and
@@ -390,12 +385,14 @@ class _Vm extends Vm {
 }
 ```
 
-For standalone widgets (not pages) use `frx add-widget` + `frx add-connector`.
+For standalone widgets (not pages) run `frx add-widget`, then `frx add-connector`
+with the same name: the connector finds that widget, imports and constructs it,
+and leaves a `TODO` where its arguments go.
 
 `add-widget` writes the widget into `ui/lib/<dir>/`. `--dir` is required: the
 folder says what the widget *is*, and the old default left `ui/lib/widgets/`
-empty while every real widget was placed by hand. Completion lists the folders
-already in use; a new name creates one.
+empty while every real widget was placed by hand. `frx list-widget-dirs` lists
+the folders already in use; a new name creates one.
 More on connectors: [AsyncRedux documentation](https://asyncredux.com/flutter/category/connector).
 
 ### Navigation
@@ -435,11 +432,11 @@ frx doctor          # audit: wiring drift, orphans, ungenerated code, stale
                     # docs/flows, misplaced declarations, the empty folder a
                     # removed substate leaves behind, a watch that outlived
                     # its IDE
-frx doctor --fix    # auto-repair: run codegen, remove orphan substates and
-                    # empty artifact folders, regenerate docs/flows
+frx doctor --fix    # auto-repair: run codegen, remove substate folders
+                    # nothing composes and nobody wrote in, regenerate docs/flows
 frx remove my_profile --apply   # delete any artifact and unwire it (kind auto-detected)
 frx remove value --kind field --state my_profile --apply
-                    # a field is the one kind that is asked for rather than
+                    # a field, like a selector, is asked for rather than
                     # detected; it goes with its Select getter and its setter
 ```
 

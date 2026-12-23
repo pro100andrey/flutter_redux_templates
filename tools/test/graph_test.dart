@@ -8,6 +8,8 @@ import 'package:tools/src/flow/flow_model.dart' show StateFieldLabel;
 import 'package:tools/src/flow/route_map.dart';
 import 'package:tools/src/graph/graph_model.dart';
 import 'package:tools/src/graph/graph_reader.dart';
+import 'package:tools/src/graph/selector_reader.dart';
+import 'package:tools/src/graph/selector_uses.dart';
 import 'package:tools/src/graph/state_reads.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
 
@@ -789,7 +791,7 @@ class HauntAction extends Action {
       expect(node!.substate, isNull, reason: 'it belongs to no substate drawn');
       final gap = g.unresolved.firstWhere(
         (u) =>
-            u.kind == 'orphan-substate' &&
+            u.kind == UnresolvedKind.orphanSubstate &&
             u.owner == 'action:ghost.HauntAction',
         orElse: () => throw StateError('no gap: ${g.unresolved}'),
       );
@@ -926,7 +928,10 @@ class HauntAction extends Action {
         ).map((e) => e.to),
         ['substate:session'],
       );
-      expect(g.unresolved.map((u) => u.kind), isNot(contains('selector-body')));
+      expect(
+        g.unresolved.map((u) => u.kind),
+        isNot(contains(UnresolvedKind.selectorBody)),
+      );
     });
 
     test('a field access is not mistaken for a sibling reference', () {
@@ -1116,7 +1121,7 @@ class HauntAction extends Action {
         g.orphans
             .where((o) => o.node.kind == NodeKind.consumer)
             .map((o) => '${o.node.id} ${o.why}'),
-        ['consumer:OrphanPanelConnector no file constructs it'],
+        ['consumer:OrphanPanelConnector no construction found'],
       );
     });
 
@@ -1203,7 +1208,7 @@ class HauntAction extends Action {
       final dead = g.deadSelectors.singleWhere(
         (o) => o.node.id == 'selector:SelectLogIn.password',
       );
-      expect(dead.why, 'nothing reads it');
+      expect(dead.why, 'no reader found');
     });
 
     test('reading the state behind a selector is not reading the selector', () {
@@ -1238,14 +1243,14 @@ class HauntAction extends Action {
       final dead = {for (final o in g.deadSelectors) o.node.id: o.why};
       // Nothing reads `canEnterApp`, so the two selectors only it reads are
       // dead as well — in-degree alone would call them healthy.
-      expect(dead['selector:SelectComposites.canEnterApp'], 'nothing reads it');
+      expect(dead['selector:SelectComposites.canEnterApp'], 'no reader found');
       expect(
         dead['selector:SelectSession.isAvailable'],
-        'read only by selectors nothing reads',
+        'read only by selectors with no reader found',
       );
       expect(
         dead['selector:SelectLogIn.isWaiting'],
-        'read only by selectors nothing reads',
+        'read only by selectors with no reader found',
       );
     });
 
@@ -1666,12 +1671,12 @@ class _Pong {}
     test('a substate node lists its fields', () {
       final g = _read();
       expect(
-        g.node('substate:session')!.fields['fields'],
+        g.node('substate:session')!.stateFields,
         containsAll(['token', 'locale']),
       );
       expect(
-        g.node('substate:wait')!.fields.containsKey('fields'),
-        isFalse,
+        g.node('substate:wait')!.stateFields,
+        isNull,
         reason: 'a framework slice has no state class of ours',
       );
     });
@@ -1790,10 +1795,10 @@ class _Pong {}
         [
           // Named by no write, but the flat `copyWith(logIn: …)` replaces
           // the slice — that writes every field.
-          'field:logIn.attempts written, nothing reads it',
-          'field:registration.draft nothing reads it',
-          'field:registration.email written, nothing reads it',
-          'field:session.locale written, nothing reads it',
+          'field:logIn.attempts written, no reader found',
+          'field:registration.draft no reader found',
+          'field:registration.email written, no reader found',
+          'field:session.locale written, no reader found',
         ],
       );
     });
@@ -1879,6 +1884,47 @@ class SnapshotAction extends Action {
       expect(g.deadFields, isEmpty);
     });
 
+    test('a live read through a getter keeps every field alive', () {
+      // `state.session.hasToken` names a getter, not a field, and which
+      // fields its body reads is not followed — so it counts as a read of
+      // the whole slice rather than of a field called `hasToken`.
+      final root = Directory.systemTemp.createTempSync('frx_graph_getter_');
+      addTearDown(() => root.deleteSync(recursive: true));
+      void put(String rel, String content) {
+        File(p.join(root.path, rel))
+          ..parent.createSync(recursive: true)
+          ..writeAsStringSync(content);
+      }
+
+      put('app/lib/navigation/app_router.dart', _emptyRouter);
+      put('business/lib/redux/app_state.dart', r'''
+@freezed
+abstract class AppState with _$AppState {
+  const factory AppState({required SessionState session}) = _AppState;
+}
+''');
+      put('business/lib/redux/session/models/session_state.dart', r'''
+@freezed
+abstract class SessionState with _$SessionState {
+  const factory SessionState({String? token}) = _SessionState;
+  const SessionState._();
+
+  bool get hasToken => token != null;
+}
+''');
+      put('business/lib/redux/session/actions/check_action.dart', '''
+class CheckAction extends Action {
+  @override
+  AppState? reduce() {
+    _log(state.session.hasToken);
+    return null;
+  }
+}
+''');
+      final g = GraphReader(FrxWorkspace.locate(startDir: root.path)).read();
+      expect(g.deadFields, isEmpty);
+    });
+
     test('a slice with no state class lists nothing', () {
       final g = _read();
       expect(
@@ -1909,7 +1955,7 @@ class SnapshotAction extends Action {
         g.orphans
             .where((o) => o.node.kind == NodeKind.service)
             .map((o) => '${o.node.id} ${o.why}'),
-        ['service:AuditDispatcher no file constructs it'],
+        ['service:AuditDispatcher no construction found'],
       );
     });
 
@@ -2304,7 +2350,7 @@ extension type SelectStray(AppState _state) implements Selector {
     test('is declared as a blind spot, naming the file', () {
       final gaps = read(
         stray: true,
-      ).unresolved.where((u) => u.kind == 'misplaced-selector');
+      ).unresolved.where((u) => u.kind == UnresolvedKind.misplacedSelector);
       expect(gaps, hasLength(1));
       expect(gaps.single.why, contains('stray_selectors.dart'));
     });
@@ -2324,7 +2370,7 @@ extension type SelectStray(AppState _state) implements Selector {
       expect(
         read(
           stray: false,
-        ).unresolved.where((u) => u.kind == 'misplaced-selector'),
+        ).unresolved.where((u) => u.kind == UnresolvedKind.misplacedSelector),
         isEmpty,
       );
     });
@@ -2488,4 +2534,71 @@ class AppRouter extends RootStackRouter {
       );
     });
   });
+
+  group('the selector catalog', () {
+    // A selector is declared on a type and called through a substate; the
+    // catalog is the join, and every `uses` edge is read through it.
+    SelectorCatalog read({List<String> substates = const ['eCommerce']}) =>
+        SelectorCatalog.of(
+          parseString(
+            content: '''
+mixin Selectors {
+  AppState get state;
+  SelectECommerce get eCommerce => SelectECommerce(state);
+}
+
+extension type SelectECommerce(AppState _state) implements Selector {
+  int get total => _state.eCommerce.total;
+  bool get isEmpty => total == 0;
+}
+
+extension SelectComposites on Selectors {
+  bool get canCheckOut => !eCommerce.isEmpty;
+}
+''',
+          ).unit,
+          substates: substates,
+        );
+
+    test('files a selector under the substate the spine names', () {
+      // Casing `SelectECommerce` back into a field gives `ecommerce`; the
+      // spine says `eCommerce`.
+      final c = read();
+      final total = c.selectors.firstWhere((s) => s.getter == 'total');
+      expect(c.substateOf(total), 'eCommerce');
+    });
+
+    test('calls one on a substate through it, a composite bare', () {
+      expect(read().callSites, {
+        'eCommerce.total': 'selector:SelectECommerce.total',
+        'eCommerce.isEmpty': 'selector:SelectECommerce.isEmpty',
+        'canCheckOut': 'selector:SelectComposites.canCheckOut',
+      });
+    });
+
+    test("lets a body name its own type's getters bare", () {
+      final within = read().callSitesWithin('SelectECommerce');
+      expect(within['total'], 'selector:SelectECommerce.total');
+      expect(read().callSitesWithin('Selectors'), isNot(contains('total')));
+    });
+
+    test('belongs to no substate AppState does not compose', () {
+      final c = read(substates: const []);
+      final total = c.selectors.firstWhere((s) => s.getter == 'total');
+      expect(c.substateOf(total), isNull);
+      expect(c.callSites['total'], 'selector:SelectECommerce.total');
+    });
+  });
+}
+
+extension on AppGraph {
+  List<Orphan> get deadSelectors => [
+    for (final o in orphans)
+      if (o.node.kind == NodeKind.selector) o,
+  ];
+
+  List<Orphan> get deadFields => [
+    for (final o in orphans)
+      if (o.node.kind == NodeKind.field) o,
+  ];
 }

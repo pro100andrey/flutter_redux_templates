@@ -1,4 +1,4 @@
-import { vscode, reset } from './helpers';
+import { reset, stub, vscode } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
 import frx = require('../src/frx');
@@ -13,12 +13,10 @@ import ui = require('../src/ui');
 
 /** Stub `list-widget-dirs --json` with the given payload (null = frx failed). */
 function stubDirs(payload: unknown | null): void {
-  // Deliberately reaching past the types: replace the export so the module
-  // under test sees the stub.
-  (frx as any).run = async () =>
+  stub(frx, 'run', async () =>
     payload === null
       ? { code: 1, stdout: '', stderr: 'boom' }
-      : { code: 0, stdout: JSON.stringify(payload), stderr: '' };
+      : { code: 0, stdout: JSON.stringify(payload), stderr: '' });
 }
 
 const DIRS = { dirs: ['alerts', 'buttons', 'inputs'], home: { field: 'inputs', action: 'buttons' } };

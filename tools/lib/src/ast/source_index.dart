@@ -1,10 +1,11 @@
 /// Reading and parsing a Dart file, in one place.
 ///
-/// Twenty call sites across nine files call `parseString` directly, none of
-/// them caching, and the cost lands where it is felt: `frx graph` parses an
-/// action file four times, `frx doctor` parses the router three times and walks
+/// Parsing is the dear part of reading a file, and parsed wherever it is
+/// needed the cost lands where it is felt: `frx graph` would parse an action
+/// file four times, `frx doctor` the router three times while walking
 /// `app/lib`, `ui/lib` and `business/lib` twice apiece. The editor re-runs the
 /// audit on filesystem events, so that is paid while somebody is typing.
+/// Text that is not a file on disk has [parseText].
 ///
 /// The reader tier — flow, graph, routing, redux — and the audit both read
 /// through it.
@@ -14,27 +15,29 @@
 /// The tier is currently split between parsing that throws on a diagnostic and
 /// parsing that does not, with no rule saying which applies where. The rule:
 ///
-/// - A file frx is about to **edit** must parse cleanly — `unitToEdit`. Every
-///   edit in this codebase is a character-offset splice computed against a
-///   tree, and offsets taken from a tree built out of broken source do not
-///   describe the file they will be applied to.
+/// - A file frx is about to **edit** must parse cleanly — `snapshotToEdit`,
+///   the one way an editor reads the file it splices into. Every edit in this
+///   codebase is a character-offset splice computed against a tree, and
+///   offsets taken from a tree built out of broken source do not describe the
+///   file they will be applied to.
 /// - A file frx is only **reading to report on** must not — `unitFor`. One
 ///   unparseable file in somebody's repo must not take the whole audit down,
 ///   and a recovered tree still answers most of what a check asks.
 ///
-/// ## What is cached is the parse, not the file
+/// ## An index is a snapshot
 ///
-/// Every lookup reads the file; only an unchanged one skips the parse. Reading
-/// is what this module is *not* trying to save — parsing is far dearer, and a
-/// cache keyed on anything cheaper than the content gets it wrong. Keying on
-/// modification time and length was tried first, and a same-length rewrite
-/// inside one filesystem timestamp tick served the stale tree about half the
-/// time (96 of 200 in one measurement here; it is a race, so the figure moves).
-/// That is precisely the read-compute-write-reread shape a batch has.
+/// Text, tree, listing and "is it there" are each asked of the disk once, and
+/// the answer holds for as long as the index does. A read of the project asks
+/// the same few files hundreds of times — one import is resolved by every file
+/// that writes it — and answered from the disk each time, `frx graph` made
+/// forty thousand system calls about seventeen hundred files, and allocated
+/// each file's text again for every check that looked at it.
 ///
-/// A parse therefore needs no invalidation. A *listing* is a different animal —
-/// it is a snapshot of a directory, and nothing checks it again — so an index
-/// must not outlive the read that made it. [inSourceIndex] is that scope.
+/// So an index must not outlive the read that made it, and nothing may write
+/// Dart inside its scope: a command *plans* in one ([inSourceIndex]) and writes
+/// after it is closed. There is no invalidation to get wrong. Checking a file
+/// for change by its modification time was tried, and a same-length rewrite
+/// inside one timestamp tick served the stale tree about half the time.
 library;
 
 import 'dart:async';
@@ -42,10 +45,11 @@ import 'dart:io';
 
 import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:analyzer/diagnostic/diagnostic.dart';
 import 'package:path/path.dart' as p;
 
-import '../refusal.dart';
-import '../workspace/frx_workspace.dart';
+import '../util/generated_files.dart';
+import '../util/refusal.dart';
 
 /// One run's worth of parsed Dart.
 class SourceIndex {
@@ -53,6 +57,18 @@ class SourceIndex {
 
   final _units = <String, _Entry>{};
   final _listings = <String, List<FileSystemEntity>>{};
+  final _existing = <String, bool>{};
+  final _keys = <String, String>{};
+
+  /// [path] in the one spelling this index files things under.
+  ///
+  /// `p.canonicalize`, once per spelling: it splits and rejoins the path, and
+  /// was a tenth of a graph read by itself.
+  String keyOf(String path) => _keys[path] ??= p.canonicalize(path);
+
+  /// Whether there is a file at [path].
+  bool exists(String path) => _existing[path] ??=
+      _units.containsKey(keyOf(path)) || File(path).existsSync();
 
   /// How many times a file was actually parsed.
   ///
@@ -66,23 +82,19 @@ class SourceIndex {
   /// The total alone cannot see the duplication this module was built to end:
   /// a reader that regressed to parsing a file itself would make the total go
   /// *down*, not up. Only the per-file count says "once".
-  int parsesOf(File file) => _parseCounts[p.canonicalize(file.path)] ?? 0;
+  int parsesOf(File file) => _parseCounts[keyOf(file.path)] ?? 0;
 
   final _parseCounts = <String, int>{};
 
-  /// How many times a directory was actually walked.
+  /// How many times [dir] was actually walked, however it was asked for.
   ///
   /// The listing half of the same property: "the audit walks app, ui and
   /// business once apiece" is not observable from parse counts, because a
-  /// second walk of an unchanged tree adds no parses at all.
-  int get walks => _walkCounts.values.fold(0, (a, b) => a + b);
-
-  /// How many times [dir] in particular was walked, however it was asked for.
-  ///
-  /// Per directory, not just a total: a listing is keyed by its flags too, so
-  /// the same directory listed two ways is two walks — which a total cannot
-  /// distinguish from two directories listed once each.
-  int walksOf(Directory dir) => _walkCounts[p.canonicalize(dir.path)] ?? 0;
+  /// second walk of an unchanged tree adds no parses at all. Per directory,
+  /// because a listing is keyed by its flags too: the same directory listed
+  /// two ways is two walks, which a total cannot tell from two directories
+  /// listed once each.
+  int walksOf(Directory dir) => _walkCounts[keyOf(dir.path)] ?? 0;
 
   final _walkCounts = <String, int>{};
 
@@ -92,44 +104,30 @@ class SourceIndex {
   /// rather than throwing. See the strictness rule on [SourceIndex].
   CompilationUnit unitFor(File file) => _entry(file, parse: true).unit!;
 
-  /// The tree for [file], for a caller about to compute edit offsets against
-  /// it.
+  /// The text and tree of [file], from one read, for a caller about to
+  /// compute edit offsets against them.
   ///
-  /// Throws [FrxRefusal] when the file does not parse cleanly — the convention
-  /// the runner renders as `✗ <message>` and exits 70 by, because "the file you
-  /// asked me to edit does not compile" is the user's problem to fix, not a
-  /// crash.
-  CompilationUnit unitToEdit(File file) => _entryToEdit(file).unit!;
-
-  /// The text and tree of [file], from one read.
+  /// A pair because a splice needs one: its offsets are read off the `unit`
+  /// and land in the `source`, and that only holds when both came from the
+  /// same bytes. Outside a scope [sourceOf] followed by [unitFor] is two reads,
+  /// and a save from an editor between them hands back a tree for text the
+  /// caller does not hold — an edit spliced at the wrong offsets, silently.
   ///
-  /// What a splice needs as a pair: its offsets are read off the `unit` and
-  /// land in the `source`, and that only holds when both came from the same
-  /// bytes. [sourceOf] followed by [unitFor] is two reads, and a
-  /// save from an editor between them hands back a tree for text the caller
-  /// does not hold — an edit spliced at the wrong offsets, silently.
-  Snapshot snapshotOf(File file) {
-    final entry = _entry(file, parse: true);
-    return (source: entry.source, unit: entry.unit!);
-  }
-
-  /// [snapshotOf], refused when the file does not parse cleanly — the
-  /// strictness of [unitToEdit] for the same reason.
+  /// Throws [FrxRefusal] when the file does not parse cleanly, naming it and
+  /// the first syntax error — the convention the runner renders as
+  /// `✗ <message>` and exits 70 by, because "the file you asked me to edit
+  /// does not compile" is the user's problem to fix, not a crash.
   Snapshot snapshotToEdit(File file) {
-    final entry = _entryToEdit(file);
-    return (source: entry.source, unit: entry.unit!);
-  }
-
-  _Entry _entryToEdit(File file) {
     final entry = _entry(file, parse: true);
-    if (entry.hasErrors) {
+    if (entry.firstError case final error?) {
       throw FrxRefusal(
-        '${p.relative(file.path)} does not parse. frx edits by splicing at '
-        'offsets read off the parse tree, and a tree recovered from broken '
-        'source does not describe the file — fix the syntax error first.',
+        '${p.relative(file.path)} does not parse ($error). frx edits by '
+        'splicing at offsets read off the parse tree, and a tree recovered '
+        'from broken source does not describe the file — fix the syntax error '
+        'first.',
       );
     }
-    return entry;
+    return (source: entry.source, unit: entry.unit!);
   }
 
   /// The tree for [file], or null when [wanted] rejects its text.
@@ -183,7 +181,7 @@ class SourceIndex {
   }) {
     final key =
         'f${recursive ? 'r' : ''}${includeGenerated ? 'g' : ''}:'
-        '${p.canonicalize(dir.path)}';
+        '${keyOf(dir.path)}';
     return _listing(dir, key, recursive, (e) {
       if (e is! File || !e.path.endsWith('.dart')) {
         return false;
@@ -193,7 +191,7 @@ class SourceIndex {
         return false;
       }
 
-      return includeGenerated || !FrxWorkspace.isGenerated(e.path);
+      return includeGenerated || !isGenerated(e.path);
     }).cast<File>();
   }
 
@@ -201,7 +199,7 @@ class SourceIndex {
   /// and the like.
   List<Directory> directoriesIn(Directory dir) => _listing(
     dir,
-    'd:${p.canonicalize(dir.path)}',
+    'd:${keyOf(dir.path)}',
     false,
     (e) => e is Directory,
   ).cast<Directory>();
@@ -225,7 +223,7 @@ class SourceIndex {
     // the docs export, and `listSync` promises no order at all — so the same
     // tree produced a different file on a different filesystem.
     _walkCounts.update(
-      p.canonicalize(dir.path),
+      keyOf(dir.path),
       (n) => n + 1,
       ifAbsent: () => 1,
     );
@@ -236,32 +234,51 @@ class SourceIndex {
   }
 
   _Entry _entry(File file, {required bool parse}) {
-    final key = p.canonicalize(file.path);
-    final source = file.readAsStringSync();
-    final cached = _units[key];
-    if (cached != null && cached.source == source) {
-      if (!parse || cached.unit != null) {
-        return cached;
-      }
+    final key = keyOf(file.path);
+    final read = _units[key] ??= _Entry(
+      path: file.path,
+      source: file.readAsStringSync(),
+    );
+    if (!parse || read.unit != null) {
+      return read;
     }
-
-    if (!parse) {
-      return _units[key] = _Entry(path: file.path, source: source);
-    }
+    final source = read.source;
 
     final parsed = parseString(content: source, throwIfDiagnostics: false);
     _parseCounts.update(key, (n) => n + 1, ifAbsent: () => 1);
+    // Errors only. The parser also warns about doc-comment directives it
+    // cannot pair — a `{@template}` closed on another declaration, an
+    // `{@inheritDoc}` dartdoc does not know — and a file carrying one compiles
+    // and parses to an exact tree. Counted as broken, it was refused to every
+    // editor and listed by the audit as not parsing.
+    final error = parsed.errors
+        .where((e) => e.severity == Severity.error)
+        .firstOrNull;
+    final at = error == null ? null : parsed.lineInfo.getLocation(error.offset);
     return _units[key] = _Entry(
-      path: file.path,
+      path: read.path,
       source: source,
       unit: parsed.unit,
-      hasErrors: parsed.errors.isNotEmpty,
+      firstError: error == null
+          ? null
+          : '${at!.lineNumber}:${at.columnNumber}: ${error.message}',
     );
   }
 }
 
 /// A file's text and the tree parsed from exactly that text.
 typedef Snapshot = ({String source, CompilationUnit unit});
+
+/// The tree of [source] — text in hand rather than a file the index caches —
+/// recovered past any syntax error instead of thrown on.
+///
+/// The one spelling of "parse text, tolerate errors" outside the index: a
+/// string an editor is midway through rewriting, a template's output, a
+/// library read for its exported names. None is worth caching, and none is
+/// where strictness belongs — a file frx edits was already read clean through
+/// [SourceIndex.snapshotToEdit], and what an editor re-parses is its own text.
+CompilationUnit parseText(String source) =>
+    parseString(content: source, throwIfDiagnostics: false).unit;
 
 const _zoneKey = #frxSourceIndex;
 
@@ -271,7 +288,7 @@ const _zoneKey = #frxSourceIndex;
 /// for the same choice: `dart test` runs a suite's cases on one isolate, so a
 /// global is shared state between them. A process-global was tried and is the
 /// wrong shape twice over — a listing is a snapshot of a directory, and
-/// `frx batch` writes between intents.
+/// `frx doctor --fix` writes between its reads.
 ///
 /// Outside a scope every lookup gets a fresh index and therefore no caching.
 /// That is the safe default: a caller that has not said how long its snapshot
@@ -296,7 +313,7 @@ class _Entry {
     required this.path,
     required this.source,
     this.unit,
-    this.hasErrors = false,
+    this.firstError,
   });
 
   /// The path the file was asked for by, not the canonical key it is filed
@@ -310,5 +327,9 @@ class _Entry {
   /// pre-filter's whole point.
   final CompilationUnit? unit;
 
-  final bool hasErrors;
+  /// The first syntax error, as `line:column: message`; null for a file that
+  /// parsed cleanly, or was not parsed at all.
+  final String? firstError;
+
+  bool get hasErrors => firstError != null;
 }

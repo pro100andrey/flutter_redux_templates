@@ -20,7 +20,7 @@ import 'pubspec_edit.dart';
 export 'package_kind.dart';
 export 'pubspec_edit.dart';
 
-/// The changes that createPackage [kind] in [repo], or none when it is already
+/// The changes that create [kind] in [repo], or none when it is already
 /// there.
 ///
 /// Returned as a list so a caller can splice it ahead of its own writes in
@@ -60,36 +60,31 @@ List<Change> createPackage(FrxWorkspace repo, PackageKind kind) {
   ];
 }
 
-/// The changes that unmake [kind] a member of the tree at [root]: every
-/// declaration of it, its `workspace:` entry, and the directory. None when it
-/// is not there.
+/// [bytes] of the file at [path] in a project made without [omitted]: a pubspec
+/// with nothing left naming them, and any other file as it is.
 ///
-/// The inverse of [createPackage], and what `frx createPackage --without`
-/// applies. Kept beside it rather than in the command, because the pair is the
-/// point: an omission that forgot a declaration would leave a pubspec pointing
-/// at `../models` and a project that does not resolve.
-List<Change> omitPackage(String root, PackageKind kind) {
-  final dir = p.join(root, kind.dir);
-  if (!Directory(dir).existsSync()) {
-    return const [];
+/// The inverse of [createPackage], and what `frx create --without` applies to
+/// each file before it is written. Kept beside it because the pair is the
+/// point: a declaration left behind is a pubspec pointing at `../models` and a
+/// project that does not resolve. Asked of every pubspec rather than of
+/// [PackageKind.dependents], so it holds for a member this catalogue never
+/// heard of.
+List<int> withoutPackages(
+  List<PackageKind> omitted,
+  String path,
+  List<int> bytes,
+) {
+  if (p.posix.basename(path) != 'pubspec.yaml') {
+    return bytes;
   }
-
-  final rootPubspec = p.join(root, 'pubspec.yaml');
-  final before = File(rootPubspec).readAsStringSync();
-
-  return [
-    ..._withdrawals(root, kind),
-    EditFile(
-      rootPubspec,
-      before: before,
-      after: removeFromWorkspaceList(before, kind.dir),
-    ),
-    // Last, so an edit to a pubspec *inside* another omitted package (only
-    // `http_client`, which declares `models`) is not written back into a
-    // directory a delete has already taken away. Omissions are applied one
-    // kind at a time for the same reason.
-    DeleteDirectory(dir),
-  ];
+  var source = utf8.decode(bytes);
+  for (final kind in omitted) {
+    source = removePathDependency(
+      removeFromWorkspaceList(source, kind.dir),
+      kind.dir,
+    );
+  }
+  return utf8.encode(source);
 }
 
 /// The pubspec edits that declare [kind] where the template declares it, plus
@@ -113,28 +108,8 @@ List<Change> _declarations(FrxWorkspace repo, PackageKind kind) => [
     ),
 ];
 
-/// Every pubspec under [root] that declares [kind], with the declaration
-/// gone.
-///
-/// **Found rather than looked up.** [PackageKind.dependents] is what
-/// [createPackage] declares, because it has nothing to read; an omission has
-/// the tree in front of it, and a declaration it failed to withdraw is a
-/// pubspec pointing at a directory that is no longer there — `pub get` fails
-/// and the project cannot be opened. Deriving it means the guard holds for a
-/// workspace whose members this catalogue never heard of; that the two agree
-/// for the template is a test rather than an assumption.
-List<Change> _withdrawals(String root, PackageKind kind) => [
-  for (final entity in Directory(root).listSync())
-    if (entity is Directory && p.basename(entity.path) != kind.dir)
-      ?_pubspecEdit(
-        File(p.join(entity.path, 'pubspec.yaml')),
-        (source) => removePathDependency(source, kind.dir),
-      ),
-];
-
 /// The edit [change] makes to the pubspec at [file], or null when there is
-/// no such file or the change comes back a no-op — the two "nothing to do"
-/// cases a declaration and a withdrawal share.
+/// no such file or the change comes back a no-op.
 EditFile? _pubspecEdit(File file, String Function(String source) change) {
   if (!file.existsSync()) {
     return null;

@@ -8,7 +8,8 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 
 import '../ast/declarations.dart';
-import '../util/casing.dart';
+import '../ast/source_index.dart';
+import '../flow/disk_names.dart';
 import 'graph_model.dart';
 
 /// Collects nodes, edges and blind spots as the passes of a read find them.
@@ -35,16 +36,19 @@ class GraphBuilder {
 
   bool hasNode(String id) => _nodes.containsKey(id);
 
+  /// The node filed under [id], when one has been added.
+  GraphNode? node(String id) => _nodes[id];
+
   /// Whether `AppState` composes a substate called [field] — the test every
   /// edge into a substate makes, so a `copyWith` field that is not one draws
   /// nothing.
-  bool hasSubstate(String field) => hasNode('substate:$field');
+  bool hasSubstate(String field) => hasNode(NodeId.substate(field));
 
   /// Records that [file] belongs to the node [id].
-  void own(String file, String id) => _owners[p.canonicalize(file)] = id;
+  void own(String file, String id) => _owners[sourceIndex.keyOf(file)] = id;
 
   /// The node [file] belongs to, or null when no artifact claimed it.
-  String? ownerOf(String file) => _owners[p.canonicalize(file)];
+  String? ownerOf(String file) => _owners[sourceIndex.keyOf(file)];
 
   /// The node [file] is read as: the artifact that owns it, or — for a file no
   /// artifact owns — a [NodeKind.consumer] node made for it, once.
@@ -58,7 +62,7 @@ class GraphBuilder {
       return owner;
     }
     final name = artifactNameIn(unit, file);
-    final id = 'consumer:$name';
+    final id = NodeId.consumer(name);
     addNode(
       GraphNode(id: id, kind: NodeKind.consumer, name: name, file: file.path),
     );
@@ -79,7 +83,8 @@ class GraphBuilder {
 /// widget is still the connector, and a node called `_Factory` names nothing
 /// anyone would look for — three files in a project all called that would be
 /// one node. A file of private classes only is named by the file, which by
-/// the convention is the artifact's name.
+/// the convention is the artifact's name — and by the stem as it is written
+/// when no casing takes it, `_quiet_panel.dart` being a file all the same.
 String artifactNameIn(CompilationUnit unit, File file) {
   for (final c in classesIn(unit)) {
     final name = c.namePart.typeName.lexeme;
@@ -87,5 +92,6 @@ String artifactNameIn(CompilationUnit unit, File file) {
       return name;
     }
   }
-  return Casing.parse(p.basenameWithoutExtension(file.path)).pascal;
+  final stem = p.basenameWithoutExtension(file.path);
+  return casingOf(stem)?.pascal ?? stem;
 }

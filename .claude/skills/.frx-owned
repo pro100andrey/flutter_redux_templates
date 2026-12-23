@@ -3,7 +3,7 @@
 # Every directory below is frx's to rewrite and to remove.
 # Anything in .claude/skills/ that is not listed here is
 # yours, and frx will not touch it.
-version: 0.3.7
+version: 0.4.0
 asyncredux-in-this-template
 data-driven-widgets
 frx-add-action
@@ -21,16 +21,12 @@ frx-add-substate
 frx-add-tabs
 frx-add-theme-extension
 frx-add-widget
-frx-batch
 frx-doctor
 frx-flow
 frx-graph
 frx-list-mixins
-frx-list-routes
-frx-list-substates
 frx-list-widget-dirs
 frx-remove
 frx-rename
-frx-watch
 frx-which
 wiring-artifacts

@@ -41,7 +41,7 @@ class AddPackageCommand extends WritingCommand {
 
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
-    requireArgs();
+    requireArgs(results);
     final requested = results.rest.first;
 
     final kind = PackageKind.byName(requested);

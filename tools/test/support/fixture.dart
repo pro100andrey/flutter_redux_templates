@@ -2,39 +2,78 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
+import 'package:test/test.dart';
 import 'package:tools/src/util/casing.dart';
+
+import 'temp_tree.dart';
+
+/// A fresh [Fixture] for every test in the enclosing group.
+///
+/// The `late Fixture fx` / `setUp` / `tearDown` triple thirty files spelled
+/// out. One object for the whole group, pointed at a new tree before each
+/// test, so a body reads `fx.read(…)` exactly as it did; touching it outside
+/// a test fails the way the `late` variable did. The tree is deleted after
+/// each test without a `tearDown` to write.
+///
+/// [format] off writes a `.frxrc` saying `"format": false`, which every
+/// writing command honours the way it would a project's: no `dart format`
+/// process per write. For suites that assert on what a splice wrote rather
+/// than on how the formatter laid it out — a spawn per call was most of what
+/// they cost. An explicit `--format` still wins, as it does for a project.
+///
+/// [bareStates] leaves each state its one field and nothing that reads it: for
+/// a suite that takes the field out, which a member reading it refuses. The
+/// facade then has a getter with no field behind it, and `doctor` says so.
+Fixture useFixture({bool format = true, bool bareStates = false}) {
+  final fx = Fixture._(bareStates: bareStates);
+  setUp(() {
+    fx._build();
+    if (!format) {
+      fx.put('.frxrc', '{"format": false}\n');
+    }
+  });
+  return fx;
+}
 
 /// Builds a minimal-but-real fixture monorepo in a temp directory, mirroring
 /// the shapes the AST sources parse (`app_state.dart`, `selectors.dart`,
 /// `app_router.dart`) so tests exercise the same code paths as the live repo.
 ///
-/// Call [Fixture.create] in `setUp` and [dispose] in `tearDown`. [root] is
-/// the repo
-/// root to hand commands via `--root`.
+/// Usually reached through [useFixture]. [Fixture.create] makes one on the
+/// spot, for a test that needs a second; either way the tree lives in a
+/// [TempTree] and goes when the test does. [root] is the repo root to hand
+/// commands via `--root`.
 class Fixture {
-  Fixture._(this.root);
+  Fixture._({this.bareStates = false});
 
-  /// Creates the fixture tree under a fresh temp dir.
-  factory Fixture.create() {
-    final root = Directory.systemTemp.createTempSync('frx_fixture_');
-    return Fixture._(root).._write();
-  }
+  /// Creates the fixture tree under a fresh temp dir, deleted at teardown.
+  factory Fixture.create() => Fixture._().._build();
 
-  final Directory root;
+  /// See [useFixture].
+  final bool bareStates;
 
-  void dispose() {
-    if (root.existsSync()) {
-      root.deleteSync(recursive: true);
-    }
-  }
+  late TempTree _tree;
+
+  Directory get root => _tree.root;
+
+  /// Deletes the tree now rather than at teardown. Safe to call twice.
+  void dispose() => _tree.dispose();
 
   /// Normalised, so a [relative] written with `/` compares equal to what the
   /// CLI reports on Windows, where `p.join` keeps the `/` and the CLI does not.
-  String path(String relative) => p.normalize(p.join(root.path, relative));
+  String path(String relative) => _tree.path(relative);
 
-  File file(String relative) => File(path(relative));
+  File file(String relative) => _tree.file(relative);
 
-  String read(String relative) => file(relative).readAsStringSync();
+  String read(String relative) => _tree.read(relative);
+
+  /// Writes [content] at [relative], creating the folders above it.
+  File put(String relative, String content) => _tree.put(relative, content);
+
+  void _build() {
+    _tree = TempTree('frx_fixture_');
+    _write();
+  }
 
   void _write() {
     // --- workspace root ------------------------------------------------------
@@ -43,7 +82,7 @@ class Fixture {
     // fixture with no list to splice into would have failed for a reason the
     // real repo cannot have. The comment is here on purpose: the splice is a
     // `yaml_edit` edit precisely so prose like this survives it.
-    _put('pubspec.yaml', '''
+    put('pubspec.yaml', '''
 name: frx_fixture
 publish_to: none
 
@@ -61,45 +100,50 @@ workspace:
 ''');
 
     // --- business ------------------------------------------------------------
-    _put('business/pubspec.yaml', 'name: business\n');
-    _put('business/lib/redux/app_state.dart', _appState);
-    _put('business/lib/redux/selectors.dart', _selectors);
+    put('business/pubspec.yaml', 'name: business\n');
+    put('business/lib/redux/app_state.dart', _appState);
+    put('business/lib/redux/selectors.dart', _selectors);
 
     // Two wired substates on disk, as real @freezed state classes so field /
     // selector edits have something to parse.
     for (final s in const ['connectivity', 'log_in']) {
-      _put('business/lib/redux/$s/models/${s}_state.dart', _stateModel(s));
+      put('business/lib/redux/$s/models/${s}_state.dart', _stateModel(s));
     }
 
     // --- app -----------------------------------------------------------------
-    _put('app/pubspec.yaml', 'name: app\n');
-    _put('app/lib/navigation/app_router.dart', _appRouter);
+    // Its two dependencies declared, as the template's are: a sweep that
+    // rewrites references reads the pubspecs to find which packages can see
+    // `business` and `ui`, and with none declared `app` saw neither.
+    put('app/pubspec.yaml', '''
+name: app
+
+dependencies:
+  business:
+    path: ../business
+  ui:
+    path: ../ui
+''');
+    put('app/lib/navigation/app_router.dart', _appRouter);
     for (final c in const ['log_in', 'home']) {
-      _put(
+      put(
         'app/lib/connectors/${c}_page_connector.dart',
         '@RoutePage()\nclass ${_pascal(c)}PageConnector {}\n',
       );
     }
 
     // --- ui ------------------------------------------------------------------
-    _put('ui/pubspec.yaml', 'name: ui\n');
+    put('ui/pubspec.yaml', 'name: ui\n');
     for (final page in const ['log_in', 'home']) {
-      _put('ui/lib/pages/${page}_page.dart', '// $page page\n');
+      put('ui/lib/pages/${page}_page.dart', '// $page page\n');
     }
     // Keep the widgets dir present for add-widget targets.
-    _put('ui/lib/widgets/.keep', '');
+    put('ui/lib/widgets/.keep', '');
 
     // --- models / http_client (for add-model / add-retrofit targets) ---------
-    _put('models/pubspec.yaml', 'name: models\n');
-    _put('models/lib/.keep', '');
-    _put('http_client/pubspec.yaml', 'name: http_client\n');
-    _put('http_client/lib/api/.keep', '');
-  }
-
-  void _put(String relative, String content) {
-    File(path(relative))
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync(content);
+    put('models/pubspec.yaml', 'name: models\n');
+    put('models/lib/.keep', '');
+    put('http_client/pubspec.yaml', 'name: http_client\n');
+    put('http_client/lib/api/.keep', '');
   }
 
   /// Deliberately the CLI's own [Casing], not a local reimplementation: this
@@ -108,9 +152,18 @@ workspace:
   /// could disagree without a single test noticing.
   static String _pascal(String snake) => Casing.parse(snake).pascal;
 
-  /// A real `@freezed` state class for substate [snake] (one nullable field).
-  static String _stateModel(String snake) {
+  /// A real `@freezed` state class for substate [snake] (one nullable field),
+  /// with the member its facade getter reads, so the fixture's own wiring is
+  /// whole and a finding is what a test broke.
+  String _stateModel(String snake) {
     final pascal = _pascal(snake);
+    final getter = switch (snake) {
+      'connectivity' => 'bool get isAvailable => value != null;',
+      _ => 'String? get email => value;',
+    };
+    final member = bareStates
+        ? ''
+        : '\n  const ${pascal}State._();\n\n  $getter\n';
     return '''
 import 'package:freezed_annotation/freezed_annotation.dart';
 
@@ -119,11 +172,14 @@ part '${snake}_state.freezed.dart';
 @freezed
 abstract class ${pascal}State with _\$${pascal}State {
   const factory ${pascal}State({String? value}) = _${pascal}State;
-}
+$member}
 ''';
   }
 
   // --- fixture sources (already dart-formatted) ------------------------------
+  //
+  // Exactly as `dart format` writes them, which e2e_test checks: its round
+  // trips compare bytes, and a scaffolder formats the files it touches.
 
   static const _appState = r'''
 import 'package:async_redux/async_redux.dart';
@@ -202,9 +258,7 @@ class _AuthGuard extends AutoRouteGuard {
 
   final Store<AppState> _store;
 
-  static const _authArea = {
-    LogInRoute.name,
-  };
+  static const _authArea = {LogInRoute.name};
 
   @override
   void onNavigation(NavigationResolver resolver, StackRouter router) {
@@ -218,10 +272,10 @@ class _AuthGuard extends AutoRouteGuard {
 /// are the CLI arguments (`--root <fixture>` is appended when not already set).
 ///
 /// Prefer `runInProcess` from `in_process.dart` — since the console moved
-/// behind a sink, a command test is a function call rather than a spawn. This
-/// stays for what a zone cannot reach: anything asserting on a command that
-/// shells out, and the fidelity check in `commands_test.dart` that runs both
-/// and requires the same bytes.
+/// behind a sink, a command test is a function call rather than a spawn, and a
+/// spawn is ~0.3s. This stays for what only a process shows: the compiled
+/// entrypoint end to end (`e2e_test.dart`), and the fidelity check in
+/// `commands_test.dart` that runs both and requires the same bytes.
 Future<ProcessResult> runFrx(Fixture fixture, List<String> args) async =>
     Process.run(
       'dart',
@@ -237,17 +291,6 @@ Future<ProcessResult> runFrx(Fixture fixture, List<String> args) async =>
       stderrEncoding: utf8,
     );
 
-/// Runs the CLI with `Directory.current` set to the fixture root (for commands
-/// that resolve by cwd, like `__complete`). No `--root` is appended.
-Future<ProcessResult> runFrxIn(Fixture fixture, List<String> args) async =>
-    Process.run(
-      'dart',
-      [await _snapshot(), ...args],
-      workingDirectory: fixture.root.path,
-      stdoutEncoding: utf8,
-      stderrEncoding: utf8,
-    );
-
 /// The CLI compiled to a kernel snapshot, built once and reused.
 ///
 /// The suite shells out ~36 times, and `dart run bin/frx.dart` re-compiles the
@@ -257,6 +300,10 @@ Future<ProcessResult> runFrxIn(Fixture fixture, List<String> args) async =>
 /// source file is newer than it, so a stale binary can never mask an edit.
 Future<String>? _pending;
 Future<String> _snapshot() => _pending ??= _buildSnapshot();
+
+/// The path of that snapshot, for a test that has something else start the CLI
+/// — an agent's hook, which finds it on `PATH`.
+Future<String> frxSnapshot() => _snapshot();
 
 Future<String> _buildSnapshot() async {
   final out = File(p.join('.dart_tool', 'frx_test', 'frx.dill')).absolute;

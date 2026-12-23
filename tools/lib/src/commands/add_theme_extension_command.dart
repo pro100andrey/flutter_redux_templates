@@ -4,6 +4,7 @@ import '../engine/changeset.dart';
 import '../model/artifact_files.dart';
 import '../scaffold/artifact_templates.dart';
 import '../workspace/frx_workspace.dart';
+import '../workspace/material_library.dart';
 import 'writing_command.dart';
 
 /// Scaffolds a `ThemeExtension` in `ui/lib/theme/extensions/`.
@@ -25,13 +26,16 @@ class AddThemeExtensionCommand extends WritingCommand {
 
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
-    final name = requireName();
+    final name = requireName(results);
 
     return WritePlan(
       changes: Changeset([
         WriteFile(
           themeExtensionFile(repo, name),
-          ArtifactTemplates.themeExtension(name),
+          ArtifactTemplates.themeExtension(
+            name,
+            material: MaterialLibrary.of(repo.uiLib.parent),
+          ),
         ),
       ]),
       header: 'ThemeExtension "${name.pascal}"',

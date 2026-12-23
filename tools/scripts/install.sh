@@ -4,17 +4,23 @@
 #   curl -fsSL https://raw.githubusercontent.com/pro100andrey/flutter_redux_templates/main/tools/scripts/install.sh | sh
 #
 # Detects the platform, downloads that release's archive from GitHub, verifies it
-# against the release's `checksums.txt`, and puts `frx` in ~/.frx/bin.
+# against the release's `checksums.txt`, and puts `frx` in ~/.frx/bin — with a
+# link to it in ~/.local/bin, when that is on PATH.
 #
 # Options (after `| sh -s --`, or directly when the file is run):
 #   --version <x.y.z>   a specific release instead of the latest
 #   --dir <path>        install somewhere other than ~/.frx/bin
-#   --no-modify-path    do not touch the shell profile (PATH, and completions)
+#   --no-modify-path    do not touch the shell profile, and make no link in
+#                       ~/.local/bin
 #
 # Environment equivalents: FRX_VERSION, FRX_INSTALL_DIR, FRX_NO_MODIFY_PATH=1.
 #
-# POSIX sh, not bash: this runs on whatever /bin/sh is, including Alpine's ash
-# inside a CI container. No arrays, no `local`, no `[[`.
+# Linux means a glibc one: the binary is built against glibc, and a musl system
+# (Alpine) is refused up front rather than handed a binary that cannot start.
+#
+# POSIX sh, not bash: this runs on whatever /bin/sh is — dash on Debian and
+# Ubuntu, busybox ash in a slim image. No arrays, no `local`, no `[[`.
+# tools/scripts/test/install_sh_test.sh runs it end to end under each of them.
 set -eu
 
 REPO='pro100andrey/flutter_redux_templates'
@@ -42,7 +48,8 @@ frx installer — macOS and Linux.
 
   --version <x.y.z>   install a specific release (default: the latest)
   --dir <path>        install location (default: \$HOME/.frx/bin)
-  --no-modify-path    do not touch the shell profile: neither PATH nor completions
+  --no-modify-path    do not touch the shell profile, and make no link in
+                      ~/.local/bin
 
 Environment: FRX_VERSION, FRX_INSTALL_DIR, FRX_NO_MODIFY_PATH=1
 EOF
@@ -50,6 +57,15 @@ EOF
     *) err "unknown option: $1" ;;
   esac
 done
+
+# Absolute before anything records it. The directory is written into a shell
+# profile, and `export PATH="relbin:$PATH"` there resolves against whatever
+# directory each new shell happens to start in — which is almost never the one
+# the installer ran from.
+case "$INSTALL_DIR" in
+  /*) ;;
+  *) INSTALL_DIR="$(pwd)/$INSTALL_DIR" ;;
+esac
 
 # --- platform ---------------------------------------------------------------
 
@@ -69,6 +85,27 @@ case "$(uname -m)" in
   x86_64|amd64)  ARCH=x64 ;;
   *) err "unsupported architecture: $(uname -m)" ;;
 esac
+
+# The Linux binary links glibc — it is compiled in Dart's Debian image, and
+# `dart compile exe` has no static or musl target. On a musl system (Alpine, and
+# the slim CI images built on it) the loader it names does not exist, so it
+# installs, prints ✓, and then every run fails with `frx: not found` — about a
+# file that is plainly there. Refused here, before anything is downloaded.
+#
+# Two probes, because either can be absent: the musl loader under /lib is what
+# the binary would actually be missing the counterpart of, and `ldd --version`
+# names its libc (on stderr, with a nonzero exit, when it is musl's).
+is_musl() {
+  for loader in /lib/ld-musl-*; do
+    [ -e "$loader" ] && return 0
+  done
+  command -v ldd >/dev/null 2>&1 && ldd --version 2>&1 | grep -qi musl
+}
+
+if [ "$OS" = linux ] && is_musl; then
+  err "this system uses musl libc (Alpine?), and frx's Linux build needs glibc — it would install and then fail to start.
+  Use a glibc-based system or image (Debian, Ubuntu, Fedora, ...)."
+fi
 
 need curl
 need tar
@@ -101,9 +138,9 @@ VERSION="${VERSION#v}"
 
 ASSET="frx-$VERSION-$OS-$ARCH.tar.gz"
 # Overridable so the script can be pointed at an internal mirror of the release
-# assets — and so its own test can serve a synthetic release over localhost,
-# which is the only way to exercise the download, checksum and unpack path
-# without publishing something.
+# assets — and so its own test, tools/scripts/test/install_sh_test.sh, can serve
+# a synthetic release over localhost, which is the only way to exercise the
+# download, checksum and unpack path without publishing something.
 BASE="${FRX_DOWNLOAD_BASE:-https://github.com/$REPO/releases/download/v$VERSION}"
 
 # --- download & verify ------------------------------------------------------
@@ -136,6 +173,8 @@ tar -xzf "$TMP/$ASSET" -C "$TMP"
 [ -f "$TMP/frx" ] || err "the archive did not contain 'frx'"
 
 mkdir -p "$INSTALL_DIR"
+# `./bin` and `../x` made plain — the path is printed and written to a profile.
+INSTALL_DIR="$(CDPATH='' cd -- "$INSTALL_DIR" && pwd)"
 chmod 755 "$TMP/frx"
 # `mv` over a running binary fails on some filesystems and, worse, an in-place
 # overwrite corrupts a process that is mid-read. Replacing the directory entry
@@ -158,6 +197,43 @@ on_path() {
   case ":$PATH:" in *":$INSTALL_DIR:"*) return 0 ;; *) return 1 ;; esac
 }
 
+# A link in ~/.local/bin, when PATH already has that directory.
+#
+# The profile line below reaches the shells a person types in, and nothing else:
+# zsh reads .zshrc only when interactive, and most .bashrc files return early
+# when the shell is not. An editor started from the desktop, or an agent running
+# `sh -c 'frx …'`, gets `frx: not found` on a machine where every terminal finds
+# it. ~/.local/bin is where such programs do look, on a machine that uses it.
+#
+# A link and not a second copy: `frx upgrade` replaces the file the link names
+# (`Platform.resolvedExecutable` is past the link), so the two cannot come apart.
+# Whatever else is called `frx` there is somebody's choice, and stays.
+link_into_local_bin() {
+  local_bin="$HOME/.local/bin"
+  link="$local_bin/frx"
+  case ":$PATH:" in *":$local_bin:"*) ;; *) return 0 ;; esac
+  if [ "$INSTALL_DIR" = "$local_bin" ]; then return 0; fi
+  if [ -L "$link" ] && [ "$(readlink "$link")" = "$INSTALL_DIR/frx" ]; then
+    return 0
+  fi
+  if [ -e "$link" ]; then
+    say "  ! $link is another frx — left as it is"
+    return 0
+  fi
+  # Asked rather than left to `set -e`: the binary is in place by now, and a
+  # ~/.local/bin that cannot be written to (a dotfile manager's, a read-only
+  # one) would end the script before the profile line that makes up for it.
+  # `-f` for a link whose target is gone: `-e` above does not see one.
+  if mkdir -p "$local_bin" 2>/dev/null \
+    && ln -sf "$INSTALL_DIR/frx" "$link" 2>/dev/null; then
+    say "  → linked from $link"
+  else
+    say "  ! could not link $link — only shells that read your profile will find frx"
+  fi
+}
+
+if [ "$MODIFY_PATH" = 1 ]; then link_into_local_bin; fi
+
 # The login shell's name, or empty.
 #
 # `${SHELL:-}` and not `$SHELL`, because `set -u` turns an unset one into a fatal
@@ -171,11 +247,39 @@ shell_name() {
   printf '%s' "${name##*/}"
 }
 
+# The one file this user's shell reads at startup, and the only file the
+# installer writes to.
+#
+# bash is the case with a wrong answer in each direction. It reads .bashrc only
+# in an interactive shell that is *not* a login shell, and in a login shell
+# reads the first of .bash_profile, .bash_login and .profile that exists — that
+# one alone. So:
+#   - macOS: Terminal.app and iTerm open login shells, which never read .bashrc.
+#     A line there is a line nobody runs.
+#   - Linux: terminals open non-login shells, which read .bashrc; the
+#     distributions' login files source it. Without a .bashrc, the login file
+#     bash already reads — and never a new .bash_profile, which would take
+#     precedence over the user's .profile and silently drop every PATH entry in
+#     it.
+# Either way a login file is created only when there is none at all: the
+# platform's own default, .bash_profile on macOS, .profile elsewhere.
 profile_for_shell() {
   case "$(shell_name)" in
     zsh)  printf '%s' "${ZDOTDIR:-$HOME}/.zshrc" ;;
-    bash) [ -f "$HOME/.bashrc" ] && printf '%s' "$HOME/.bashrc" || printf '%s' "$HOME/.bash_profile" ;;
     fish) printf '%s' "$HOME/.config/fish/config.fish" ;;
+    bash)
+      if [ "$OS" = linux ] && [ -f "$HOME/.bashrc" ]; then
+        printf '%s' "$HOME/.bashrc"
+        return
+      fi
+      for login in .bash_profile .bash_login .profile; do
+        [ -f "$HOME/$login" ] && { printf '%s' "$HOME/$login"; return; }
+      done
+      if [ "$OS" = macos ]; then
+        printf '%s' "$HOME/.bash_profile"
+      else
+        printf '%s' "$HOME/.profile"
+      fi ;;
     *)    printf '%s' "$HOME/.profile" ;;
   esac
 }
@@ -216,55 +320,6 @@ else
     say ''
     say "✓ frx $VERSION installed — open a new terminal, or: $(export_line)"
   fi
-fi
-
-# --- Completions ------------------------------------------------------------
-#
-# `frx completions <shell>` prints the script; this wires it in, because a
-# completion script nobody sources completes nothing. Under the same flag as
-# the PATH edit — both are "touch my shell profile" — and idempotent by its own
-# marker, so re-running the installer to upgrade adds nothing twice, and an
-# install that predates this block gains it on the next run.
-
-# The line a profile runs to load the script, for the shells frx has one for.
-# `eval` rather than `source <(…)`: process substitution is bash and zsh only,
-# and `eval` reads the same in both. Guarded on `command -v` so a profile
-# outlives an uninstall without printing an error at every new shell.
-completion_line() {
-  # shellcheck disable=SC2016  # `$(frx …)` is meant to stay literal: it runs in
-  # the profile, not here.
-  case "$(shell_name)" in
-    zsh)  printf 'command -v frx >/dev/null 2>&1 && eval "$(frx completions zsh)"' ;;
-    bash) printf 'command -v frx >/dev/null 2>&1 && eval "$(frx completions bash)"' ;;
-    *)    printf '' ;;
-  esac
-}
-
-if [ "$MODIFY_PATH" = 1 ]; then
-  case "$(shell_name)" in
-    fish)
-      # fish loads completions from a directory, by name — no profile line.
-      fish_dir="${XDG_CONFIG_HOME:-$HOME/.config}/fish/completions"
-      mkdir -p "$fish_dir"
-      if "$INSTALL_DIR/frx" completions fish > "$fish_dir/frx.fish" 2>/dev/null; then
-        say "  → completions in $fish_dir/frx.fish"
-      fi
-      ;;
-    zsh|bash)
-      profile="$(profile_for_shell)"
-      if [ -f "$profile" ] && grep -q '# frx completions' "$profile" 2>/dev/null; then
-        :
-      else
-        mkdir -p "$(dirname "$profile")"
-        {
-          printf '\n# frx completions\n'
-          completion_line
-          printf '\n'
-        } >> "$profile"
-        say "  → completions in $profile"
-      fi
-      ;;
-  esac
 fi
 
 say ''

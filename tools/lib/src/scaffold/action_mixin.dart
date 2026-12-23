@@ -140,8 +140,7 @@ enum ActionMixin {
     'UnlimitedRetryCheckInternet',
     'Retry forever, treating offline as a failure to retry',
     knobs: {'initialDelay', 'multiplier', 'maxDelay', 'maxDelayNoInternet'},
-    overrideBlock:
-        '  // TODO(frx): tune initialDelay / multiplier / maxDelay / maxDelayNoInternet.\n',
+    overrideBlock: '  // TODO(frx): tune initialDelay / multiplier / maxDelay / maxDelayNoInternet.\n',
   );
 
   const ActionMixin(
@@ -163,9 +162,9 @@ enum ActionMixin {
 
   /// One line on what it does, for a picker or `--help`.
   ///
-  /// Here rather than in each consumer: the CLI's `allowedHelp`, the editor's
-  /// multi-select and the wizard all showed their own hand-typed copy, and two
-  /// of the three had drifted to eight of the ten mixins.
+  /// Here rather than in each consumer: the CLI's `allowedHelp` and the
+  /// editor's multi-select showed their own hand-typed copies, and one had
+  /// drifted to eight of the ten mixins.
   final String summary;
 
   /// A mixin this one is declared `on` — must be present and precede it.
@@ -192,9 +191,9 @@ enum ActionMixin {
   ///
   /// Dart calls one `after()` per class — the last mixin's. One of these placed
   /// last therefore ends the chain, and every earlier mixin's cleanup is simply
-  /// never run. That is not a hazard the analyzer can see: through async_redux
-  /// 28.1, `with WaitingAction, NonReentrant` compiled, analyzed clean, and
-  /// left the wait barrier raised for the rest of the session.
+  /// never run. That is not a hazard the analyzer can see: with one after
+  /// `WaitingAction`, the file is clean and the wait barrier stays raised for
+  /// the rest of the session. None that async_redux ships today does this.
   ///
   /// So it is data, in the catalogue, next to [implies] and [exclusiveGroups] —
   /// the two other facts frx transcribes from async_redux. It is why `action`

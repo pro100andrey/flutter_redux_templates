@@ -5,12 +5,18 @@ import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:tools/src/ast/source_index.dart';
 import 'package:tools/src/command_runner.dart';
+import 'package:tools/src/commands/add_model_command.dart';
 import 'package:tools/src/commands/writing_command.dart';
+import 'package:tools/src/engine/apply.dart';
 import 'package:tools/src/engine/build_step.dart';
 import 'package:tools/src/engine/changeset.dart';
-import 'package:tools/src/refusal.dart';
+import 'package:tools/src/engine/transaction.dart';
+import 'package:tools/src/engine/write_path.dart';
 import 'package:tools/src/util/console.dart';
+import 'package:tools/src/util/exit_codes.dart';
+import 'package:tools/src/util/refusal.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
 
 import 'support/fixture.dart';
@@ -20,7 +26,7 @@ import 'support/in_process.dart';
 ///
 /// Exercised through a command built on it, not in isolation: the thing worth
 /// pinning is what a *command* gets for free — the flags it did not declare,
-/// the tail it did not write, and the batch seam it does not know about.
+/// the tail it did not write.
 void main() {
   late Fixture fx;
   setUp(() => fx = Fixture.create());
@@ -101,6 +107,44 @@ void main() {
       );
     });
 
+    test("a --force of the command's own is not an overwrite", () async {
+      // `add-field --force` retypes a field: the collision guard must not read
+      // the flag by name and take it for "overwrite".
+      File(p.join(fx.root.path, 'probe.txt')).writeAsStringSync('mine\n');
+      final res = await run(_OwnForce(), ['--force']);
+      expect(res.exitCode, 70);
+      expect(res.stderr, contains('already exists'));
+      expect(
+        res.stderr,
+        isNot(contains(kOverwriteHint)),
+        reason: 'the only --force it takes is not the remedy',
+      );
+      expect(
+        File(p.join(fx.root.path, 'probe.txt')).readAsStringSync(),
+        'mine\n',
+      );
+    });
+
+    test('a destructive command previews unless told to --apply', () async {
+      final probe = File(p.join(fx.root.path, 'probe.txt'));
+      final preview = await run(_Destructive(), []);
+      expect(preview.exitCode, 0);
+      expect(preview.stdout, contains('re-run with --apply'));
+      expect(probe.existsSync(), isFalse);
+
+      expect((await run(_Destructive(), ['--apply'])).exitCode, 0);
+      expect(probe.existsSync(), isTrue);
+    });
+
+    test('a destructive command takes no --force', () async {
+      final probe = File(p.join(fx.root.path, 'probe.txt'));
+      for (final flag in ['--force', '-f']) {
+        final res = await run(_Destructive(), [flag]);
+        expect(res.exitCode, 64, reason: flag);
+        expect(probe.existsSync(), isFalse, reason: flag);
+      }
+    });
+
     test('--json emits the changeset and nothing else', () async {
       final res = await run(_Probe(), ['--json']);
       final json = jsonDecode(res.stdout) as Map<String, dynamic>;
@@ -125,6 +169,97 @@ void main() {
     });
   });
 
+  group('the collision guard', () {
+    File probe() => File(p.join(fx.root.path, 'probe.txt'));
+
+    test('a target that is not UTF-8 is a collision, not a crash', () async {
+      // The report read every overwrite target as text before the guard ran,
+      // so a Latin-1 byte was an uncaught FileSystemException and exit 255.
+      probe().writeAsBytesSync([0x2f, 0x2f, 0x20, 0xe9, 0x0a]);
+      final res = await run(_Probe(), []);
+      expect(res.exitCode, exitFailure, reason: res.stderr);
+      expect(res.stderr, contains('probe.txt already exists.'));
+      expect(res.stderr, contains(kOverwriteHint));
+      expect(probe().readAsBytesSync(), [0x2f, 0x2f, 0x20, 0xe9, 0x0a]);
+    });
+
+    test('--force replaces it, and the result does not pretend to diff '
+        'text it could not read', () async {
+      probe().writeAsBytesSync([0xe9, 0x0a]);
+      final res = await run(_Probe(), ['--force', '--json']);
+      expect(res.exitCode, 0, reason: res.stderr);
+      final change =
+          ((jsonDecode(res.stdout) as Map)['changes'] as List).single as Map;
+      expect(change['op'], 'overwrite');
+      expect(change['diff'], contains('Binary files'));
+      expect(probe().readAsStringSync(), 'written by the probe');
+    });
+
+    group('in a preview, as in the run it previews', () {
+      // The guard ran only when writing, so a preview showed a plan the run
+      // then refused — and a move onto a file already there showed as a plain
+      // move, with nothing said about how to get past it.
+      test('a blocked overwrite is marked, and refused the same way', () async {
+        probe().writeAsStringSync('mine\n');
+        final res = await run(_Probe(), ['--dry-run']);
+        expect(res.exitCode, exitFailure);
+        expect(res.stdout, contains('probe.txt  ✗ already exists'));
+        expect(res.stdout, isNot(contains('nothing written')));
+        expect(res.stderr, contains('probe.txt already exists.'));
+        expect(res.stderr, contains(kOverwriteHint));
+      });
+
+      test('--force makes it a previewed overwrite', () async {
+        probe().writeAsStringSync('mine\n');
+        final res = await run(_Probe(), ['--dry-run', '--force']);
+        expect(res.exitCode, 0, reason: res.stderr);
+        expect(res.stdout, contains('overwrite'));
+        expect(res.stdout, isNot(contains('✗')));
+      });
+
+      test('a machine preview refuses with nothing on stdout', () async {
+        probe().writeAsStringSync('mine\n');
+        final res = await run(_Probe(), ['--dry-run', '--json']);
+        expect(res.exitCode, exitFailure);
+        expect(res.stdout, isEmpty);
+        expect(res.stderr, contains(kOverwriteHint));
+      });
+
+      test('a move onto a file already there names the remedy', () async {
+        File(p.join(fx.root.path, 'from.txt')).writeAsStringSync('moved\n');
+        File(p.join(fx.root.path, 'to.txt')).writeAsStringSync('mine\n');
+        final preview = await run(_Mover(), []);
+        final applied = await run(_Mover(), ['--apply']);
+
+        for (final res in [preview, applied]) {
+          expect(res.exitCode, exitFailure);
+          expect(
+            res.stderr,
+            contains('to.txt already exists. Move it away or remove it first.'),
+          );
+          expect(res.stderr, isNot(contains('--force')), reason: 'not taken');
+        }
+        expect(
+          preview.stdout,
+          matches(
+            RegExp(r'from\.txt → \S*to\.txt  ✗ destination already exists'),
+          ),
+        );
+        expect(
+          File(p.join(fx.root.path, 'to.txt')).readAsStringSync(),
+          'mine\n',
+        );
+      });
+
+      test('so does a move whose source is gone', () async {
+        final res = await run(_Mover(), []);
+        expect(res.exitCode, exitFailure);
+        expect(res.stdout, contains('✗ source does not exist'));
+        expect(res.stderr, contains('from.txt does not exist.'));
+      });
+    });
+  });
+
   group('the plan, without applying it', () {
     // The payoff of handing a plan back rather than performing it: what a
     // command decided is readable without a process, a workspace teardown or a
@@ -146,6 +281,57 @@ void main() {
         throwsA(isA<FrxRefusal>()),
       );
     });
+
+    test('is made against one snapshot of the sources', () async {
+      // Outside a scope `sourceIndex` is a fresh index per lookup, so a plan
+      // that asked twice parsed twice. Each command wrapped itself, or not.
+      final probe = _Snapshots();
+      expect((await run(probe, [])).exitCode, 0);
+      expect(probe.oneIndex, isTrue);
+    });
+
+    test('a real command plans from the results it is handed', () async {
+      // The name helpers read `argResults`, which only a runner sets, so no
+      // real command's plan could be asked for this way.
+      final command = AddModelCommand();
+      final plan = await command.planFor(
+        FrxWorkspace(fx.root),
+        command.argParser.parse(['money']),
+      );
+      expect(plan.header, contains('Money'));
+      expect(
+        plan.changes.changes.map((c) => p.basename(c.path)),
+        contains('money.dart'),
+      );
+    });
+
+    test('and a usage error in them is one, runner or not', () {
+      final command = AddModelCommand();
+      expect(
+        () => command.planFor(
+          FrxWorkspace(fx.root),
+          command.argParser.parse([]),
+        ),
+        throwsA(isA<UsageException>()),
+      );
+    });
+  });
+
+  group('the command line, before the workspace', () {
+    test('a missing name is a usage error even outside a project', () async {
+      // Locating the workspace came first, so the answer to a mistyped command
+      // line was "no monorepo root" and exit 70 — about the directory rather
+      // than the typing.
+      final nowhere = Directory.systemTemp.createTempSync('frx_nowhere_');
+      addTearDown(() => nowhere.deleteSync(recursive: true));
+      final captured = CapturedConsole();
+      final code = await withConsole(
+        captured,
+        () => FrxRunner().runFrx(['add-model', '--root', nowhere.path]),
+      );
+      expect(code, exitUsage, reason: captured.errors);
+      expect(captured.errors, contains('<name>'));
+    });
   });
 
   group('refusing', () {
@@ -157,42 +343,29 @@ void main() {
     });
   });
 
-  group('inside a batch', () {
-    test('the write stages into the enclosing transaction, undoably', () async {
-      final transaction = WriteTransaction();
-      final file = File(p.join(fx.root.path, 'probe.txt'));
-
-      await withTransaction(transaction, () => run(_Probe(), []));
-      expect(file.existsSync(), isTrue);
-      expect(transaction.written, contains(file.path));
-      // The per-intent report the batch merges into one.
-      expect(transaction.reports, hasLength(1));
-
-      // A batch fails or lands as one: intent five failing takes the first four
-      // back with it.
-      transaction.rollback();
-      expect(file.existsSync(), isFalse);
-    });
-
-    test('the codegen step is handed over rather than run', () async {
-      final transaction = WriteTransaction();
-      await withTransaction(transaction, () => run(_Codegen(), []));
-      // Codegen is outside the transaction and runs once after it, not once
-      // per intent.
-      expect(transaction.buildSteps, hasLength(1));
-      transaction.rollback();
-    });
-
+  group('after the write', () {
     test(
-      'the report goes to the transaction, for the batch to merge',
+      'format, refresh, the after-step, then the build',
       () async {
-        // Narration is silenced by the batch's own `withConsole`, not here;
-        // what the base owes the transaction is the per-intent report it merges
-        // into one.
-        final transaction = WriteTransaction();
-        await withTransaction(transaction, () => run(_Probe(), ['--json']));
-        expect(transaction.reports, hasLength(1));
-        transaction.rollback();
+        final order = <String>[];
+        final transaction = WriteTransaction()
+          ..stage(
+            Changeset([WriteFile(p.join(fx.root.path, 'gen.txt'), 'x\n')]),
+          );
+        final captured = CapturedConsole();
+        await withConsole(
+          captured,
+          () => settle(
+            transaction,
+            format: false,
+            refresh: ({required report}) => order.add('refresh'),
+            afterApply: () async => order.add('after'),
+            beforeBuild: () => order.add('announce'),
+            build: BuildStep.build(fx.root.path, nextHint: 'generate code'),
+          ),
+        );
+        expect(order, ['refresh', 'after', 'announce']);
+        expect(captured.output, contains('Next: generate code'));
       },
     );
   });
@@ -208,6 +381,9 @@ class _Probe extends WritingCommand {
 
   @override
   String get description => 'Writes a probe file.';
+
+  @override
+  List<String> get positionals => const [];
 
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async =>
@@ -232,6 +408,9 @@ class _Codegen extends WritingCommand {
   String get description => 'Writes a file that needs generating.';
 
   @override
+  List<String> get positionals => const [];
+
+  @override
   WriteFlags get flags => const WriteFlags(buildRunner: true);
 
   @override
@@ -240,11 +419,75 @@ class _Codegen extends WritingCommand {
     return WritePlan(
       changes: Changeset([WriteFile(target, '// needs generating\n')]),
       header: 'Codegen "thing"',
-      build: (written) => BuildStep.build(
-        FrxWorkspace.packageRootOf(written.first),
+      build: BuildStep.build(
+        FrxWorkspace.packageRootOf(target),
         nextHint: 'generate code',
       ),
     );
+  }
+}
+
+/// Writes the probe file, and takes a `--force` that means something else —
+/// as `add-field`'s does.
+class _OwnForce extends _Probe {
+  @override
+  String get name => 'own-force';
+
+  @override
+  WriteFlags get flags => const WriteFlags(force: false);
+
+  @override
+  void describeArgs(ArgParser parser) =>
+      parser.addFlag('force', negatable: false, help: 'Not an overwrite.');
+}
+
+/// Writes the probe file only when told to `--apply`, as `remove` does.
+class _Destructive extends _Probe {
+  @override
+  String get name => 'destructive';
+
+  @override
+  WriteFlags get flags => const WriteFlags.destructive(applies: 'the probe');
+}
+
+/// Moves `from.txt` to `to.txt` on `--apply`, as `rename` moves a page.
+class _Mover extends WritingCommand {
+  @override
+  String get name => 'mover';
+
+  @override
+  String get description => 'Moves a file.';
+
+  @override
+  List<String> get positionals => const [];
+
+  @override
+  WriteFlags get flags => const WriteFlags.destructive(applies: 'the move');
+
+  @override
+  Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async =>
+      WritePlan(
+        changes: Changeset([
+          MoveFile(
+            from: p.join(repo.root.path, 'from.txt'),
+            path: p.join(repo.root.path, 'to.txt'),
+          ),
+        ]),
+        header: 'Move "thing"',
+      );
+}
+
+/// Records whether its plan saw one source index throughout.
+class _Snapshots extends _Probe {
+  bool? oneIndex;
+
+  @override
+  String get name => 'snapshots';
+
+  @override
+  Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
+    oneIndex = identical(sourceIndex, sourceIndex);
+    return WritePlan(changes: Changeset(), header: 'Snapshots');
   }
 }
 
@@ -255,6 +498,9 @@ class _Refuses extends WritingCommand {
 
   @override
   String get description => 'Always refuses.';
+
+  @override
+  List<String> get positionals => const [];
 
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async =>

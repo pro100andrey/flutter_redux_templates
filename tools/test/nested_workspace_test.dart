@@ -2,8 +2,10 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:tools/src/refusal.dart';
+import 'package:tools/src/util/refusal.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
+
+import 'support/temp_tree.dart';
 
 /// Finding the project when it is not the repository.
 ///
@@ -14,47 +16,40 @@ import 'package:tools/src/workspace/frx_workspace.dart';
 /// the outer root failed with "run this from inside the monorepo" while the
 /// project was one directory down.
 void main() {
-  late Directory tmp;
-
-  setUp(() => tmp = Directory.systemTemp.createTempSync('frx_nested_'));
-  tearDown(() => tmp.deleteSync(recursive: true));
+  late TempTree tree;
+  setUp(() => tree = TempTree('frx_nested_'));
 
   const marker = 'app/lib/navigation/app_router.dart';
 
   /// Make the origin look like a checkout, which is what the downward search
   /// requires before it will run at all.
-  void repo() =>
-      File(p.join(tmp.path, 'pubspec.yaml')).writeAsStringSync('name: outer\n');
+  void repo() => tree.put('pubspec.yaml', 'name: outer\n');
 
-  void project(String at) {
-    File(p.join(tmp.path, at, marker))
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync('class AppRouter {}\n');
-  }
+  void project(String at) => tree.put('$at/$marker', 'class AppRouter {}\n');
 
   Directory locate(String from) => walkUpForMarker(
-    p.join(tmp.path, from),
+    p.join(tree.root.path, from),
     marker,
     (origin) => 'nothing at $origin',
   );
 
   test('the project at the origin is found without searching', () {
     project('.');
-    expect(locate('.').path, tmp.path);
+    expect(locate('.').path, tree.root.path);
   });
 
   test('walking up still wins from inside the project', () {
     project('.');
     Directory(
-      p.join(tmp.path, 'business/lib/redux'),
+      p.join(tree.root.path, 'business/lib/redux'),
     ).createSync(recursive: true);
-    expect(locate('business/lib/redux').path, tmp.path);
+    expect(locate('business/lib/redux').path, tree.root.path);
   });
 
   test('a project one level down is found from the outer root', () {
     repo();
     project('apps/tm_console');
-    expect(locate('.').path, p.join(tmp.path, 'apps', 'tm_console'));
+    expect(locate('.').path, p.join(tree.root.path, 'apps', 'tm_console'));
   });
 
   test('two projects below are refused, and both are named', () {
@@ -80,7 +75,7 @@ void main() {
   test('naming one of two resolves it', () {
     project('apps/one');
     project('apps/two');
-    expect(locate('apps/two').path, p.join(tmp.path, 'apps', 'two'));
+    expect(locate('apps/two').path, p.join(tree.root.path, 'apps', 'two'));
   });
 
   test('a project is not descended into', () {
@@ -89,13 +84,13 @@ void main() {
     repo();
     project('apps/tm_console');
     project('apps/tm_console/example');
-    expect(locate('.').path, p.join(tmp.path, 'apps', 'tm_console'));
+    expect(locate('.').path, p.join(tree.root.path, 'apps', 'tm_console'));
   });
 
   test('nothing anywhere keeps the caller’s own message', () {
     // The search adds a case; it does not take over the reporting. A project
     // that simply is not there still says what was looked for.
-    Directory(p.join(tmp.path, 'empty')).createSync();
+    Directory(p.join(tree.root.path, 'empty')).createSync();
     expect(
       () => locate('empty'),
       throwsA(
@@ -131,14 +126,14 @@ void main() {
   test('a pubspec at the origin is enough to look', () {
     repo();
     project('apps/tm_console');
-    expect(locate('.').path, p.join(tmp.path, 'apps', 'tm_console'));
+    expect(locate('.').path, p.join(tree.root.path, 'apps', 'tm_console'));
   });
 
   test('a .git at the origin is enough to look', () {
     // `bloom` has both; a checkout that vendors no root pubspec has only this.
-    Directory(p.join(tmp.path, '.git')).createSync();
+    Directory(p.join(tree.root.path, '.git')).createSync();
     project('apps/tm_console');
-    expect(locate('.').path, p.join(tmp.path, 'apps', 'tm_console'));
+    expect(locate('.').path, p.join(tree.root.path, 'apps', 'tm_console'));
   });
 
   test('the search stops before it becomes a full-disk walk', () {

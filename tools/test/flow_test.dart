@@ -807,6 +807,32 @@ void main() {
       final flow = _read();
       expect(flow.actions.keys, isNot(contains('GoAction.push')));
     });
+
+    test('follows a package: import by the package, not the folder', () {
+      // The folder is `business` and the package is whatever its pubspec
+      // says. Read as `<root>/<package>/lib`, a renamed package pointed every
+      // import at a folder that is not there, and each action it reached was
+      // drawn as one that writes nothing.
+      final ws = _workspace();
+      File(
+        p.join(ws.root.path, 'business', 'pubspec.yaml'),
+      ).writeAsStringSync('name: acme_business\n');
+      ws.connector.writeAsStringSync(
+        ws.connector.readAsStringSync().replaceAll(
+          'package:business/',
+          'package:acme_business/',
+        ),
+      );
+
+      final flow = FlowReader(FrxWorkspace.locate(startDir: ws.root.path)).read(
+        connectorFile: ws.connector,
+        page: 'registration',
+        connectorClass: 'RegistrationPageConnector',
+        pageClass: 'RegistrationPage',
+      );
+      expect(flow.actions['RegistrationAction']!.file, isNotNull);
+      expect(flow.actions['SetEmailAction']!.writesLabel, 'registration.email');
+    });
   });
 
   group('the dispatches an action makes', () {
@@ -822,8 +848,14 @@ void main() {
             ..parent.createSync(recursive: true)
             ..writeAsStringSync(source);
       return FlowReader(
-        FrxWorkspace.locate(startDir: root.path),
-      ).readAction(file).dispatches.map((d) => d.target).toList();
+            FrxWorkspace.locate(startDir: root.path),
+          )
+          .readActionsWithImports(file)
+          .infos
+          .first
+          .dispatches
+          .map((d) => d.target)
+          .toList();
     }
 
     test('from the reducer', () {
@@ -910,7 +942,7 @@ class CConnector extends StatelessWidget {
 ''');
       final read = FlowReader(
         FrxWorkspace.locate(startDir: root.path),
-      ).readDispatches(file);
+      ).dispatchesIn(file);
 
       expect(read.steps.map((s) => s.target), ['EscapeAction']);
     });
@@ -935,7 +967,7 @@ class SomeAction extends Action {
 ''');
       return FlowReader(
         FrxWorkspace.locate(startDir: root.path),
-      ).readAction(file).writesLabel;
+      ).readActionsWithImports(file).infos.first.writesLabel;
     }
 
     // freezed puts the substate name in a different place in each shape, and
@@ -1035,21 +1067,6 @@ class SomeAction extends Action {
   });
 
   group('a push with arguments', () {
-    /// The dispatch steps a connector-shaped source yields.
-    List<DispatchStep> stepsOf(String body) {
-      final root = Directory.systemTemp.createTempSync('frx_flow_args_');
-      addTearDown(() => root.deleteSync(recursive: true));
-      File(p.join(root.path, 'app/lib/navigation/app_router.dart'))
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync('class AppRouter {}');
-      final file = File(p.join(root.path, 'app/lib/connectors/c.dart'))
-        ..parent.createSync(recursive: true)
-        ..writeAsStringSync(body);
-      return FlowReader(
-        FrxWorkspace.locate(startDir: root.path),
-      ).readDispatches(file).steps;
-    }
-
     test('carries what was handed to the route, not just its type', () {
       final steps = stepsOf('''
 class _Factory extends VmFactory<AppState, CatalogPageConnector, _Vm> {
@@ -1087,4 +1104,134 @@ class _Factory {
       expect(steps.single.routeArgs, isNull);
     });
   });
+
+  group('the action a dispatch means', () {
+    // Resolved the way the graph resolves it — the imported file, the
+    // dispatcher's own file, then a name only one substate declares — so the
+    // two cannot disagree about which action a page dispatches.
+    PageFlow read(String connector) {
+      final root = Directory.systemTemp.createTempSync('frx_flow_resolve_');
+      addTearDown(() => root.deleteSync(recursive: true));
+      void put(String rel, String content) => File(p.join(root.path, rel))
+        ..parent.createSync(recursive: true)
+        ..writeAsStringSync(content);
+      put('app/lib/navigation/app_router.dart', '// router\n');
+      put('business/lib/redux/todos/actions/add_todo_action.dart', '''
+class AddTodoAction extends Action with WaitingAction {
+  @override
+  AppState reduce() => state.copyWith.todos(draft: null);
+}
+
+// Not action-shaped by name or by its direct base.
+class ClearTodos extends TodoStep {}
+''');
+      put('business/lib/redux/todos/actions/lonely_action.dart', '''
+class LonelyAction extends Action {
+  @override
+  AppState reduce() => state.copyWith.todos(lonely: true);
+}
+''');
+      final file =
+          File(p.join(root.path, 'app/lib/connectors/t_connector.dart'))
+            ..parent.createSync(recursive: true)
+            ..writeAsStringSync(connector);
+      return FlowReader(FrxWorkspace.locate(startDir: root.path)).read(
+        connectorFile: file,
+        page: 't',
+        connectorClass: 'TConnector',
+        pageClass: 'TPage',
+      );
+    }
+
+    test("is never the file's main action standing in for another", () {
+      final flow = read('''
+import 'package:business/redux/todos/actions/add_todo_action.dart';
+class _Factory {
+  _Vm fromStore() => _Vm(onClear: () => dispatch(ClearTodos()));
+}
+''');
+      final info = flow.actions['ClearTodos']!;
+      expect(info.className, 'ClearTodos');
+      expect(info.mixins, isEmpty);
+      expect(info.writes, isEmpty);
+    });
+
+    test('is found by a name only one substate declares', () {
+      final flow = read('''
+class _Factory {
+  _Vm fromStore() => _Vm(onLonely: () => dispatch(LonelyAction()));
+}
+''');
+      expect(flow.actions['LonelyAction']!.writesLabel, 'todos.lonely');
+    });
+  });
+
+  group('what a dispatch constructs', () {
+    DispatchStep stepOf(String expression) =>
+        stepsOf('void f() => dispatch($expression);').single;
+
+    test('a class, by the name it is constructed under', () {
+      final step = stepOf('SaveAction()');
+      expect(step.className, 'SaveAction');
+      expect(step.constructor, isNull);
+      expect(step.opaque, isFalse);
+    });
+
+    test('a named constructor or a factory is still its class', () {
+      final step = stepOf('RefreshAction.forOperator(id)');
+      expect(step.className, 'RefreshAction');
+      expect(step.constructor, 'forOperator');
+      expect(step.target, 'RefreshAction.forOperator');
+    });
+
+    test('through an import prefix, the class and not the prefix', () {
+      for (final (expression, ctor) in [
+        ('a.SaveAction()', null),
+        ('a.SaveAction.named()', 'named'),
+        ('const a.SaveAction()', null),
+      ]) {
+        final step = stepOf(expression);
+        expect(step.className, 'SaveAction', reason: expression);
+        expect(step.constructor, ctor, reason: expression);
+        expect(step.opaque, isFalse, reason: expression);
+      }
+    });
+
+    test('a navigation is known by its class, prefixed or not', () {
+      for (final expression in ['GoAction.pop()', 'nav.GoAction.pop()']) {
+        final step = stepOf(expression);
+        expect(step.isNavigation, isTrue, reason: expression);
+        expect(step.navigationMethod, 'pop', reason: expression);
+      }
+    });
+
+    test('a call result is a value, not a class', () {
+      for (final expression in ['_build()', 'widget.make()', 'make(id)']) {
+        final step = stepOf(expression);
+        expect(step.opaque, isTrue, reason: expression);
+        expect(step.className, isNull, reason: expression);
+        expect(step.target, expression);
+      }
+    });
+
+    test('a private class is a class', () {
+      expect(stepOf('_Started()').className, '_Started');
+      expect(stepOf('_Started()').opaque, isFalse);
+    });
+  });
+}
+
+/// The dispatch steps a connector-shaped source yields.
+List<DispatchStep> stepsOf(String body) {
+  final root = Directory.systemTemp.createTempSync('frx_flow_args_');
+  addTearDown(() => root.deleteSync(recursive: true));
+  File(p.join(root.path, 'app/lib/navigation/app_router.dart'))
+    ..parent.createSync(recursive: true)
+    ..writeAsStringSync('class AppRouter {}');
+  final file = File(p.join(root.path, 'app/lib/connectors/c.dart'))
+    ..parent.createSync(recursive: true)
+    ..writeAsStringSync(body);
+  return FlowReader(
+    FrxWorkspace.locate(startDir: root.path),
+  ).dispatchesIn(file).steps;
 }

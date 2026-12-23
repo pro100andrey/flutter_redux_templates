@@ -1,87 +1,68 @@
-import { vscode, reset } from './helpers';
+import { reset, stub, vscode } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
-import frx = require('../src/frx');
+import resolve = require('../src/resolve');
+import project = require('../src/project');
 import queries = require('../src/queries');
 import ui = require('../src/ui');
+import feedback = require('../src/feedback');
+import type { AppGraph } from '../src/queries';
 
-/** Stub frx.run so list-substates / list-routes return the given payloads. */
-function stubList(map: Record<string, unknown>): void {
-  // Deliberately reaching past the types: the point is to replace the real
-  // export so the module under test sees the stub.
-  (frx as any).run = async (_inv: unknown, args: string[]) => ({
-    code: 0,
-    stdout: JSON.stringify(map[args[0]] ?? {}),
-    stderr: '',
-  });
+/** A graph holding [nodes], the rest empty — what the pickers read. */
+function graphOf(nodes: any[]): AppGraph {
+  return { nodes, edges: [], unresolved: [], orphans: [] };
 }
+
+const LOG_IN = { id: 'substate:logIn', kind: 'substate', name: 'logIn', type: 'LogInState', file: '/x' };
+/** async_redux's own slice: in AppState, with no folder of ours. */
+const WAIT = { id: 'substate:wait', kind: 'substate', name: 'wait', type: 'Wait' };
+const page = (name: string, path: string) => ({ id: `page:${name}`, kind: 'page', name, route: 'XRoute', path });
 
 test('pickSubstate: builds items, drops file-less wait, returns picked field', async () => {
   reset();
-  stubList({
-    'list-substates': {
-      substates: [
-        { field: 'logIn', type: 'LogInState', file: '/x' },
-        { field: 'wait', type: 'Wait', file: null },
-      ],
-    },
-  });
   vscode._quickPick = (items: any[]) => items[0];
-  const s = await ui.pickSubstate({} as any, '/r', 'T');
+  const s = await ui.pickSubstate(graphOf([LOG_IN, WAIT]), 'T');
   assert.deepStrictEqual(vscode._lastQuickPick!.items, [{ label: 'logIn', description: 'LogInState' }]);
   assert.strictEqual(vscode._lastQuickPick!.opts.matchOnDescription, true);
   assert.strictEqual(s, 'logIn');
 });
 
-test('pickSubstate: falls back to a free-text box when the list is empty', async () => {
-  reset();
-  stubList({ 'list-substates': { substates: [] } });
-  vscode._input = 'typedName';
-  const s = await ui.pickSubstate({} as any, '/r', 'T');
-  assert.strictEqual(vscode._lastQuickPick, null); // never offered a quick pick
-  assert.strictEqual(s, 'typedName');
+test('pickSubstate: falls back to a free-text box when there is nothing to list', async () => {
+  for (const graph of [graphOf([WAIT]), null]) {
+    reset();
+    vscode._input = 'typedName';
+    const s = await ui.pickSubstate(graph, 'T');
+    assert.strictEqual(vscode._lastQuickPick, null); // never offered a quick pick
+    assert.strictEqual(s, 'typedName');
+  }
 });
 
 test('pickSubstate: returns undefined when cancelled', async () => {
   reset();
-  stubList({ 'list-substates': { substates: [{ field: 'a', type: 'A', file: '/a' }] } });
   vscode._quickPick = undefined; // Esc
-  assert.strictEqual(await ui.pickSubstate({} as any, '/r', 'T'), undefined);
+  assert.strictEqual(await ui.pickSubstate(graphOf([LOG_IN]), 'T'), undefined);
 });
 
 test('pickArtifact: groups substates/pages with separators, returns { name, kind }', async () => {
   reset();
-  stubList({
-    'list-substates': { substates: [{ field: 'logIn', type: 'LogInState', file: '/x' }] },
-    'list-routes': {
-      routes: [
-        { route: 'LogInRoute', path: '/login', connector: '/c' },
-        { route: 'SplashRoute', path: '/splash', connector: '/s' },
-      ],
-    },
-  });
-  vscode._quickPick = (items: any[]) => items[3]; // the LogIn page row (after both separators)
-  const a = await ui.pickArtifact({} as any, '/r', 'T');
+  vscode._quickPick = (items: any[]) => items[3]; // the logIn page row (after both separators)
+  const a = await ui.pickArtifact(graphOf([LOG_IN, page('logIn', '/login'), page('splash', '/splash')]), 'T');
 
   assert.deepStrictEqual(vscode._lastQuickPick!.items, [
     { label: 'Substates', kind: -1 },
     { label: 'logIn', description: 'LogInState', frxKind: 'substate' },
     { label: 'Pages', kind: -1 },
-    { label: 'LogIn', description: '/login', frxKind: 'page' },
-    { label: 'Splash', description: '/splash', frxKind: 'page' },
+    { label: 'logIn', description: '/login', frxKind: 'page' },
+    { label: 'splash', description: '/splash', frxKind: 'page' },
   ]);
   // The artifact kind must NOT ride on `kind` — that's the reserved separator prop.
-  assert.deepStrictEqual(a, { name: 'LogIn', kind: 'page' });
+  assert.deepStrictEqual(a, { name: 'logIn', kind: 'page' });
 });
 
 test('pickArtifact: omits a group that has no rows', async () => {
   reset();
-  stubList({
-    'list-substates': { substates: [{ field: 'logIn', type: 'LogInState', file: '/x' }] },
-    'list-routes': { routes: [] },
-  });
   vscode._quickPick = (items: any[]) => items[1];
-  await ui.pickArtifact({} as any, '/r', 'T');
+  await ui.pickArtifact(graphOf([LOG_IN]), 'T');
   assert.deepStrictEqual(
     vscode._lastQuickPick!.items.map((i: any) => i.label),
     ['Substates', 'logIn'],
@@ -90,26 +71,36 @@ test('pickArtifact: omits a group that has no rows', async () => {
 
 test('pickArtifact: free-text fallback yields an unknown kind', async () => {
   reset();
-  stubList({ 'list-substates': { substates: [] }, 'list-routes': { routes: [] } });
   vscode._input = 'typedName';
-  assert.deepStrictEqual(await ui.pickArtifact({} as any, '/r', 'T'), { name: 'typedName', kind: undefined });
+  assert.deepStrictEqual(await ui.pickArtifact(graphOf([]), 'T'), { name: 'typedName', kind: undefined });
+});
+
+test('pickPage: an app with no pages says what that leaves the caller unable to do', async () => {
+  reset();
+  let warned = '';
+  stub(vscode.window, 'showWarningMessage', async (m: string) => void (warned = m));
+  assert.strictEqual(await ui.pickPage(graphOf([LOG_IN]), 'Navigate from', 'nothing to navigate between'), undefined);
+  // It said "nothing to diagram" to `add-nav` as well.
+  assert.strictEqual(warned, 'FRX: no routes found — nothing to navigate between.');
+});
+
+test('pickPage: the page nodes, by the name the CLI resolves', async () => {
+  reset();
+  vscode._quickPick = (items: any[]) => items[1];
+  const picked = await ui.pickPage(graphOf([LOG_IN, page('logIn', '/login'), page('home', '')]), 'T', 'x');
+  assert.deepStrictEqual(vscode._lastQuickPick!.items, [
+    { label: 'logIn', description: '/login' },
+    { label: 'home', description: 'XRoute' },
+  ]);
+  assert.strictEqual(picked, 'home');
 });
 
 /** Lets the event loop turn, the way a pause between two clicks does. */
 const tick = () => new Promise((r) => setImmediate(r));
 
-/** The real export, restored after a test that replaces it. */
-const realListMixins = queries.listMixins;
-
 /** Scripted `frx list-mixins --json`, in the shape the CLI emits. */
 function stubMixins(): void {
-  // Replacing a module export outlives the test that did it; `reset()` only
-  // restores the vscode stub, so a later test would run against this one and
-  // pass for the wrong reason.
-  test.afterEach(() => {
-    (queries as any).listMixins = realListMixins;
-  });
-  (queries as any).listMixins = async () => [
+  stub(queries, 'listMixins', async () => [
     { name: 'checkInternet', clause: 'CheckInternet', summary: 'connectivity', implies: null,
       conflictsWith: ['abortWhenNoInternet'] },
     { name: 'noDialog', clause: 'NoDialog', summary: 'no dialog', implies: 'checkInternet',
@@ -120,7 +111,7 @@ function stubMixins(): void {
       conflictsWith: ['debounce'] },
     { name: 'debounce', clause: 'Debounce', summary: 'debounce', implies: null,
       conflictsWith: ['retry'] },
-  ];
+  ]);
 }
 
 test('pickMixins: ticking one of a conflicting pair unticks the other', async () => {
@@ -219,9 +210,9 @@ test('pickMixins: a conflicting pair arriving at once does not survive', async (
 
 test('pickMixins: an unreadable catalogue is reported, not passed off as none', async () => {
   reset();
-  (queries as any).listMixins = async () => null;
+  stub(queries, 'listMixins', async () => null);
   let warned = '';
-  vscode.window.showWarningMessage = async (m: string) => ((warned = m), undefined);
+  stub(vscode.window, 'showWarningMessage', async (m: string) => ((warned = m), undefined));
   assert.deepStrictEqual(await ui.pickMixins({} as any, '/r', 'T'), []);
   // A `list-mixins` that refused `--root` looked exactly like skipping the
   // step; the only trace was in the output channel.
@@ -264,17 +255,15 @@ test('pickMixins: a pick survives the pause before the next click', async () => 
 test('resolveOrExplain: comes back null without waiting for the notification to be answered', async () => {
   reset();
   // The CI runner: no binary anywhere and no dart to `dart run` with.
-  const originalResolve = (frx as any).resolveFrx;
-  (frx as any).resolveFrx = async () => null;
+  stub(resolve, 'resolveFrx', async () => null);
   // A notification that offers buttons stays up until someone answers it, and
   // the promise behind it stays pending for as long as it does. Modelled as
   // never resolving, which is what a host with nobody at the keyboard is.
-  const originalError = vscode.window.showErrorMessage;
-  vscode.window.showErrorMessage = () => new Promise(() => {});
+  stub(vscode.window, 'showErrorMessage', () => new Promise(() => {}));
   let timer: NodeJS.Timeout | undefined;
   try {
     const outcome = await Promise.race([
-      ui.resolveOrExplain({} as any, '/r'),
+      project.resolveOrExplain({} as any, '/r'),
       new Promise((resolve) => (timer = setTimeout(() => resolve('still waiting'), 200))),
     ]);
     // Every command's promise held open until a click was how the integration
@@ -282,7 +271,79 @@ test('resolveOrExplain: comes back null without waiting for the notification to 
     assert.strictEqual(outcome, null);
   } finally {
     clearTimeout(timer);
-    vscode.window.showErrorMessage = originalError;
-    (frx as any).resolveFrx = originalResolve;
   }
+});
+
+test('reasonLines: a usage error is its reason, not the usage block after it', () => {
+  // A rename refused as ambiguous said only 'Run "frx help" to see global options.'
+  const stderr = [
+    '"registration" is both a substate and a page. Disambiguate with --kind substate|page.',
+    '',
+    'Usage: frx rename <old> <new> [arguments]',
+    '-h, --help    Print this usage information.',
+    '    --kind    Which artifact to rename.',
+    '',
+    'Run "frx help" to see global options.',
+    '',
+  ].join('\n');
+  assert.deepStrictEqual(feedback.reasonLines({ code: 64, stdout: '', stderr }), [
+    '"registration" is both a substate and a page. Disambiguate with --kind substate|page.',
+  ]);
+});
+
+test('reasonLines: any other failure keeps its lines, last the most telling', () => {
+  const stderr = '  applying…\n✗ Substate "cart" not found.\n';
+  assert.deepStrictEqual(feedback.reasonLines({ code: 70, stdout: '', stderr }), ['applying…', '✗ Substate "cart" not found.']);
+  assert.deepStrictEqual(feedback.reasonLines({ code: 70, stdout: 'only stdout\n', stderr: '' }), ['only stdout']);
+  assert.deepStrictEqual(feedback.reasonLines({ code: 1, stdout: '', stderr: '' }), []);
+});
+
+const KINDS = [{ label: 'sync' }, { label: 'async' }];
+const ask = (more?: { label: string }[], name?: string) =>
+  ui.askNameAndKind({ title: 'Add Action', placeHolder: 'fetchProfile', kinds: KINDS, more, name });
+
+test('askNameAndKind: a name and Enter answer both questions', async () => {
+  vscode._driveQuickPick = (qp: any) => {
+    qp.value = '  fetchProfile ';
+    qp.selectedItems = [qp.items[0]];
+    qp.accept();
+  };
+  const asked = await ask();
+  assert.deepStrictEqual([asked?.name, asked?.row.label], ['fetchProfile', 'sync'], 'the first kind is the default');
+  assert.ok(
+    vscode._lastCreatedQuickPick.items.every((r: any) => r.alwaysShow),
+    'what is typed is the name, not a filter over the kinds',
+  );
+});
+
+test('askNameAndKind: a name that cannot be used keeps the window, and says why', async () => {
+  const shown: string[][] = [];
+  vscode._driveQuickPick = (qp: any) => {
+    const press = () => {
+      qp.selectedItems = [qp.items[0]];
+      qp.accept();
+      shown.push(qp.items.map((r: any) => r.label));
+    };
+    press(); // nothing typed yet
+    qp.value = '--force';
+    press();
+    qp.value = 'fetchProfile';
+    press();
+  };
+  assert.strictEqual((await ask())?.name, 'fetchProfile');
+  assert.deepStrictEqual(shown[0], ['sync', 'async'], 'an empty name is not an answer');
+  assert.strictEqual(shown[1].length, 1);
+  assert.match(shown[1][0], /^\$\(error\) /);
+  assert.deepStrictEqual(shown[2], ['sync', 'async'], 'and the kinds are back once the name is good');
+});
+
+test('askNameAndKind: a row that changes the question needs no name, and keeps what was typed', async () => {
+  vscode._driveQuickPick = (qp: any) => {
+    qp.selectedItems = [qp.items.at(-1)];
+    qp.accept();
+  };
+  const asked = await ask([{ label: 'With mixins…' }], 'fetch');
+  assert.deepStrictEqual([asked?.name, asked?.row.label], ['fetch', 'With mixins…']);
+  vscode._driveQuickPick = (qp: any) => qp.hide();
+  assert.strictEqual(await ask(), undefined, 'Escape cancels');
 });

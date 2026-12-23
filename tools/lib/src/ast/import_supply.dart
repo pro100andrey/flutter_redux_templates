@@ -38,13 +38,13 @@ library;
 
 import 'dart:io';
 
-import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:path/path.dart' as p;
 
-import '../redux/ast_edit.dart';
+import 'ast_edit.dart';
 import 'directives.dart';
+import 'import_edits.dart';
 import 'library_resolver.dart';
 import 'source_index.dart';
 
@@ -71,7 +71,7 @@ import 'source_index.dart';
     return (source: source, changes: const []);
   }
 
-  final unit = parseString(content: source, throwIfDiagnostics: false).unit;
+  final unit = parseText(source);
   final imports = importsOf(unit);
   if (imports.isEmpty) {
     return (source: source, changes: const []);
@@ -85,7 +85,7 @@ import 'source_index.dart';
     return (source: source, changes: const []);
   }
 
-  final body = namesUsedIn(unit);
+  final body = _namesUsedIn(unit);
   final vanished = {...removedNames}..removeWhere(body.contains);
   if (vanished.isEmpty) {
     return (source: source, changes: const []);
@@ -159,7 +159,7 @@ import 'source_index.dart';
 ///
 /// The directives are skipped: an import naming what it shows is not a use of
 /// it.
-Set<String> namesUsedIn(CompilationUnit unit) {
+Set<String> _namesUsedIn(CompilationUnit unit) {
   final visitor = _UsedNameVisitor();
   for (final declaration in unit.declarations) {
     declaration.accept(visitor);
@@ -168,7 +168,7 @@ Set<String> namesUsedIn(CompilationUnit unit) {
   return visitor.names;
 }
 
-/// The names [node] names — [namesUsedIn] asked of one declaration, which is
+/// The names [node] names — [_namesUsedIn] asked of one declaration, which is
 /// how a caller says what its removal took away.
 Set<String> namesIn(AstNode node) {
   final visitor = _UsedNameVisitor();
@@ -237,7 +237,7 @@ class _Supply {
   /// what it exports, as far as that reaches. Null when a link in it cannot be
   /// read.
   ///
-  /// Parsed here, not through [sourceIndex]: the index keeps every tree it
+  /// Parsed here, not through `sourceIndex`: the index keeps every tree it
   /// parses for the run, and what this walks is the SDK and the pub cache —
   /// hundreds of libraries nothing else reads, whose trees held for the length
   /// of a `remove` quadruple its memory. Only the names are worth keeping, and
@@ -258,10 +258,7 @@ class _Supply {
       return const {};
     }
 
-    final unit = parseString(
-      content: file.readAsStringSync(),
-      throwIfDiagnostics: false,
-    ).unit;
+    final unit = parseText(file.readAsStringSync());
     final names = declaredNamesIn(unit);
 
     final from = p.dirname(path);

@@ -7,6 +7,7 @@ import '../routing/routes_source.dart';
 import '../scaffold/page_scaffold.dart';
 import '../scaffold/tabs_scaffold.dart';
 import '../workspace/frx_workspace.dart';
+import '../workspace/material_library.dart';
 import 'wiring.dart';
 import 'writing_command.dart';
 
@@ -43,38 +44,45 @@ class AddTabsCommand extends WritingCommand {
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
     // See [PageArtifact], which owns the stemming — the shell and each tab
     // take either spelling, and neither is stemmed here.
-    final typed = requireName();
+    final typed = requireName(results);
     final tabArgs = results['tab'] as List<String>;
     if (tabArgs.length < 2) {
       usageException('Provide at least two --tab options.');
     }
 
-    final tabs = requireCasings(tabArgs);
+    final tabs = requireCasings(tabArgs, what: 'tab');
 
     final source = RoutesSource.of(repo);
 
     final shell = PageArtifact(typed);
-    final name = shell.name;
     final shellRoute = shell.routeType;
     final shellPath = shell.defaultPath;
-    // The artifact's name, not the argument, for everything below: a tab named
-    // `BasketPage` was scaffolded as `class BasketPagePage` into
-    // `basket_page.dart`, with a connector importing a `basket_page_page.dart`
-    // nobody wrote — and `tab.words` gave it the path `basket-page` under a
-    // route named `BasketRoute`.
+    // The artifacts, not the arguments, for everything below — the scaffolders
+    // included, which take nothing else. A tab typed as `BasketPage` is the
+    // `Basket` page: its class, its file, its route and the shell's entry for
+    // it are all read off the one artifact, so none can be spelled from the
+    // raw name while another is spelled from the stem.
     final tabArtifacts = [for (final tab in tabs) PageArtifact(tab)];
+    _refuseRepeats(shell, tabArtifacts);
 
     // Files: a page + @RoutePage() connector per tab, plus the shell connector.
+    final pageMaterial = MaterialLibrary.of(repo.uiLib.parent);
+    final connectorMaterial = MaterialLibrary.of(repo.appLib.parent);
     final files = <String, String>{};
     for (final a in tabArtifacts) {
-      final scaffold = PageScaffold(a.name);
+      final scaffold = PageScaffold(
+        a,
+        pageMaterial: pageMaterial,
+        connectorMaterial: connectorMaterial,
+      );
       files[a.pageFile(source.pagesDir).path] = scaffold.page();
       files[a.connectorFile(source.connectorsDir).path] = scaffold.connector();
     }
     files[shell.connectorFile(source.connectorsDir).path] = TabsScaffold(
-      name,
-      tabs,
-    ).shell();
+      shell,
+      tabArtifacts,
+      material: connectorMaterial,
+    ).source();
 
     final wire = source.wireTabsRoute(
       shellRoute: shellRoute,
@@ -104,14 +112,36 @@ class AddTabsCommand extends WritingCommand {
         ...wiring.edits,
       ]),
       header:
-          'Tabs "${name.pascal}"  '
+          'Tabs "${shell.name.pascal}"  '
           '(route: $shellRoute, path: $shellPath, '
-          'tabs: ${tabs.map((t) => t.pascal).join(', ')})',
+          'tabs: ${tabArtifacts.map((t) => t.name.pascal).join(', ')})',
       narrate: wiring.narrate,
-      build: (_) => BuildStep.build(
+      build: BuildStep.build(
         source.appPackageRoot.path,
         nextHint: 'generate the route classes',
       ),
     );
+  }
+
+  /// Refuses a tab that is the shell or another tab, once stemmed.
+  ///
+  /// Each is a page with its own connector file, and the files are keyed by
+  /// path: a tab named like the shell had its connector replaced by the
+  /// shell's, which then listed its own route as one of its tabs and was
+  /// nested inside itself — clean to the analyzer and to `doctor`, broken the
+  /// first time it was pushed. Two tabs of one name are one page listed twice.
+  void _refuseRepeats(PageArtifact shell, List<PageArtifact> tabs) {
+    final seen = {shell.name.snake};
+    for (final tab in tabs) {
+      if (!seen.add(tab.name.snake)) {
+        usageException(
+          tab.name.snake == shell.name.snake
+              ? 'The tab "${tab.name.pascal}" is the shell itself. Give the '
+                    'shell and each tab its own name.'
+              : 'The tab "${tab.name.pascal}" is given twice. Give each tab '
+                    'its own name.',
+        );
+      }
+    }
   }
 }

@@ -4,10 +4,10 @@
 #   cd tools && dart run :xtask --list             what you can run, by who runs it
 #   cd tools && dart run :xtask check              what a person runs before calling work done
 #   cd tools && dart run :xtask install            frx on PATH + the extension
-#   cd tools && dart run :xtask version -- 0.3.7   bump the three declarations
+#   cd tools && dart run :xtask version -- 1.2.3   bump every file that carries it
 #
 # From `tools/`, because that is the package whose bin/xtask.dart carries the
-# verbs — the tasks below with real logic in them (a version bump across three
+# verbs — the tasks below with real logic in them (a version bump across six
 # files, a VS Code profile check). The file itself is found from there upwards,
 # and every `in:` is relative to where it lives: the repository root.
 #
@@ -39,6 +39,18 @@ gates:
   - ci-extension
   - release-cli
   - release-vsix
+
+sets:
+  # Written by hand: what somebody formats. Generated files are committed as
+  # their builders left them.
+  workspace-dart:
+    include: ["*/lib/**/*.dart", "*/test/**/*.dart"]
+    exclude: ["tools/**", "**/*.g.dart", "**/*.freezed.dart", "**/*.gr.dart"]
+  # What build_runner writes. theme_extensions_builder and flutter_gen are among
+  # its builders, and neither names its output like the rest.
+  generated-dart:
+    include: ["*/lib/**/*.g.dart", "*/lib/**/*.freezed.dart", "*/lib/**/*.gr.dart", "*/lib/**/*.g.theme.dart", "*/lib/**/*.gen.dart"]
+    exclude: ["tools/**"]
 
 tasks:
   # ---- the frx CLI, in tools/ --------------------------------------------
@@ -96,7 +108,7 @@ tasks:
     do: dist
 
   version:
-    desc: "bump the three version declarations at once: `version -- 0.3.7`"
+    desc: "bump every file that carries the version — declarations, CHANGELOG, skills stamp: `version -- 1.2.3`"
     do: version
 
   # ---- the workspace: the template itself, in the root ---------------------
@@ -106,7 +118,8 @@ tasks:
   format-workspace:
     desc: fail if any hand-written Dart file of the workspace is unformatted
     gate: [ci-workspace]
-    do: format-workspace
+    all: workspace-dart
+    run: [dart, format, --output=none, --set-exit-if-changed, $all]
 
   analyze-workspace:
     # The members by name. A bare `dart analyze` from the root descends into
@@ -133,14 +146,18 @@ tasks:
     run: [dart, test]
 
   test-flutter:
-    desc: the business, ui and app suites
+    desc: the business, ui, app and storage suites
     gate: [ci-workspace]
-    run: [flutter, test, business, ui, app]
+    run: [flutter, test, business, ui, app, storage]
 
   codegen-drift:
+    # Regenerates everything, and fails if a committed file moved or a new one
+    # appeared. The regenerated files stay: committing them is the fix.
     desc: the committed generated code is what its sources generate
     gate: [ci-workspace]
-    do: codegen-drift
+    in: app
+    run: [dart, run, build_runner, build, --delete-conflicting-outputs, --workspace]
+    unchanged: generated-dart
 
   doctor:
     # Also the docs gate: docs/flows/ is a pure function of the connectors, so
@@ -181,12 +198,22 @@ tasks:
   installer-sh:
     # `-s sh`, matching the shebang: the script must run under dash, ash and
     # whatever else is /bin/sh, so bashisms are the defect being looked for.
-    desc: shellcheck install.sh as POSIX sh
+    desc: shellcheck install.sh, and its test, as POSIX sh
     gate: [ci-installers]
-    run: [shellcheck, -s, sh, tools/scripts/install.sh]
+    run: [shellcheck, -s, sh, tools/scripts/install.sh, tools/scripts/test/install_sh_test.sh]
+
+  installer-sh-run:
+    # What shellcheck cannot see: the script executed. A synthetic release
+    # served over localhost, a throwaway $HOME, and the installer run under
+    # every POSIX shell on the machine — the download, the checksum (and a
+    # tampered archive refused), the unpack, and which profile gets which line,
+    # once, on macOS and Linux alike (`uname` is faked for the former).
+    desc: run install.sh end to end against a synthetic release
+    gate: [ci-installers]
+    run: [sh, tools/scripts/test/install_sh_test.sh]
 
   installer-ps1:
-    desc: parse and analyse install.ps1 with PSScriptAnalyzer
+    desc: parse and analyse install.ps1, and run it under iex to see it leaves the session alone
     gate: [ci-installers]
     run: [pwsh, -NoProfile, -File, tools/scripts/check-install.ps1]
 

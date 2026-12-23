@@ -37,3 +37,9 @@ const kRootAcceptedHelp = 'Repo root (accepted for consistency).';
 const kMachineHelp =
     'Emit the changeset as JSON instead of the human report '
     '(with --dry-run it is marked not applied).';
+
+/// [kMachineHelp] for a destructive command, which previews unless it is
+/// told `--apply` and has no `--dry-run` to name.
+const kDestructiveMachineHelp =
+    'Emit the changeset as JSON instead of the human report '
+    '(without --apply it is marked not applied).';

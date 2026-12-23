@@ -13,43 +13,63 @@
 /// invariant. Here there is: a command that extends this cannot forget a flag
 /// it never declared.
 ///
-/// Every command that writes is built on it — those whose whole output is new
-/// files, those that also wire what they wrote into existing source, and
-/// `remove`, which takes both away — with one exception: `rename`, which does
-/// not use the AST tier either, and whose seam is a question of its own.
+/// Every command that writes a plan of its own is built on it — those whose
+/// whole output is new files, those that also wire what they wrote into
+/// existing source, and `remove` and `rename`, which take away and move. One
+/// writes without it: `create`, which unpacks a project where there is no
+/// workspace yet to plan against.
 library;
 
 import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 
+import '../ast/source_index.dart';
 import '../engine/build_step.dart';
-import '../engine/changeset.dart';
 import '../engine/write_path.dart';
-import '../refusal.dart';
 import '../scaffold/package_scaffold.dart';
+import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
+import 'flow_docs_refresh.dart';
 import 'frx_command.dart';
 import 'options.dart';
 
-/// Which of the optional writing flags a command takes.
+// What `planFor` returns is part of what a command is built on, so a command
+// imports the base and has it.
+export '../engine/write_path.dart' show WritePlan;
+
+/// Which of the optional writing flags a command takes, and its stance on
+/// writing at all.
 ///
 /// `--format`, `--json` and `--root` are not here: every writing command takes
-/// all three, and making them optional is how `list-substates` ended up with
-/// its own drifted help text for `--root`.
+/// all three, and making them optional is how one command ended up with its own
+/// drifted help text for `--root`.
 class WriteFlags {
+  /// A command that writes when it is run: `--dry-run` shows the plan instead,
+  /// and [force] offers `--force` to overwrite what is already there.
   const WriteFlags({
-    this.dryRun = true,
     this.force = true,
     this.diff = false,
     this.buildRunner = false,
-  });
+  }) : applies = null;
 
-  /// Print the plan and write nothing.
+  /// A command that takes something away, so it previews by *default* and
+  /// writes on `--apply` — the inverse of `--dry-run`, and a difference in
+  /// stance rather than in spelling.
   ///
-  /// Off for the destructive commands, which preview by *default* and write on
-  /// `--apply` — the inverse, and a difference in stance rather than in
-  /// spelling.
-  final bool dryRun;
+  /// [applies] finishes the help of `--apply` — `the removal (delete files +
+  /// unwire)`.
+  const WriteFlags.destructive({
+    required String this.applies,
+    this.diff = false,
+    this.buildRunner = false,
+  }) : force = false;
+
+  /// What `--apply` carries out, for its help; null for a command that writes
+  /// without being asked twice.
+  final String? applies;
+
+  /// Whether this command previews unless told to `--apply`.
+  bool get destructive => applies != null;
 
   /// Overwrite files that already exist.
   final bool force;
@@ -62,57 +82,15 @@ class WriteFlags {
   final bool buildRunner;
 }
 
-/// What a command intends to do, handed back rather than performed.
+/// What a scaffolder's `--dry-run` ends on, when there is no machine report to
+/// print instead.
+const _dryRunNotice = 'Dry run — nothing written.';
+
+/// What a destructive command ends on when it has only shown you the plan.
 ///
-/// A command builds one and stops; the base applies it. That is what makes the
-/// interesting half — which files, which edits, what to say about them —
-/// reachable in a test without a process, a workspace teardown, or a captured
-/// stdout.
-class WritePlan {
-  const WritePlan({
-    required this.changes,
-    required this.header,
-    this.narrate,
-    this.build,
-    this.closing,
-    this.relativeTo,
-    this.previewOnly,
-    this.previewNotice = 'Dry run — nothing written.',
-  });
-
-  /// The whole change, applied together or not at all.
-  final Changeset changes;
-
-  /// The line above the plan — `Substate "LogIn"`.
-  final String header;
-
-  /// What this command has to say that the file list does not: which facade it
-  /// edited, or that it was already wired and skipped.
-  final void Function()? narrate;
-
-  /// The codegen step, derived from what was actually written.
-  ///
-  /// Null takes the default for a command that declares
-  /// [WriteFlags.buildRunner]: generate in the package the first written file
-  /// belongs to. Only a command that needs something else says so — `remove`
-  /// wants a clean before the build, and the wiring commands know their package
-  /// without reading it off a path.
-  final DeferredBuild? build;
-
-  /// Replaces the written count when the command has something better to say —
-  /// `add-nav` names the callback the developer still has to hook up.
-  final String? closing;
-
-  /// Root to print paths relative to.
-  final String? relativeTo;
-
-  /// Forces preview mode regardless of `--dry-run`, for the destructive
-  /// commands that write only on `--apply`.
-  final bool? previewOnly;
-
-  /// What a preview says when there is no machine report to print instead.
-  final String previewNotice;
-}
+/// It cannot say the scaffolders' "dry run": nobody asked for one, and the
+/// flag that goes through with it is a different one.
+const _previewNotice = 'Preview only — re-run with --apply to apply.';
 
 /// The base every file-writing command is built on.
 abstract class WritingCommand extends Command<int> with NameArg {
@@ -124,7 +102,7 @@ abstract class WritingCommand extends Command<int> with NameArg {
     //
     // A command's own options come after, which is where all but `add-widget`
     // already put them; that one's help really did change.
-    if (flags.dryRun) {
+    if (!flags.destructive) {
       argParser.addFlag(
         'dry-run',
         negatable: false,
@@ -156,17 +134,33 @@ abstract class WritingCommand extends Command<int> with NameArg {
         defaultsTo: true,
         help: 'Run `dart format` on the changed files.',
       )
-      ..addFlag('json', negatable: false, help: kMachineHelp)
+      ..addFlag(
+        'json',
+        negatable: false,
+        help: flags.applies == null ? kMachineHelp : kDestructiveMachineHelp,
+      )
       ..addOption('root', help: kRootHelp);
     if (flags.buildRunner) {
       argParser.addFlag(
         'build-runner',
         abbr: 'b',
-        negatable: false,
+        // Negatable so a command line can say no to a `.frxrc` that says yes:
+        // the editor decides the build before it runs a command, and without
+        // the negation `"buildRunner": true` overrode its "never".
         help: "Run build_runner in the artifact's package after writing.",
       );
     }
     describeArgs(argParser);
+    // After the command's own options, which is where `remove` has always
+    // listed them.
+    if (flags.applies case final what?) {
+      argParser.addFlag(
+        'apply',
+        abbr: 'a',
+        negatable: false,
+        help: 'Apply $what. Without it the plan is only previewed.',
+      );
+    }
   }
 
   /// Which optional flags this command takes. Override to opt in or out.
@@ -176,7 +170,8 @@ abstract class WritingCommand extends Command<int> with NameArg {
   ///
   /// Redeclaring one the base owns throws, which is the invariant made
   /// structural: `args` refuses a duplicate name whichever declaration comes
-  /// second. Called last only so the shared flags read first in `--help`.
+  /// second. Called after the shared flags only so they read first in
+  /// `--help`; a destructive command's `--apply` follows its own options.
   void describeArgs(ArgParser parser) {}
 
   /// What this command would do to [repo].
@@ -190,11 +185,10 @@ abstract class WritingCommand extends Command<int> with NameArg {
   /// What every command that only writes new files wants, and what three of
   /// them had each spelled out below a [WriteFlags.buildRunner] that already
   /// said it — one fact declared twice per command.
-  static BuildStep _generateWhatWasWritten(List<String> written) =>
-      BuildStep.build(
-        FrxWorkspace.packageRootOf(written.first),
-        nextHint: 'generate code',
-      );
+  static BuildStep _generateIn(String written) => BuildStep.build(
+    FrxWorkspace.packageRootOf(written),
+    nextHint: 'generate code',
+  );
 
   /// Refuses the command, naming what the user has to change.
   ///
@@ -221,31 +215,79 @@ abstract class WritingCommand extends Command<int> with NameArg {
     }
   }
 
+  /// A command that writes files writes the names it is given into them.
+  /// `remove` and `rename` look theirs up, and say so.
+  @override
+  bool get createsNames => true;
+
+  /// A usage error, from [planFor] as from [run].
+  ///
+  /// The usage text `args` appends names the runner's executable, and a
+  /// [planFor] called with results a test built has no runner — so it threw a
+  /// null check where the command meant to say what was wrong.
+  @override
+  Never usageException(String message) => runner == null
+      ? throw UsageException(message, argParser.usage)
+      : super.usageException(message);
+
   @override
   Future<int> run() async {
     final results = argResults!;
+    // The arity first: a command line with a name missing is wrong wherever it
+    // is typed, and asked after the workspace it was answered with "no
+    // monorepo root" outside one.
+    requireArgs(results);
     final repo = FrxWorkspace.locate(startDir: results['root'] as String?);
-    final plan = await planFor(repo, results);
+    // One snapshot of the sources for the whole plan. Outside a scope every
+    // lookup reads and parses on its own, and a plan asks the same file more
+    // than once: `add-substate` parsed `store.dart` and `app_state.dart` twice
+    // apiece, and `add-field` walked `models/lib` once per import it looked
+    // up. Around the plan and no further: a listing is a snapshot, and
+    // applying the plan is a write.
+    final plan = await inSourceIndex(() => planFor(repo, results));
+    final written = plan.changes.formattable.firstOrNull;
     return runChangeset(
-      results,
-      plan: plan.changes,
-      header: plan.header,
-      narrate: plan.narrate,
+      plan.copyWith(
+        build:
+            plan.build ??
+            (flags.buildRunner && written != null
+                ? _generateIn(written)
+                : null),
+      ),
+      _optionsFor(results),
+      repoRoot: repo.root,
       // Always, when the command has a workspace in hand: it is a no-op unless
       // the repo opted into the docs export, and leaving each command to judge
       // whether its edit *could* have moved a route is what let `remove`
       // refresh the docs while `add-substate` did not.
-      repoRoot: repo.root,
-      build: plan.build ?? (flags.buildRunner ? _generateWhatWasWritten : null),
-      // Passed through, never defaulted. Paths in the human plan are resolved
-      // by the editor against the directory it was invoked in
-      // (`queries.ts` → `path.resolve(targetDir, …)`), so a plan printed
-      // relative to the repo root instead of the cwd stops opening the file it
-      // names — silently, because the string still looks like a path.
-      relativeTo: plan.relativeTo,
-      closing: plan.closing,
-      previewOnly: plan.previewOnly,
-      previewNotice: plan.previewNotice,
+      refresh: flowDocsRefresh(repo),
     );
   }
+
+  /// Whether [results] carry the plan out rather than only show it.
+  ///
+  /// A destructive command writes on `--apply`; every other one unless
+  /// `--dry-run`.
+  bool _applying(ArgResults results) =>
+      flags.destructive ? results.flag('apply') : !results.flag('dry-run');
+
+  /// What the command line asked for, read off the flags this command
+  /// declared — each in the one meaning [flags] gave it.
+  ///
+  /// `--force` is "overwrite" only when the base declared it. `add-field`
+  /// declares its own, meaning "retype the field", which lets no file already
+  /// there be replaced.
+  WriteOptions _optionsFor(ArgResults results) => WriteOptions(
+    command: name,
+    preview: _applying(results)
+        ? null
+        : flags.destructive
+        ? _previewNotice
+        : _dryRunNotice,
+    overwrite: flags.force ? results.flag('force') : null,
+    diff: flags.diff && results.flag('diff'),
+    format: results.flag('format'),
+    json: results.flag('json'),
+    buildRunner: flags.buildRunner && results.flag('build-runner'),
+  );
 }

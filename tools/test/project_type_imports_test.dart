@@ -1,10 +1,9 @@
-import 'dart:io';
-
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/ast/source_index.dart';
-import 'package:tools/src/scaffold/type_imports.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
+import 'package:tools/src/workspace/type_imports.dart';
+
+import 'support/temp_tree.dart';
 
 /// What a generated file has to import to name a type this *project* declares —
 /// across every package `business` depends on, not just `models`.
@@ -16,38 +15,35 @@ import 'package:tools/src/workspace/frx_workspace.dart';
 /// files that do not compile, and neither of them one a hand edit is allowed to
 /// fix.
 void main() {
-  late Directory root;
-
-  setUp(() => root = Directory.systemTemp.createTempSync('frx_imports_'));
-  tearDown(() => root.deleteSync(recursive: true));
-
-  void put(String relative, String content) {
-    File(p.join(root.path, relative))
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync(content);
-  }
+  late TempTree tree;
+  setUp(() => tree = TempTree('frx_imports_'));
 
   /// A `business` that declares [deps] as path dependencies.
   void business(Map<String, String> deps) {
     final entries = deps.entries
         .map((e) => '  ${e.key}:\n    path: ${e.value}\n')
         .join();
-    put('business/pubspec.yaml', 'name: business\n\ndependencies:\n$entries');
-    put('business/lib/redux/app_state.dart', '// app state\n');
+    tree
+      ..put(
+        'business/pubspec.yaml',
+        'name: business\n\ndependencies:\n$entries',
+      )
+      ..put('business/lib/redux/app_state.dart', '// app state\n');
   }
 
   List<String> importsFor(String type) => inSourceIndex(
-    () => ProjectTypeImports.forAll(FrxWorkspace(root), [type]),
+    () => ProjectTypeImports.forAll(FrxWorkspace(tree.root), [type]),
   );
 
   group('a package with a barrel', () {
     setUp(() {
       business({'tm_memory': '../packages/tm_memory'});
-      put('packages/tm_memory/pubspec.yaml', 'name: tm_memory\n');
-      put('packages/tm_memory/lib/tm_memory.dart', '''
+      tree
+        ..put('packages/tm_memory/pubspec.yaml', 'name: tm_memory\n')
+        ..put('packages/tm_memory/lib/tm_memory.dart', '''
 export 'src/application/digest.dart';
-''');
-      put('packages/tm_memory/lib/src/application/digest.dart', '''
+''')
+        ..put('packages/tm_memory/lib/src/application/digest.dart', '''
 class MemoryDigest {}
 ''');
     });
@@ -63,18 +59,22 @@ class MemoryDigest {}
     });
 
     test('follows a chain of re-exports', () {
-      put('packages/tm_memory/lib/tm_memory.dart', "export 'src/all.dart';\n");
-      put(
-        'packages/tm_memory/lib/src/all.dart',
-        "export 'application/digest.dart';\n",
-      );
+      tree
+        ..put(
+          'packages/tm_memory/lib/tm_memory.dart',
+          "export 'src/all.dart';\n",
+        )
+        ..put(
+          'packages/tm_memory/lib/src/all.dart',
+          "export 'application/digest.dart';\n",
+        );
       expect(importsFor('MemoryDigest'), ['package:tm_memory/tm_memory.dart']);
     });
 
     test('a declaration nothing exports resolves to nothing', () {
       // Reachable on disk, unreachable by import. Answering with the private
       // path would be the one thing this module promises never to do.
-      put(
+      tree.put(
         'packages/tm_memory/lib/src/application/secret.dart',
         'class Hidden {}\n',
       );
@@ -92,14 +92,14 @@ class MemoryDigest {}
       // the combinator answers with an import that resolves and does not supply
       // the name — the one failure this module promises it cannot have.
       setUp(() {
-        put('packages/tm_memory/lib/src/application/digest.dart', '''
+        tree.put('packages/tm_memory/lib/src/application/digest.dart', '''
 class MemoryDigest {}
 class MemoryDigestInternals {}
 ''');
       });
 
       test('show admits the name it lists', () {
-        put(
+        tree.put(
           'packages/tm_memory/lib/tm_memory.dart',
           "export 'src/application/digest.dart' show MemoryDigest;\n",
         );
@@ -109,7 +109,7 @@ class MemoryDigestInternals {}
       });
 
       test('show excludes the sibling it does not', () {
-        put(
+        tree.put(
           'packages/tm_memory/lib/tm_memory.dart',
           "export 'src/application/digest.dart' show MemoryDigest;\n",
         );
@@ -117,7 +117,7 @@ class MemoryDigestInternals {}
       });
 
       test('hide excludes the name it lists', () {
-        put(
+        tree.put(
           'packages/tm_memory/lib/tm_memory.dart',
           "export 'src/application/digest.dart' hide MemoryDigest;\n",
         );
@@ -130,11 +130,12 @@ class MemoryDigestInternals {}
       test('show of a union admits its cases', () {
         // `ResultSuccess` is not a name a combinator can list — it is a
         // constructor redirect on `Result`, and `show Result` carries it.
-        put(
-          'packages/tm_memory/lib/tm_memory.dart',
-          "export 'src/application/result.dart' show Result;\n",
-        );
-        put('packages/tm_memory/lib/src/application/result.dart', r'''
+        tree
+          ..put(
+            'packages/tm_memory/lib/tm_memory.dart',
+            "export 'src/application/result.dart' show Result;\n",
+          )
+          ..put('packages/tm_memory/lib/src/application/result.dart', r'''
 sealed class Result with _$Result {
   const factory Result.success() = ResultSuccess;
 }
@@ -149,16 +150,16 @@ sealed class Result with _$Result {
   group('models', () {
     setUp(() {
       business({'models': '../models'});
-      put('models/pubspec.yaml', 'name: models\n');
+      tree.put('models/pubspec.yaml', 'name: models\n');
     });
 
     test('still resolves by file name, the convention add-model writes', () {
-      put('models/lib/task.dart', 'class Task {}\n');
+      tree.put('models/lib/task.dart', 'class Task {}\n');
       expect(importsFor('IMap<int, Task>'), ['package:models/task.dart']);
     });
 
     test('resolves a union case through the redirect', () {
-      put('models/lib/result.dart', r'''
+      tree.put('models/lib/result.dart', r'''
 sealed class Result with _$Result {
   const factory Result.success() = ResultSuccess;
 }
@@ -169,14 +170,17 @@ sealed class Result with _$Result {
     test('resolves a type in a subdirectory', () {
       // The old walk was `recursive: false`, so `models/lib/converters/` was as
       // invisible as another package was.
-      put('models/lib/converters/instant.dart', 'class InstantConverter {}\n');
+      tree.put(
+        'models/lib/converters/instant.dart',
+        'class InstantConverter {}\n',
+      );
       expect(importsFor('InstantConverter'), [
         'package:models/converters/instant.dart',
       ]);
     });
 
     test('a name nothing declares resolves to nothing', () {
-      put('models/lib/task.dart', 'class Task {}\n');
+      tree.put('models/lib/task.dart', 'class Task {}\n');
       expect(importsFor('String?'), isEmpty);
       expect(importsFor('TaskList'), isEmpty);
     });
@@ -187,8 +191,9 @@ sealed class Result with _$Result {
       // convention does not hold got `package:models/task.dart` for `Task`: an
       // import that resolves and does not supply the name, which is the one
       // failure this module says it cannot have.
-      put('models/lib/task.dart', 'class TaskList {}\n');
-      put('models/lib/other.dart', 'class Task {}\n');
+      tree
+        ..put('models/lib/task.dart', 'class TaskList {}\n')
+        ..put('models/lib/other.dart', 'class Task {}\n');
       expect(importsFor('Task'), ['package:models/other.dart']);
       expect(importsFor('TaskList'), ['package:models/task.dart']);
     });
@@ -221,8 +226,9 @@ sealed class Result with _$Result {
     forms.forEach((label, source) {
       test('$label is found', () {
         business({'models': '../models'});
-        put('models/pubspec.yaml', 'name: models\n');
-        put('models/lib/shape.dart', '$source\n');
+        tree
+          ..put('models/pubspec.yaml', 'name: models\n')
+          ..put('models/lib/shape.dart', '$source\n');
         expect(importsFor('Shape?'), [
           'package:models/shape.dart',
         ], reason: source);
@@ -231,8 +237,9 @@ sealed class Result with _$Result {
 
     test('a union case is found through its redirect', () {
       business({'models': '../models'});
-      put('models/pubspec.yaml', 'name: models\n');
-      put('models/lib/shape.dart', r'''
+      tree
+        ..put('models/pubspec.yaml', 'name: models\n')
+        ..put('models/lib/shape.dart', r'''
 sealed class Shape with _$Shape {
   const factory Shape.round() = ShapeRound;
 }
@@ -244,11 +251,15 @@ sealed class Shape with _$Shape {
   group('two packages declaring one name', () {
     setUp(() {
       business({'models': '../models', 'tm_core': '../packages/tm_core'});
-      put('models/pubspec.yaml', 'name: models\n');
-      put('models/lib/clock.dart', 'class Clock {}\n');
-      put('packages/tm_core/pubspec.yaml', 'name: tm_core\n');
-      put('packages/tm_core/lib/tm_core.dart', "export 'src/clock.dart';\n");
-      put('packages/tm_core/lib/src/clock.dart', 'class Clock {}\n');
+      tree
+        ..put('models/pubspec.yaml', 'name: models\n')
+        ..put('models/lib/clock.dart', 'class Clock {}\n')
+        ..put('packages/tm_core/pubspec.yaml', 'name: tm_core\n')
+        ..put(
+          'packages/tm_core/lib/tm_core.dart',
+          "export 'src/clock.dart';\n",
+        )
+        ..put('packages/tm_core/lib/src/clock.dart', 'class Clock {}\n');
     });
 
     test('resolve to nothing rather than to a guess', () {
@@ -262,19 +273,26 @@ sealed class Shape with _$Shape {
   group('the prune probe', () {
     setUp(() {
       business({'tm_memory': '../packages/tm_memory'});
-      put('packages/tm_memory/pubspec.yaml', 'name: tm_memory\n');
-      put('packages/tm_memory/lib/tm_memory.dart', '''
+      tree
+        ..put('packages/tm_memory/pubspec.yaml', 'name: tm_memory\n')
+        ..put('packages/tm_memory/lib/tm_memory.dart', '''
 export 'src/digest.dart';
 export 'src/record.dart';
-''');
-      put('packages/tm_memory/lib/src/digest.dart', 'class MemoryDigest {}\n');
-      put('packages/tm_memory/lib/src/record.dart', 'class MemoryRecord {}\n');
+''')
+        ..put(
+          'packages/tm_memory/lib/src/digest.dart',
+          'class MemoryDigest {}\n',
+        )
+        ..put(
+          'packages/tm_memory/lib/src/record.dart',
+          'class MemoryRecord {}\n',
+        );
     });
 
     test('keeps the import while any name it supplies survives', () {
       final probe = inSourceIndex(
         () => ProjectTypeImports.probeFor(
-          FrxWorkspace(root),
+          FrxWorkspace(tree.root),
           'package:tm_memory/tm_memory.dart',
         ),
       );
@@ -291,10 +309,14 @@ export 'src/record.dart';
     // invisible until somebody times `add-field`.
     setUp(() {
       business({'tm_core': '../packages/tm_core'});
-      put('packages/tm_core/pubspec.yaml', 'name: tm_core\n');
-      put('packages/tm_core/lib/tm_core.dart', "export 'src/task.dart';\n");
+      tree
+        ..put('packages/tm_core/pubspec.yaml', 'name: tm_core\n')
+        ..put(
+          'packages/tm_core/lib/tm_core.dart',
+          "export 'src/task.dart';\n",
+        );
       for (var i = 0; i < 40; i++) {
-        put('packages/tm_core/lib/src/file_$i.dart', '''
+        tree.put('packages/tm_core/lib/src/file_$i.dart', '''
 /// Mentions String, Task and Object the way any file does.
 class Thing$i {
   final String? name = null;
@@ -302,14 +324,14 @@ class Thing$i {
 }
 ''');
       }
-      put('packages/tm_core/lib/src/task.dart', 'class Task {}\n');
+      tree.put('packages/tm_core/lib/src/task.dart', 'class Task {}\n');
     });
 
     test('a miss parses nothing', () {
       final index = SourceIndex();
       final imports = withSourceIndex(
         index,
-        () => ProjectTypeImports.forAll(FrxWorkspace(root), ['String?']),
+        () => ProjectTypeImports.forAll(FrxWorkspace(tree.root), ['String?']),
       );
       expect(imports, isEmpty);
       expect(index.parses, 0);
@@ -319,7 +341,7 @@ class Thing$i {
       final index = SourceIndex();
       final imports = withSourceIndex(
         index,
-        () => ProjectTypeImports.forAll(FrxWorkspace(root), ['Task?']),
+        () => ProjectTypeImports.forAll(FrxWorkspace(tree.root), ['Task?']),
       );
       expect(imports, ['package:tm_core/tm_core.dart']);
       // The declaring file, plus the barrel found walking up to it.

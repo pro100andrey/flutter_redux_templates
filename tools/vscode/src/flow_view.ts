@@ -1,86 +1,58 @@
-// The FRX Flow view: the app's behaviour as a mermaid diagram.
+// The Map's *Flow* and *Navigation* as mermaid diagrams: what the Map says in
+// lists, as the picture `frx flow` exports to `docs/flows` — to read whole, or to
+// copy into a document.
 //
-// Two views — a page's use cases as a `sequenceDiagram` (`frx flow <page>`) and
-// the whole app's screens as a `flowchart` (`frx flow --routes`). Both come out
-// of the source AST, so they always describe the code as written.
+// Two diagrams — a page's use cases as a `sequenceDiagram` (`frx flow <page>`)
+// and the whole app's screens as a `flowchart` (`frx flow --routes`). Both come
+// out of the source AST, so they always describe the code as written.
 //
 // Rendering is VSCode's, not ours: since 1.121 the built-in
-// `mermaid-markdown-features` renders mermaid in the markdown preview, so the
-// view writes a markdown document and hands it to `markdown.showPreview`. That
-// is why this extension vendors nothing — pan/zoom, "copy source" and "open in
-// editor" are the platform's, and mermaid is updated by VSCode rather than by
-// us. The `when: activeWebviewPanelId == 'markdown.preview'` menu entries in
-// package.json put the view-switching buttons in the preview's own toolbar.
+// `mermaid-markdown-features` renders mermaid in the markdown preview, so this
+// writes a markdown document and hands it to `markdown.showPreview`. That is why
+// this extension vendors nothing — pan/zoom, "copy source" and "open in editor"
+// are the platform's, and mermaid is updated by VSCode rather than by us.
 import * as vscode from 'vscode';
 
 import * as frx from './frx';
-import type { Invocation } from './frx';
-import * as paths from './paths';
+import * as project from './project';
 import * as queries from './queries';
-import * as ui from './ui';
+import { scratchDir } from './scratch';
 
 /**
- * The scratch document both views render into. One fixed name, so re-running
+ * The scratch document both diagrams render into. One fixed name, so re-running
  * replaces the document in place and the preview stays a single tab — the way
  * the singleton webview it replaced behaved.
  *
  * The markdown preview takes its tab title from the file name, and this file
- * holds either view. Naming it for one of them (`frx-flow`) put "Navigation
+ * holds either. Naming it for one of them (`frx-flow`) put "Navigation
  * map" under a tab labelled *flow*; the document's own heading is what says
- * which view you are looking at.
+ * which you are looking at.
  */
 const SCRATCH = 'frx-diagram.md';
 
 /**
- * Show the flow for [page]; prompts for one when omitted.
+ * Show [page]'s use cases, or every screen and the hops between them without one,
+ * as a mermaid diagram.
+ * @param root the project the Map is drawn from
  * @param page base name, e.g. `logIn`
  */
-export async function showFlow(
+export async function showDiagram(
   context: vscode.ExtensionContext,
-  page: string | undefined,
+  root: string | null,
+  page?: string,
 ): Promise<void> {
-  const ready = await _resolve(context, 'diagram a flow');
+  const ready = await project.resolveTarget(context, root);
   if (!ready) return;
-
-  const target = page ?? (await ui.pickPage(ready.inv, ready.root, 'Flow — page'));
-  if (!target) return;
-
-  // The CLI's own document for the page, which draws a large page in pieces
-  // and adds the interaction table; the bare diagram when the CLI is too old
-  // to have it.
-  const doc = await queries.flowDoc(ready.inv, target, ready.root);
-  if (doc === null) return _explain(`could not diagram "${target}"`);
-  if (doc !== undefined) return _preview(context, doc);
-
-  const diagram = await queries.flow(ready.inv, target, ready.root);
-  if (diagram === null) return _explain(`could not diagram "${target}"`);
-
-  await _preview(context, buildMarkdown(diagram, `${target} — use cases`));
-}
-
-/** Show the app-wide navigation map: every route and the hops between them. */
-export async function showRoutes(context: vscode.ExtensionContext): Promise<void> {
-  const ready = await _resolve(context, 'map the navigation');
-  if (!ready) return;
-
-  const diagram = await queries.routeMap(ready.inv, ready.root);
-  if (diagram === null) return _explain('could not read the navigation map');
-
-  await _preview(context, buildMarkdown(diagram, 'Navigation map'));
-}
-
-/** The workspace root + resolved frx invocation, or null (having explained). */
-async function _resolve(
-  context: vscode.ExtensionContext,
-  what: string,
-): Promise<{ inv: Invocation; root: string } | null> {
-  const root = paths.findWorkspaceRoot();
-  if (!root) {
-    vscode.window.showErrorMessage(`FRX: open the monorepo to ${what}.`);
-    return null;
+  if (page) {
+    // The CLI's own document for the page, which draws a large page in pieces
+    // and adds the interaction table.
+    const doc = await queries.flowDoc(ready.inv, page, ready.targetDir);
+    if (doc === null) return _explain(`could not diagram "${page}"`);
+    return _preview(context, doc);
   }
-  const inv = await ui.resolveOrExplain(context, root);
-  return inv ? { inv, root } : null;
+  const diagram = await queries.routeMap(ready.inv, ready.targetDir);
+  if (diagram === null) return _explain('could not read the navigation map');
+  await _preview(context, buildMarkdown(diagram, 'Navigation map'));
 }
 
 /** Surface the CLI's own message from the output channel when frx failed. */
@@ -105,15 +77,6 @@ async function _preview(context: vscode.ExtensionContext, markdown: string): Pro
   // the file changed underneath it, so ask for a re-render rather than trust
   // the watcher to have noticed before `showPreview` revealed the panel.
   await vscode.commands.executeCommand('markdown.preview.refresh');
-}
-
-/**
- * Where the scratch document goes: this workspace's storage, falling back to
- * the shared one when there is none (both views need an open monorepo, so the
- * fallback is a guard rather than a path anyone takes).
- */
-export function scratchDir(context: vscode.ExtensionContext): vscode.Uri {
-  return context.storageUri ?? context.globalStorageUri;
 }
 
 /**

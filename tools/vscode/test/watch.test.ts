@@ -44,16 +44,23 @@ interface Harness {
   persisted(): boolean;
 }
 
-function harness(): Harness {
-  const children: FakeChild[] = [];
+/** An extension context as far as the watch reads one: subscriptions and workspaceState. */
+function fakeContext() {
   const store = new Map<string, unknown>();
-  const context = {
+  return {
+    store,
     subscriptions: [] as { dispose(): void }[],
     workspaceState: {
       get: (k: string, d: boolean) => (store.has(k) ? store.get(k) : d),
       update: async (k: string, v: unknown) => void store.set(k, v),
     },
   };
+}
+
+function harness(): Harness {
+  const children: FakeChild[] = [];
+  const context = fakeContext();
+  const store = context.store;
   const calls: string[] = [];
   const spawn: SpawnFn = (command, args) => {
     calls.push([command, ...args].join(' '));
@@ -232,4 +239,94 @@ test('a wedged stop does not hang activation forever', async () => {
   assert.ok(h.calls().some((c) => c.includes('build_runner stop')));
   h.child().emit('exit', 0);
   await reaped;
+});
+
+// --- starts that overlap -----------------------------------------------------
+
+/** Spawns of the watch itself, not of `pkill` or `build_runner stop`. */
+const watches = (h: Harness): number => h.calls().filter((c) => c.includes('build_runner watch')).length;
+
+test('two overlapping starts spawn one watch, not one each and an orphan', async () => {
+  // A double click on the overlay row, or `resume()` at activation meeting a
+  // click on the chip: both passed the live-child check before the `await`.
+  const h = harness();
+
+  await Promise.all([h.watch.toggle(), h.watch.toggle()]);
+
+  assert.strictEqual(watches(h), 1);
+  assert.strictEqual(h.watch.running, true);
+});
+
+test('resume and a click at once start one watch', async () => {
+  const h = harness();
+  await h.watch.toggle();
+  die(h); // enabled, not running: what a reload resumes
+
+  await Promise.all([h.watch.resume(), h.watch.toggle()]);
+
+  assert.strictEqual(watches(h), 2, 'the restart spawned exactly one more');
+});
+
+test('a start asked for during the reap waits for it, so the reap cannot stop it', async () => {
+  // `build_runner stop` stops whoever holds the lock; a watch started while it
+  // runs is the one it stopped, and that read as "stopped unexpectedly".
+  const h = harness();
+  const reaped = h.watch.reapStaleWatch();
+  await tick();
+  const stop = h.child();
+  assert.ok(h.calls()[0].includes('build_runner stop'));
+
+  const started = h.watch.toggle();
+  await tick();
+  await tick();
+  assert.strictEqual(watches(h), 0, 'no watch while the stop is still running');
+
+  stop.emit('exit', 0);
+  await reaped;
+  await started;
+  assert.strictEqual(watches(h), 1);
+  assert.strictEqual(h.watch.running, true);
+});
+
+// --- a start that fails ------------------------------------------------------
+
+test('a watch whose start fails after spawn returned is not left "running"', async () => {
+  // ENOENT/EACCES on the resolved `dart` arrives as the child's `'error'` event
+  // and never as `'exit'`. Unheard, it was an uncaught exception in the
+  // extension host and the chip span forever — and every scaffolder skipped
+  // build_runner, because a watch was "running".
+  const errors: string[] = [];
+  const original = vscode.window.showErrorMessage;
+  vscode.window.showErrorMessage = async (m: string) => void errors.push(m);
+  try {
+    const h = harness();
+    await h.watch.toggle();
+
+    assert.doesNotThrow(() =>
+      h.child().emit('error', Object.assign(new Error('spawn /usr/bin/dart ENOENT'), { code: 'ENOENT' })),
+    );
+
+    assert.strictEqual(h.watch.running, false);
+    assert.strictEqual(h.watch.enabled, true, 'the user did not turn it off — a click restarts it');
+    assert.match(errors[0] ?? '', /ENOENT/);
+  } finally {
+    vscode.window.showErrorMessage = original;
+  }
+});
+
+test('a real spawn of a missing dart settles into not running, with nothing uncaught', async () => {
+  const uncaught: unknown[] = [];
+  const onErr = (e: unknown) => uncaught.push(e);
+  process.on('uncaughtException', onErr);
+  try {
+    const watch = new FrxWatch(fakeContext() as never, __dirname, async () => '/nonexistent/dart');
+    await watch.toggle();
+    await new Promise((r) => setTimeout(r, 300));
+    assert.deepStrictEqual(
+      { running: watch.running, uncaught: uncaught.map(String) },
+      { running: false, uncaught: [] },
+    );
+  } finally {
+    process.off('uncaughtException', onErr);
+  }
 });

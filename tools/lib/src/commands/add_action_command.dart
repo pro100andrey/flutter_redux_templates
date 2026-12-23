@@ -1,15 +1,19 @@
 import 'package:args/args.dart';
 import 'package:path/path.dart' as p;
 
+import '../ast/declarations.dart';
+import '../ast/source_index.dart';
 import '../engine/changeset.dart';
 import '../model/artifact_name.dart';
 import '../model/substate_artifact.dart';
 import '../redux/selectors_source.dart';
-import '../refusal.dart';
 import '../scaffold/artifact_templates.dart';
 import '../util/casing.dart';
 import '../util/console.dart';
+import '../util/paths.dart';
+import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
+import 'substate_target.dart';
 import 'wiring.dart';
 import 'writing_command.dart';
 
@@ -82,28 +86,10 @@ class AddActionCommand extends WritingCommand {
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
     // Stripped so `ArchiveTask` and `ArchiveTaskAction` scaffold the same
     // artifact — and so `remove`, which strips, finds either.
-    final name = ArtifactName.actionStem(requireName());
-    final stateArg = results['state'] as String?;
-    if (stateArg == null || stateArg.trim().isEmpty) {
-      usageException('--state <substate> is required.');
-    }
-
-    final Casing state;
-    try {
-      state = Casing.parse(stateArg);
-    } on FormatException catch (e) {
-      usageException(e.message);
-    }
-
+    final name = ArtifactName.actionStem(requireName(results));
+    final state = requireSubstate(results['state'] as String?);
     final artifact = SubstateArtifact(state);
-    final stateDir = artifact.dir(repo.businessRedux);
-    if (!stateDir.existsSync()) {
-      refuse(
-        'Substate "${state.snake}" not found under '
-        '${p.relative(repo.businessRedux.path)}.\n'
-        'Available: ${repo.substateDirs().join(', ')}',
-      );
-    }
+    requireStateFile(repo, artifact);
 
     final kind = ActionKind.parse(results['kind'] as String);
     final mixins = ActionMixin.expand(results['mixin'] as List<String>);
@@ -196,6 +182,22 @@ class AddActionCommand extends WritingCommand {
       );
     }
     final artifact = SubstateArtifact(state);
+    // Asked of the tolerant tree first, so "not wired" is said only when the
+    // block is missing: a facade that does not parse refuses the edit below
+    // too, and it is that refusal, not this one, the author has to act on.
+    final wired =
+        extensionTypeNamed(
+          sourceIndex.unitFor(selectors.file),
+          artifact.selectorType,
+        ) !=
+        null;
+    if (!wired) {
+      return _WaitingSelector(
+        null,
+        '${artifact.selectorType} is not wired — `isWaiting` not added '
+        '(run `frx add-substate ${state.snake}` first, or add it by hand).',
+      );
+    }
     final SelectorsAddResult result;
     try {
       result = selectors.addSelector(
@@ -210,23 +212,16 @@ class AddActionCommand extends WritingCommand {
         // stopped compiling, on the first `-k waiting` in a fresh project.
         // Relative, like the facade's own imports, and from its folder.
         imports: [
-          p.posix.joinAll(
-            p.split(
-              p.relative(
-                artifact.actionFile(repo.businessRedux, action.snake).path,
-                from: repo.selectorsFile.parent.path,
-              ),
+          posixPath(
+            p.relative(
+              artifact.actionFile(repo.businessRedux, action.snake).path,
+              from: repo.selectorsFile.parent.path,
             ),
           ),
         ],
       );
-    } on FrxRefusal {
-      // The substate is not in the facade, so there is no block to add to.
-      return _WaitingSelector(
-        null,
-        '${artifact.selectorType} is not wired — `isWaiting` not added '
-        '(run `frx add-substate ${state.snake}` first, or add it by hand).',
-      );
+    } on FrxRefusal catch (e) {
+      return _WaitingSelector(null, '`isWaiting` not added: ${e.message}');
     }
     if (result.alreadyPresent) {
       return _WaitingSelector(

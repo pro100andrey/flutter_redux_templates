@@ -1,8 +1,8 @@
 import 'package:test/test.dart';
+import 'package:tools/src/model/artifact_kind.dart';
 import 'package:tools/src/model/naming_convention.dart';
 import 'package:tools/src/model/page_artifact.dart';
 import 'package:tools/src/model/substate_artifact.dart';
-import 'package:tools/src/model/target_resolver.dart';
 import 'package:tools/src/util/casing.dart';
 
 /// Reading an artifact back out of a name — the inverse of what

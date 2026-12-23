@@ -1,83 +1,21 @@
+/// Running one build_runner plan: in the foreground, or left to a live watch,
+/// or printed as the command to run by hand.
+library;
+
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-import '../flow/flow_docs.dart';
 import '../util/console.dart';
+import '../util/exit_codes.dart';
 import '../workspace/frx_workspace.dart';
+import 'dart_process.dart';
 import 'watch_processes.dart';
 
 export 'watch_processes.dart'
     show buildRunnerWatchPid, orphanedBuildRunnerWatchPids;
-
-/// The post-write execution stage shared by every mutating command: format the
-/// files that were written, then either run build_runner or print the command
-/// the developer can run by hand. Centralizing it means the "which package,
-/// which build_runner flags, run-or-hint" decision — and the `.dart`-only
-/// format filter — live in one place instead of being copied per command.
-
-/// Runs `dart format` on the `.dart` files among [written] (when [enabled]).
-///
-/// Non-`.dart` paths are skipped: a moved asset (`notes.txt`, …) in the set
-/// would otherwise fail the whole batch. A format failure is a warning, not a
-/// hard error — the files are already written correctly, just not tidied.
-Future<void> formatFiles(
-  Iterable<String> written, {
-  required bool enabled,
-}) async {
-  if (!enabled) {
-    return;
-  }
-
-  final dart = written.where((f) => f.endsWith('.dart')).toList();
-  if (dart.isEmpty) {
-    return;
-  }
-
-  final res = await Process.run('dart', ['format', ...dart]);
-  if (res.exitCode != 0) {
-    console.err.writeln('⚠ dart format failed:\n${res.stderr}');
-  }
-}
-
-/// Regenerates `docs/flows/` after a command changed what it describes.
-///
-/// The export is a pure function of the sources the command just edited, so
-/// leaving it stale would make `frx doctor` report drift that frx itself caused
-/// — and make you run a second command to undo it. Same category as
-/// `dart format`: normalize the derived artifact where it was derived.
-/// `frx doctor` stays the safety net for the drift frx cannot observe: a
-/// connector edited by hand.
-///
-/// Silent no-op when the repo has not opted in (no `docs/flows/` directory) or
-/// when nothing changed. A failure here is a warning, not an error: the command
-/// itself already succeeded, and doctor will report the stale docs.
-///
-/// [report] off — a `--json` run — moves the ✓ line to stderr: stdout is the
-/// changeset a consumer parses, and this line printed ahead of it made every
-/// apply in a repo with `docs/flows/` unparseable. Stderr, not silence: the
-/// line is true, and the editor shows stderr whatever it does with stdout.
-Future<void> refreshFlowDocs(Directory repoRoot, {bool report = true}) async {
-  final docs = FlowDocs(FrxWorkspace(repoRoot));
-  if (!docs.enabled) {
-    return;
-  }
-
-  try {
-    final changed = docs.write();
-    if (changed.isEmpty) {
-      return;
-    }
-
-    (report ? console.out : console.err).writeln(
-      '  ✓ docs/flows refreshed (${changed.length} file(s))',
-    );
-  } on Object catch (e) {
-    // e.g. no AppRouter to read — doctor reports that on its own.
-    console.err.writeln('⚠ could not refresh docs/flows: $e');
-  }
-}
 
 /// A build_runner plan: the [packageRoot] to run in, the [commands] to run in
 /// sequence (e.g. a lone `build`, or `clean` then `build`), and the [nextHint]
@@ -141,8 +79,15 @@ String? _workspaceOf(BuildStep step) {
 ///
 /// A record rather than the bare exit code it used to return, because the
 /// hand-off to a live watch is reported in the result of the command that
-/// triggered it — and only [runBuild] knows whether it happened.
-typedef Built = ({int code, bool ran, bool handedToWatch, int? watchPid});
+/// triggered it — and only [runBuild] knows whether it happened. `error` says
+/// why the build did not succeed, and is null exactly when `code` is 0.
+typedef Built = ({
+  int code,
+  bool ran,
+  bool handedToWatch,
+  int? watchPid,
+  String? error,
+});
 
 /// Runs [step] when [enabled] (`--build-runner`), streaming each command's
 /// output and stopping at the first non-zero exit; otherwise prints the
@@ -161,6 +106,14 @@ typedef Built = ({int code, bool ran, bool handedToWatch, int? watchPid});
 /// stdout, and the same facts are in the result they get instead — and sends
 /// build_runner's output to stderr, where it stays readable without landing in
 /// the parse.
+///
+/// **A failure is a result, not a throw**, because the files are written by
+/// the time a build runs: what a caller owes is the report of that write with
+/// the failure in it, and an audit repair with more to do owes the rest of its
+/// work. A build_runner that exits non-zero keeps its own code; a
+/// `dart` that cannot be started at all is [exitFailure]. Either way [Built]
+/// carries the sentence that says which, and nothing is printed about it here
+/// — the caller knows what came before the build, and so what to say.
 Future<Built> runBuild(
   BuildStep step, {
   required bool enabled,
@@ -190,7 +143,13 @@ Future<Built> runBuild(
         ..writeln('  If it does not ${step.nextHint}, run:')
         ..writeln('    $byHand');
     }
-    return (code: 0, ran: false, handedToWatch: true, watchPid: watchPid);
+    return (
+      code: 0,
+      ran: false,
+      handedToWatch: true,
+      watchPid: watchPid,
+      error: null,
+    );
   }
   if (enabled) {
     if (report) {
@@ -199,18 +158,38 @@ Future<Built> runBuild(
         ..writeln('Running build_runner in $rel …');
     }
 
+    var ran = false;
     for (final args in step.commands) {
-      final code = await streamProcess(
-        'dart',
-        args,
-        step.packageRoot,
-        toStderr: !report,
-      );
+      final int code;
+      try {
+        code = await _streamDart(args, step.packageRoot, toStderr: !report);
+      } on ProcessException catch (e) {
+        return (
+          code: exitFailure,
+          ran: ran,
+          handedToWatch: false,
+          watchPid: null,
+          error: 'build_runner did not run in $rel — ${couldNotStart(e)}',
+        );
+      }
+      ran = true;
       if (code != 0) {
-        return (code: code, ran: true, handedToWatch: false, watchPid: null);
+        return (
+          code: code,
+          ran: true,
+          handedToWatch: false,
+          watchPid: null,
+          error: 'build_runner failed in $rel (exit $code)',
+        );
       }
     }
-    return (code: 0, ran: true, handedToWatch: false, watchPid: null);
+    return (
+      code: 0,
+      ran: true,
+      handedToWatch: false,
+      watchPid: null,
+      error: null,
+    );
   }
 
   if (report) {
@@ -220,7 +199,13 @@ Future<Built> runBuild(
       ..writeln('  $byHand');
   }
 
-  return (code: 0, ran: false, handedToWatch: false, watchPid: null);
+  return (
+    code: 0,
+    ran: false,
+    handedToWatch: false,
+    watchPid: null,
+    error: null,
+  );
 }
 
 /// The shell command [step] amounts to, as a consumer would have to type it.
@@ -228,28 +213,28 @@ String buildCommandLine(BuildStep step) =>
     'cd ${p.relative(step.packageRoot)} && '
     '${step.commands.map((c) => 'dart ${c.join(' ')}').join(' && ')}';
 
-/// Runs a process inheriting stdio; returns its exit code.
+/// Runs `dart <args>` in [cwd] inheriting stdio; returns its exit code.
 ///
 /// [toStderr] pipes both of the child's streams to this process's stderr —
 /// for a `--json` run, whose stdout is the one object a consumer parses. The
-/// child gets no stdin then; a build asked for by a machine has nobody to
-/// answer a prompt.
-Future<int> streamProcess(
-  String exe,
+/// child gets no stdin then, closed rather than merely unwritten: a build
+/// asked for by a machine has nobody to answer a prompt, and a child that
+/// reads one would otherwise wait for input that never comes.
+Future<int> _streamDart(
   List<String> args,
   String cwd, {
   bool toStderr = false,
 }) async {
   if (!toStderr) {
-    final proc = await Process.start(
-      exe,
+    final proc = await startDart(
       args,
       workingDirectory: cwd,
       mode: .inheritStdio,
     );
     return proc.exitCode;
   }
-  final proc = await Process.start(exe, args, workingDirectory: cwd);
+  final proc = await startDart(args, workingDirectory: cwd);
+  unawaited(proc.stdin.close());
   final forwarded = Future.wait([
     proc.stdout.transform(utf8.decoder).forEach(console.err.write),
     proc.stderr.transform(utf8.decoder).forEach(console.err.write),

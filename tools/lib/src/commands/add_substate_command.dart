@@ -5,12 +5,14 @@ import 'package:path/path.dart' as p;
 
 import '../engine/build_step.dart';
 import '../engine/changeset.dart';
+import '../engine/write_path.dart';
 import '../model/substate_artifact.dart';
 import '../redux/app_state_source.dart';
 import '../redux/selectors_source.dart';
 import '../redux/store_source.dart';
 import '../scaffold/substate_scaffold.dart';
 import '../workspace/frx_workspace.dart';
+import 'substate_name_check.dart';
 import 'wiring.dart';
 import 'writing_command.dart';
 
@@ -54,27 +56,40 @@ class AddSubstateCommand extends WritingCommand {
 
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
-    final name = requireName();
+    final name = requireName(results, taken: substateNamesTaken(repo));
     final force = results['force'] as bool;
     final kind = SubstateKind.parse(results['kind'] as String);
     final source = AppStateSource.of(repo);
 
     final a = SubstateArtifact(name);
     final substateDir = a.dir(source.reduxDir).path;
-    final scaffold = SubstateScaffold(name, kind: kind);
-    final files = scaffold.files();
+    final scaffold = SubstateScaffold(a, kind: kind);
+    final files = scaffold.files(source.reduxDir);
 
-    // A dry run writes nothing, so it should still show the plan (with
-    // `overwrite` actions) rather than failing — the exit-70 guard only applies
-    // to a real run.
+    refuseForeign(repo, source, a);
+
+    // A real run's guard alone. A dry run still shows the plan — the engine's
+    // collision guard marks the blocked lines, then refuses it with 70 as the
+    // run would be refused.
     //
     // Guarded on the *directory*, not on the individual files the write engine
     // checks: a substate is regenerated as a unit, and `--force` here means
     // "replace the folder", which is why the plan below can delete it.
     final exists = Directory(substateDir).existsSync();
+    // `--force` replaces a *substate*. A folder of that name that holds no
+    // state file is something else — `add-substate common --force` deleted the
+    // folder the base `Action` lives in, 161 errors — and no flag makes
+    // deleting it what the user meant, so the refusal does not offer one.
+    if (exists && !a.stateFile(source.reduxDir).existsSync()) {
+      refuse(
+        '${p.relative(substateDir)} exists and is not a substate (it has no '
+        'models/${a.folder}_state.dart). frx will not replace it — pick '
+        'another name.',
+      );
+    }
     if (!(results['dry-run'] as bool) && exists && !force) {
       refuse(
-        '${p.relative(substateDir)} already exists. Use --force to overwrite.',
+        '${p.relative(substateDir)} already exists. $kOverwriteHint',
       );
     }
 
@@ -136,15 +151,14 @@ class AddSubstateCommand extends WritingCommand {
         // substate is re-scaffolded as a table). Deletes run first, so
         // declaring it alongside the writes is safe.
         if (force && exists) DeleteDirectory(substateDir),
-        for (final entry in files.entries)
-          WriteFile(p.join(substateDir, entry.key), entry.value),
+        for (final entry in files.entries) WriteFile(entry.key, entry.value),
         ...wiring.edits,
       ]),
       header:
           'Substate "${name.pascal}"  '
           '(field: ${a.field}, type: ${a.stateType}, kind: ${kind.name})',
       narrate: wiring.narrate,
-      build: (_) => BuildStep.build(
+      build: BuildStep.build(
         FrxWorkspace.packageRootOf(source.file.path),
         nextHint: 'generate the freezed part for the new state',
       ),

@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:tools/src/command_runner.dart';
 import 'package:tools/src/skills/skill_gen.dart';
 
 import 'support/fixture.dart';
@@ -10,10 +11,7 @@ import 'support/in_process.dart';
 /// `frx update-skills` — the one derived artifact a generated project could not
 /// re-derive, and the ownership manifest that lets it be swept safely.
 void main() {
-  late Fixture fx;
-
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
 
   Directory skills() => Directory(fx.path('.claude/skills'));
 
@@ -25,7 +23,7 @@ void main() {
       final r = await runInProcess(fx, ['update-skills', '--no-format']);
       expect(r.exitCode, 0, reason: r.stderr);
 
-      final gen = SkillGen();
+      final gen = SkillGen(FrxRunner().visibleCommands);
       final generated = gen.generate();
       expect(generated, isNotEmpty);
       for (final path in generated.keys) {
@@ -100,7 +98,7 @@ void main() {
       // `wiring-artifacts` and `data-driven-widgets` were swept by nothing:
       // the prefix prune knew `frx-` and `asyncredux-`, and by then the tree
       // had four kinds in it.
-      final gen = SkillGen();
+      final gen = SkillGen(FrxRunner().visibleCommands);
       expect(
         gen.directories(),
         containsAll(['wiring-artifacts', 'asyncredux-in-this-template']),

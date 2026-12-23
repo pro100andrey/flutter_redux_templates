@@ -3,9 +3,8 @@ import 'dart:io';
 import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 
-import '../command_runner.dart';
 import '../engine/changeset.dart';
-import '../version.dart';
+import '../util/version.dart';
 import '../workspace/frx_workspace.dart';
 import 'asyncredux_in_this_template.dart';
 import 'command_skill.dart';
@@ -34,17 +33,26 @@ import 'wiring_artifacts.dart';
 /// command is called. "A value computed from state" finds `add-selector`;
 /// "add-selector" only finds it if you already knew.
 class SkillGen {
+  /// Renders one skill for each command handed in that has a [Situation].
+  ///
+  /// Handed the commands rather than building the runner, which imports every
+  /// command there is: the audit reads the skills too, and a module below the
+  /// commands cannot construct them. A command passes its runner's
+  /// `visibleCommands`.
+  SkillGen(this._commands);
+
+  final Iterable<Command<int>> _commands;
+
   Map<String, String>? _generated;
 
   /// path (relative to repo root) -> file content, rendered once per instance.
   ///
-  /// Rendering builds a `FrxRunner` — every command object and its parser —
-  /// and writes every skill. The audit runs on every debounced save in the
-  /// editor and asks three questions of the same tree, so the answer is held
-  /// here rather than re-derived per question.
+  /// Rendering walks every command's parser and writes every skill. The audit
+  /// runs on every debounced save in the editor and asks three questions of the
+  /// same tree, so the answer is held here rather than re-derived per question.
   Map<String, String> generate() => _generated ??= _render();
 
-  static Map<String, String> _render() => {
+  Map<String, String> _render() => {
     for (final (cmd, s) in _commandsWithSkills())
       _pathOf('frx-${cmd.name}'): renderCommandSkill(cmd, s),
     for (final entry in _authored.entries) _pathOf(entry.key): entry.value,
@@ -58,10 +66,10 @@ class SkillGen {
     'data-driven-widgets': dataDrivenWidgetsSkill,
   };
 
-  /// Every visible command that has a situation, paired with it. A command
+  /// Each command handed in that has a situation, paired with it. A command
   /// without one is covered by the router instead.
-  static Iterable<(Command<int>, Situation)> _commandsWithSkills() sync* {
-    for (final cmd in FrxRunner().visibleCommands) {
+  Iterable<(Command<int>, Situation)> _commandsWithSkills() sync* {
+    for (final cmd in _commands) {
       if (situations[cmd.name] case final s?) {
         yield (cmd, s);
       }
@@ -90,6 +98,16 @@ class SkillGen {
 
   /// [manifestName]'s content for what [generate] produces.
   String manifest() => _manifestOf(directories());
+
+  /// Every file a fresh `.claude/skills/` holds — the skills and the manifest
+  /// that records them — by path relative to the project root.
+  ///
+  /// What `frx create` writes into a new project: nothing there to sync
+  /// against or to delete, so none of [changesIn]'s reading applies.
+  Map<String, String> files() => {
+    ...generate(),
+    p.posix.join('.claude', 'skills', manifestName): manifest(),
+  };
 
   static String _manifestOf(Set<String> produced) {
     final b = StringBuffer()

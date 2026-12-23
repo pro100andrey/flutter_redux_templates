@@ -17,58 +17,13 @@ import 'support/in_process.dart';
 /// format for the VS Code extension, and both sides used to assert the shape
 /// independently from the same mental model.
 void main() {
-  late Fixture fx;
-
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
 
   Future<Map<String, Object?>> json(List<String> args) async {
     final r = await runInProcess(fx, args);
     expect(r.exitCode, 0, reason: '${args.join(' ')}\n${r.stderr}');
     return jsonDecode(r.stdout) as Map<String, Object?>;
   }
-
-  group('list-substates', () {
-    test('--json names every wired substate with its file', () async {
-      final out = await json(['list-substates', '--json']);
-      final rows = (out['substates']! as List).cast<Map<String, Object?>>();
-      expect(
-        rows.map((r) => r['field']),
-        containsAll(['connectivity', 'logIn']),
-      );
-      for (final r in rows.where((r) => r['file'] != null)) {
-        expect(
-          File(r['file']! as String).existsSync(),
-          isTrue,
-          reason: '${r['field']} points at a file that is not there',
-        );
-      }
-    });
-
-    test('the table names the same substates as the JSON', () async {
-      // The two renderings drifting apart is the failure worth pinning: the
-      // table is what a human reads and the JSON is what the editor reads.
-      final rows =
-          ((await json(['list-substates', '--json']))['substates']! as List)
-              .cast<Map<String, Object?>>();
-      final table = await runInProcess(fx, ['list-substates']);
-      for (final r in rows) {
-        expect(table.stdout, contains(r['field']! as String));
-      }
-    });
-  });
-
-  group('list-routes', () {
-    test('--json names every registered route and its path', () async {
-      final out = await json(['list-routes', '--json']);
-      final rows = (out['routes']! as List).cast<Map<String, Object?>>();
-      expect(rows.map((r) => r['route']), contains('LogInRoute'));
-      expect(
-        rows.firstWhere((r) => r['route'] == 'LogInRoute')['path'],
-        '/log-in',
-      );
-    });
-  });
 
   group('list-widget-dirs', () {
     // The fixture has `ui/lib/widgets/.keep` and no .dart anywhere, which is
@@ -103,9 +58,7 @@ void main() {
         // that *must* go last — the app's own `WaitingAction` — was absent from
         // the command whose job is to say what combines with what. It reads the
         // repo now, which is what `--root` had been accepted and ignored for.
-        fx.file('business/lib/redux/common/action.dart')
-          ..parent.createSync(recursive: true)
-          ..writeAsStringSync('''
+        fx.put('business/lib/redux/common/action.dart', '''
 mixin WaitingAction on ReduxAction<AppState> {
   @override
   Future<void> before() async {
@@ -401,9 +354,10 @@ mixin MarksRowBusy on Action {
         // route class for an unregistered page, so there is nothing to push.
         // Ordered after the connector check, which is why this needs a
         // connector on disk to reach it at all.
-        File(fx.path('app/lib/connectors/stray_page_connector.dart'))
-          ..parent.createSync(recursive: true)
-          ..writeAsStringSync('@RoutePage()\nclass StrayPageConnector {}\n');
+        fx.put(
+          'app/lib/connectors/stray_page_connector.dart',
+          '@RoutePage()\nclass StrayPageConnector {}\n',
+        );
         final r = await runInProcess(fx, ['add-nav', 'log_in', 'stray']);
         expect(r.exitCode, 70);
         expect(r.stderr, contains('not registered'));
@@ -413,6 +367,60 @@ mixin MarksRowBusy on Action {
     test('refuses a page navigating to itself', () async {
       final r = await runInProcess(fx, ['add-nav', 'log_in', 'log_in']);
       expect(r.exitCode, 64);
+    });
+
+    test('refuses it under the page-suffixed spelling too', () async {
+      // `HomePage` is the `home` page; compared unstemmed, the hop was wired
+      // from the page to itself.
+      final r = await runInProcess(fx, ['add-nav', 'home', 'HomePage']);
+      expect(r.exitCode, 64, reason: r.stdout);
+    });
+
+    test('names the callback after the page, however it is spelled', () async {
+      // `profile` and `ProfilePage` are one destination: the second run is
+      // the same hop, not a second callback `onTapProfilePage`.
+      for (final page in ['account', 'profile']) {
+        expect(
+          (await runInProcess(fx, ['add-page', page, '--no-format'])).exitCode,
+          0,
+        );
+      }
+      await runInProcess(fx, ['add-nav', 'account', 'profile', '--no-format']);
+      final again = await runInProcess(fx, [
+        'add-nav',
+        'account',
+        'ProfilePage',
+        '--no-format',
+      ]);
+      expect(again.exitCode, 0, reason: again.stderr);
+      expect(again.stdout, contains('already has `onTapProfile`'));
+      expect(
+        fx.read('app/lib/connectors/account_page_connector.dart'),
+        isNot(contains('onTapProfilePage')),
+      );
+    });
+
+    test('a route parameter named like dispatch does not shadow it', () async {
+      // `(dispatch) => dispatch(GoAction.push(…))` calls the int.
+      for (final args in [
+        ['add-page', 'account', '--no-format'],
+        ['add-page', 'dest', '-p', 'dispatch:int', '--no-format'],
+      ]) {
+        final r = await runInProcess(fx, args);
+        expect(r.exitCode, 0, reason: r.stderr);
+      }
+      final r = await runInProcess(fx, [
+        'add-nav',
+        'account',
+        'dest',
+        '--no-format',
+      ]);
+      expect(r.exitCode, 0, reason: r.stderr);
+      final connector = fx.read(
+        'app/lib/connectors/account_page_connector.dart',
+      );
+      expect(connector, isNot(contains('(dispatch) =>')));
+      expect(connector, contains('DestRoute(dispatch: '));
     });
 
     test('wires the hop, and re-running it is a no-op that says so', () async {
@@ -478,6 +486,26 @@ mixin MarksRowBusy on Action {
       expect(r.exitCode, 64);
       expect(r.stderr, contains('identifier'));
     });
+
+    test('refuses a --via Dart or the page widget already owns', () async {
+      // Each is a legal identifier and none compiles as the page's field: a
+      // reserved word, a built-in one, and the `key` every widget has.
+      for (final (via, why) in [
+        ('class', 'reserved'),
+        ('required', 'built-in'),
+        ('key', 'Widget.key'),
+      ]) {
+        final r = await runInProcess(fx, [
+          'add-nav',
+          'log_in',
+          'home',
+          '--via',
+          via,
+        ]);
+        expect(r.exitCode, 64, reason: via);
+        expect(r.stderr, contains(why), reason: via);
+      }
+    });
   });
 
   group('the simple scaffolders', () {
@@ -515,36 +543,309 @@ mixin MarksRowBusy on Action {
       ),
     ];
 
+    // What a scaffolder builds on, laid down first: a connector constructs a
+    // widget, and refuses to import one that is not there.
+    const given = <String, List<String>>{
+      'add-connector': ['add-widget', 'avatar', '--dir', 'avatars'],
+    };
+
+    // A group per case, so a case's setUp runs before its own tests only: one
+    // registered in the loop itself belongs to the enclosing group, and runs
+    // before every test of every case.
     for (final (name, args, expected) in cases) {
-      test('$name writes what it says it wrote', () async {
-        final r = await runInProcess(fx, [...args, '--no-format']);
-        expect(r.exitCode, 0, reason: r.stderr);
-        // The plan and the disk have to agree — the plan is what the editor
-        // parses to decide which file to open.
-        expect(r.stdout, contains('create'));
-        expect(
-          File(fx.path(expected)).existsSync(),
-          isTrue,
-          reason:
-              '$name said it created files; $expected is not there.\n'
-              '${r.stdout}',
-        );
+      group(name, () {
+        if (given[name] case final setup?) {
+          setUp(() async {
+            final r = await runInProcess(fx, [...setup, '--no-format']);
+            expect(r.exitCode, 0, reason: r.stderr);
+          });
+        }
+
+        test('writes what it says it wrote', () async {
+          final r = await runInProcess(fx, [...args, '--no-format']);
+          expect(r.exitCode, 0, reason: r.stderr);
+          // The plan and the disk have to agree — the plan is what the editor
+          // parses to decide which file to open.
+          expect(r.stdout, contains('create'));
+          expect(
+            File(fx.path(expected)).existsSync(),
+            isTrue,
+            reason:
+                '$name said it created files; $expected is not there.\n'
+                '${r.stdout}',
+          );
+        });
+
+        test('refuses to clobber without --force', () async {
+          expect(
+            (await runInProcess(fx, [...args, '--no-format'])).exitCode,
+            0,
+          );
+          final again = await runInProcess(fx, [...args, '--no-format']);
+          expect(again.exitCode, 70);
+          expect(again.stderr, contains('already exists'));
+
+          final forced = await runInProcess(fx, [
+            ...args,
+            '--no-format',
+            '--force',
+          ]);
+          expect(forced.exitCode, 0, reason: forced.stderr);
+        });
       });
+    }
+  });
 
-      test('$name refuses to clobber without --force', () async {
+  group('add-connector builds the widget add-widget wrote', () {
+    // The pairing the README recommends, and one that never compiled: the
+    // connector imported `package:ui/widgets/<name>.dart` — a folder
+    // `add-widget` does not write into — and built `const <Name>()`, while
+    // every kind `add-widget` writes takes a required argument.
+    Future<String> connect(List<String> widget, String connector) async {
+      final w = await runInProcess(fx, [...widget, '--no-format']);
+      expect(w.exitCode, 0, reason: w.stderr);
+      final c = await runInProcess(fx, [
+        'add-connector',
+        connector,
+        '--no-format',
+      ]);
+      expect(c.exitCode, 0, reason: c.stderr);
+      return fx.read('app/lib/connectors/${connector}_connector.dart');
+    }
+
+    test('it imports the file the widget is in', () async {
+      final source = await connect([
+        'add-widget',
+        'pin',
+        '--dir',
+        'inputs',
+        '--kind',
+        'field',
+      ], 'pin');
+      expect(
+        source,
+        contains("import 'package:ui/inputs/pin_form_field.dart';"),
+      );
+      expect(
+        File(fx.path('ui/lib/inputs/pin_form_field.dart')).existsSync(),
+        isTrue,
+        reason: 'the import has to resolve to a file that exists',
+      );
+    });
+
+    test('it builds the class that file declares, with its arguments to '
+        'come', () async {
+      final source = await connect([
+        'add-widget',
+        'x_axis_label',
+        '--dir',
+        'labels',
+      ], 'x_axis_label');
+      expect(
+        fx.read('ui/lib/labels/x_axis_label.dart'),
+        contains('class XAxisLabel extends'),
+      );
+      expect(source, contains('builder: (context, vm) => XAxisLabel('));
+      expect(source, isNot(contains('const XAxisLabel(')));
+      expect(source, contains('TODO(frx)'));
+      expect(source, contains('class XAxisLabelConnector extends'));
+    });
+
+    test('with no such widget it refuses, and says how to make one', () async {
+      final r = await runInProcess(fx, ['add-connector', 'avatar']);
+      expect(r.exitCode, 70);
+      expect(r.stderr, contains('frx add-widget avatar'));
+      expect(
+        File(fx.path('app/lib/connectors/avatar_connector.dart')).existsSync(),
+        isFalse,
+      );
+    });
+
+    test('a name two widgets answer to is a usage error that says how to '
+        'pick one', () async {
+      for (final args in [
+        ['add-widget', 'pin', '--dir', 'inputs', '--kind', 'field'],
+        ['add-widget', 'pin', '--dir', 'badges'],
+      ]) {
         expect((await runInProcess(fx, [...args, '--no-format'])).exitCode, 0);
-        final again = await runInProcess(fx, [...args, '--no-format']);
-        expect(again.exitCode, 70);
-        expect(again.stderr, contains('already exists'));
+      }
+      // `Pin` is the view's own class and the field's stem, so no spelling of
+      // the name reaches the view alone: the refusal has to offer the paths.
+      for (final name in ['pin', 'Pin']) {
+        final r = await runInProcess(fx, ['add-connector', name]);
+        expect(r.exitCode, 64, reason: name);
+        expect(r.stderr, contains('ui/lib/inputs/pin_form_field.dart'));
+        expect(r.stderr, contains('ui/lib/badges/pin.dart'));
+        expect(r.stderr, contains('frx add-connector badges/pin'));
+        expect(r.stderr, contains('frx add-connector inputs/pin_form_field'));
+      }
 
-        final forced = await runInProcess(fx, [
-          ...args,
+      final byPath = await runInProcess(fx, [
+        'add-connector',
+        'badges/pin',
+        '--no-format',
+      ]);
+      expect(byPath.exitCode, 0, reason: byPath.stderr);
+      final source = fx.read('app/lib/connectors/pin_connector.dart');
+      expect(source, contains("import 'package:ui/badges/pin.dart';"));
+      expect(source, contains('builder: (context, vm) => Pin('));
+    });
+
+    test('the same file in two folders is picked by its path', () async {
+      for (final dir in ['badges', 'cards']) {
+        final w = await runInProcess(fx, [
+          'add-widget',
+          'pin',
+          '--dir',
+          dir,
+          '--no-format',
+        ]);
+        expect(w.exitCode, 0, reason: w.stderr);
+      }
+      final r = await runInProcess(fx, ['add-connector', 'Pin']);
+      expect(r.exitCode, 64);
+      expect(r.stderr, contains('frx add-connector cards/pin'));
+
+      final byPath = await runInProcess(fx, [
+        'add-connector',
+        'ui/lib/cards/pin.dart',
+        '--no-format',
+      ]);
+      expect(byPath.exitCode, 0, reason: byPath.stderr);
+      expect(
+        fx.read('app/lib/connectors/pin_connector.dart'),
+        contains("import 'package:ui/cards/pin.dart';"),
+      );
+    });
+
+    test('a path to nothing is refused', () async {
+      final r = await runInProcess(fx, ['add-connector', 'cards/nope']);
+      expect(r.exitCode, 70);
+      expect(r.stderr, contains('ui/lib/cards/nope.dart'));
+    });
+
+    test('it builds the class the file declares, found by that class or by '
+        'the file', () async {
+      // The template's own container: its file name has a typo its class
+      // does not, and a connector built from the file name called a class
+      // nobody wrote.
+      fx.put('ui/lib/containers/auth_from_container.dart', '''
+import 'package:flutter/material.dart';
+
+class AuthFormContainer extends StatelessWidget {
+  const AuthFormContainer({super.key, required this.child});
+
+  final Widget child;
+
+  @override
+  Widget build(BuildContext context) => child;
+}
+
+class _Content extends StatelessWidget {
+  const _Content();
+
+  @override
+  Widget build(BuildContext context) => const SizedBox();
+}
+''');
+      for (final (name, connector) in const [
+        ('auth_from_container', 'auth_from_container'),
+        ('AuthFormContainer', 'auth_form_container'),
+        ('containers/auth_from_container', 'auth_form_container'),
+      ]) {
+        final r = await runInProcess(fx, [
+          'add-connector',
+          name,
           '--no-format',
           '--force',
         ]);
-        expect(forced.exitCode, 0, reason: forced.stderr);
-      });
-    }
+        expect(r.exitCode, 0, reason: '$name: ${r.stderr}');
+        final source = fx.read(
+          'app/lib/connectors/${connector}_connector.dart',
+        );
+        expect(
+          source,
+          contains('builder: (context, vm) => AuthFormContainer('),
+          reason: name,
+        );
+        expect(
+          source,
+          contains("import 'package:ui/containers/auth_from_container.dart';"),
+        );
+      }
+    });
+
+    test('a widget is found by the class a one-letter word is in', () async {
+      final w = await runInProcess(fx, [
+        'add-widget',
+        'x_axis_label',
+        '--dir',
+        'labels',
+        '--no-format',
+      ]);
+      expect(w.exitCode, 0, reason: w.stderr);
+      final r = await runInProcess(fx, [
+        'add-connector',
+        'XAxisLabel',
+        '--no-format',
+      ]);
+      expect(r.exitCode, 0, reason: r.stderr);
+      expect(
+        fx.read('app/lib/connectors/x_axis_label_connector.dart'),
+        contains('builder: (context, vm) => XAxisLabel('),
+      );
+    });
+  });
+
+  group("add-substate refuses a name an action's member already has", () {
+    // The substate's getter lands on `Selectors`, which every action mixes in
+    // through `Action`: a member of the same name in any action overrides it
+    // with another type, and the analyzer refuses every such action at once.
+    Future<Ran> add(String name, [List<String> extra = const []]) =>
+        runInProcess(fx, ['add-substate', name, ...extra, '--no-format']);
+
+    test('value, the payload every setter takes', () async {
+      final r = await add('value');
+      expect(r.exitCode, 64);
+      expect(r.stderr, contains('"value"'));
+      expect(fx.file('business/lib/redux/value').existsSync(), isFalse);
+    });
+
+    test("async_redux's own members", () async {
+      for (final name in ['store', 'dispatch', 'status', 'connector']) {
+        final r = await add(name);
+        expect(r.exitCode, 64, reason: name);
+      }
+    });
+
+    test('a member a project action declares', () async {
+      fx.put('business/lib/redux/language/actions/set_language_action.dart', '''
+import '../../app_state.dart';
+import '../../common/action.dart';
+
+class SetLanguageAction extends Action {
+  SetLanguageAction(this.locale);
+
+  final String locale;
+
+  @override
+  AppState reduce() => state.copyWith.language(locale: locale);
+}
+''');
+      final r = await add('locale');
+      expect(r.exitCode, 64);
+      expect(r.stderr, contains('SetLanguageAction.locale'));
+    });
+
+    test('but not a name only a setter of its own would have held', () async {
+      // `query` was the search kind's payload; it is `value` now.
+      final r = await add('query', ['-k', 'search']);
+      expect(r.exitCode, 0, reason: r.stderr);
+      expect(
+        fx.read('business/lib/redux/query/actions/set_query_action.dart'),
+        contains('final String value;'),
+      );
+    });
   });
 
   group('add-substate guards the folder, not the files', () {
@@ -595,15 +896,28 @@ mixin MarksRowBusy on Action {
     );
 
     test(
-      'a dry run over an existing folder plans instead of refusing',
+      'a dry run over an existing folder shows the plan and refuses as the '
+      'run would; with --force it previews the overwrite',
       () async {
+        // A preview that passed what the run then refused was a promise the
+        // command did not keep.
         final planned = await runInProcess(fx, [
           'add-substate',
           'cart',
           '--dry-run',
         ]);
-        expect(planned.exitCode, 0, reason: planned.stderr);
-        expect(planned.stdout, contains('overwrite'));
+        expect(planned.exitCode, 70);
+        expect(planned.stdout, contains('✗ already exists'));
+        expect(planned.stderr, contains('--force'));
+
+        final forced = await runInProcess(fx, [
+          'add-substate',
+          'cart',
+          '--dry-run',
+          '--force',
+        ]);
+        expect(forced.exitCode, 0, reason: forced.stderr);
+        expect(forced.stdout, contains('overwrite'));
       },
     );
   });
@@ -635,11 +949,10 @@ mixin MarksRowBusy on Action {
     // that behaves differently from the thing it stands for — the QuickPick
     // stub that fired synchronously, the fixture router that could not have
     // produced the route names it asserted. So: run the same command both
-    // ways and require the same answer.
+    // ways and require the same answer. The one subprocess in this file, and
+    // the point of it: the other side of the comparison is the real binary.
     for (final args in [
-      ['list-substates'],
-      ['list-substates', '--json'],
-      ['list-routes', '--json'],
+      ['graph'],
       ['list-mixins', '--json'],
       ['graph', '--json'],
       ['which', 'LogInRoute', '--json'],

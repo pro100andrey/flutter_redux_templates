@@ -7,12 +7,14 @@ import '../flow/flow_reader.dart';
 import '../flow/mermaid.dart';
 import '../flow/route_map.dart';
 import '../model/page_artifact.dart';
-import '../refusal.dart';
+import '../routing/routes_source.dart';
+import '../util/casing.dart';
 import '../util/console.dart';
+import '../util/exit_codes.dart';
+import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 import 'frx_command.dart';
 import 'options.dart';
-import 'reading.dart';
 
 /// Diagrams what the app actually does, read from the AST.
 ///
@@ -102,41 +104,49 @@ class FlowCommand extends Command<int> with NameArg {
       );
     }
 
-    final FrxWorkspace workspace;
-    try {
-      workspace = FrxWorkspace.locate(startDir: argResults?['root'] as String?);
-    } on FrxRefusal catch (e) {
-      return refused(e);
+    // The page is checked before the project is looked for, as every command
+    // checks what it was given: a missing or malformed name is a usage error
+    // wherever it was typed, not a report that there is no project here.
+    final input = routes || md ? null : requireName(argResults!);
+
+    final workspace = FrxWorkspace.locate(
+      startDir: argResults?['root'] as String?,
+    );
+
+    if (input == null) {
+      return md
+          ? _exportDocs(workspace, json: json)
+          : _routeMap(workspace, json: json);
     }
 
-    if (md) {
-      return _exportDocs(workspace, json: json);
-    }
-
-    if (routes) {
-      return _routeMap(workspace, json: json);
-    }
-
-    return _pageFlow(workspace, json: json, doc: argResults!.flag('doc'));
+    return _pageFlow(
+      workspace,
+      input,
+      json: json,
+      doc: argResults!.flag('doc'),
+    );
   }
 
   // --- one page
   // ---------------------------------------------------------------
 
   int _pageFlow(
-    FrxWorkspace workspace, {
+    FrxWorkspace workspace,
+    Casing input, {
     required bool json,
     bool doc = false,
   }) {
-    final input = requireName();
     final artifact = PageArtifact(input);
-    final connector = artifact.connectorFile(workspace.appConnectors);
-    if (!connector.existsSync()) {
-      console.err.writeln(
-        'frx: no page "${input.camel}" — expected ${connector.path}.\n'
-        'Run `frx list-routes` to see the pages that exist.',
+    // Found as `--routes` finds it, so a page the map draws is one this reads:
+    // a connector the router imports from a subfolder counts.
+    final routes = RoutesSource.of(workspace);
+    final connector = routes.connectorFor(artifact, workspace);
+    if (connector == null) {
+      throw FrxRefusal(
+        'no page "${input.camel}" — expected '
+        '${artifact.connectorFile(workspace.appConnectors).path}.\n'
+        'Run `frx graph` to see the pages that exist.',
       );
-      return 70;
     }
 
     final flow = FlowReader(workspace).read(
@@ -156,17 +166,7 @@ class FlowCommand extends Command<int> with NameArg {
       // renderer, so what the editor shows and what the repo commits cannot
       // say different things — and the empty and untraced cases below are
       // already its business to word.
-      final map = RouteMapReader(workspace).read();
-      final node = map.pages.firstWhere(
-        (n) => n.page == artifact.name.camel,
-        orElse: () => PageNode(
-          page: artifact.name.camel,
-          routeType: '${artifact.name.pascal}Route',
-          pageClass: artifact.pageClass,
-          connectorFile: connector.path,
-        ),
-      );
-      console.out.write(FlowDocs(workspace).pageDocument(node, flow));
+      console.out.write(FlowDocs(workspace).pageDocument(flow));
       return 0;
     }
 
@@ -212,12 +212,7 @@ class FlowCommand extends Command<int> with NameArg {
   // ----------------------------------------------------------
 
   int _routeMap(FrxWorkspace workspace, {required bool json}) {
-    final RouteMap map;
-    try {
-      map = RouteMapReader(workspace).read();
-    } on FrxRefusal catch (e) {
-      return refused(e);
-    }
+    final map = RouteMapReader(workspace).read();
 
     if (json) {
       console.out.writeln(jsonEncode(map.toJson()));
@@ -239,28 +234,19 @@ class FlowCommand extends Command<int> with NameArg {
   int _exportDocs(FrxWorkspace workspace, {required bool json}) {
     final check = argResults!.flag('check');
     final docs = FlowDocs(workspace);
-
-    final RouteMap map;
-    try {
-      map = RouteMapReader(workspace).read();
-    } on FrxRefusal catch (e) {
-      return refused(e);
-    }
+    final map = RouteMapReader(workspace).read();
 
     // `--check` reports against what is on disk; without the directory there is
-    // nothing to be stale, so say so rather than passing silently.
+    // nothing to be stale, so say so rather than passing silently. The JSON
+    // consumer gets the answer on stdout, with the refusal's exit code.
     if (check && !docs.enabled) {
-      final msg =
-          'frx: ${docs.dir.path} does not exist — run `frx flow --md` to '
-          'create it.';
-      if (json) {
-        console.out.writeln(
-          jsonEncode({'enabled': false, 'drift': <String>[]}),
+      if (!json) {
+        throw FrxRefusal(
+          '${docs.dir.path} does not exist — run `frx flow --md` to create it.',
         );
-      } else {
-        console.err.writeln(msg);
       }
-      return 70;
+      console.out.writeln(jsonEncode({'enabled': false, 'drift': <String>[]}));
+      return exitFailure;
     }
 
     final changes = check ? docs.check(map) : docs.write(map);
@@ -276,7 +262,7 @@ class FlowCommand extends Command<int> with NameArg {
           ],
         }),
       );
-      return check && changes.isNotEmpty ? 1 : 0;
+      return check && changes.isNotEmpty ? exitFound : 0;
     }
 
     if (changes.isEmpty) {
@@ -305,6 +291,6 @@ class FlowCommand extends Command<int> with NameArg {
     console.out.writeln(
       '${changes.length} file(s) out of date — run `frx flow --md`.',
     );
-    return 1;
+    return exitFound;
   }
 }

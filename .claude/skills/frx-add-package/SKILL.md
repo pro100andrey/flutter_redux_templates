@@ -1,10 +1,10 @@
 ---
 name: frx-add-package
 description: >-
-  A whole workspace member is missing — `add-model` or `add-retrofit`
-  refused because the package it writes into is not in this project. Wired
-  by `frx add-package` (alias `apkg`). Do NOT hand-write this artifact or
-  edit the files it wires — run the command.
+  A whole workspace member is missing — `add-model`, `add-enum` or
+  `add-retrofit` refused because the package it writes into is not in this
+  project. Wired by `frx add-package` (alias `apkg`). Do NOT hand-write
+  this artifact or edit the files it wires — run the command.
 paths:
   - "pubspec.yaml"
 ---
@@ -19,16 +19,16 @@ frx add-package <kind>
 
 ## Which packages are optional
 
-`models` and `http_client` are optional, and a project may have been created
-without them — `frx create --without models,http_client` is what leaves them
-out. `app`, `business`, `ui` and `localization` are not — the app does not
-compile without them, so there is nothing to add.
+Each package below is optional, and a project may have been created without it
+— `frx create --without <kind>,…` is what leaves one out. `app`, `business`,
+`ui` and `localization` are not — the app does not compile without them, so
+there is nothing to add.
 
 | kind | holds | written into by |
 | --- | --- | --- |
-| `models` | freezed models and JSON converters shared between packages | `add-model` |
-| `http_client` | Dio + Retrofit clients and interceptors | `add-retrofit` |
-| `storage` | key-value persistence behind `BaseKeyValueStorage` | nothing — `AppPersistor` uses it |
+| `models` | Shared freezed models and converters | `add-model`, `add-enum` |
+| `http_client` | Dio + Retrofit API clients and interceptors | `add-retrofit` |
+| `storage` | Key-value persistence behind BaseKeyValueStorage | nothing |
 
 ## What it writes
 
@@ -36,8 +36,8 @@ Five files and two kinds of edit, applied together or not at all: the package's
 `pubspec.yaml` (with `resolution: workspace`, the line that makes it a member),
 `analysis_options.yaml`, `build.yaml` where a builder runs, `.gitignore`,
 `lib/.gitkeep` — one entry spliced into the root pubspec's `workspace:` list,
-and the path dependency spliced into each package that declares it (`business`
-for all three, and `http_client` for `models`).
+and the path dependency spliced into each package that declares it
+(`models` in `business` and `http_client`; `http_client` in `business`; `storage` in `business`).
 
 ## After it runs
 
@@ -66,11 +66,13 @@ its own — build_runner needs the resolution it just invalidated.
     --root           Repo root to search from.
 ```
 
-Every writing command takes `--dry-run` (plan only), `--json` (the changeset as
-data), and `--force`. A non-zero exit means none of it landed.
+`--dry-run` prints the plan and keeps nothing; `--json` prints the
+changeset as data, its `warnings` being what the human report marks ⚠;
+`--force`: overwrite existing files. A non-zero exit means none of it
+landed.
 
 ## After
 
 `frx doctor`, then `dart analyze`. When the feature is finished and before the
-next one starts, `frx graph` — it is the only one that names code nothing
-reaches.
+next one starts, `frx graph` — it lists what it found no use of. Search for a
+name before removing it: the list includes live code.

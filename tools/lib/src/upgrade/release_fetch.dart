@@ -11,6 +11,7 @@ import 'dart:io';
 import 'package:crypto/crypto.dart';
 import 'package:path/path.dart' as p;
 
+import 'system_tool.dart';
 import 'upgrade_exception.dart';
 
 /// Runs [body] against a client that reads the wire the way `curl` does, and
@@ -85,15 +86,19 @@ Future<void> _verify(File archive, String asset, String base) async {
   final manifest = File(p.join(archive.parent.path, 'checksums.txt'));
   await _download('$base/checksums.txt', manifest);
 
-  final line = manifest
+  // The file-name column compared whole, as both installers anchor it: a
+  // suffix match would take `old-<asset>`'s line for this asset's, and let a
+  // manifest vouch for a file it never lists.
+  final columns = manifest
       .readAsLinesSync()
-      .where((l) => l.trimRight().endsWith(asset))
+      .map((l) => l.trim().split(_columns))
+      .where((c) => c.length == 2 && _fileName(c[1]) == asset)
       .firstOrNull;
-  if (line == null) {
+  if (columns == null) {
     throw UpgradeException('$asset is not listed in checksums.txt');
   }
 
-  final expected = line.split(_columns).first.toLowerCase();
+  final expected = columns.first.toLowerCase();
   final actual = sha256.convert(archive.readAsBytesSync()).toString();
   if (actual != expected) {
     throw UpgradeException(
@@ -105,6 +110,11 @@ Future<void> _verify(File archive, String asset, String base) async {
 
 /// What separates the digest from the file name on a `checksums.txt` line.
 final _columns = RegExp(r'\s+');
+
+/// A `checksums.txt` file-name column without the `*` that `sha256sum -b`
+/// puts in front of a name hashed in binary mode.
+String _fileName(String column) =>
+    column.startsWith('*') ? column.substring(1) : column;
 
 /// Unpack with the system `tar`.
 ///

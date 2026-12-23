@@ -1,13 +1,13 @@
 import 'dart:io';
 
-import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 import 'package:path/path.dart' as p;
 
+import '../ast/ast_edit.dart';
 import '../ast/file_source.dart';
+import '../ast/source_index.dart';
 import '../workspace/frx_workspace.dart';
-import 'ast_edit.dart';
 
 /// One line of the persistor's change log: the field it compares, and the name
 /// it prints when that field moved.
@@ -164,8 +164,11 @@ class StoreSource extends FileSource {
       return null;
     }
 
+    // Together, not one by one: a field and its stale label sit side by side
+    // often enough, and two neighbours removed apart both claim the comma
+    // between them.
     return (
-      edits: [for (final e in gone) removeListItem(source, e.node)],
+      edits: removeListItems(source, [for (final e in gone) e.node]),
       changes: [for (final e in gone) "changed: '${e.label}'"],
     );
   });
@@ -187,9 +190,7 @@ class StoreSource extends FileSource {
     required String was,
     required String field,
   }) {
-    final blocks = _blocksIn(
-      parseString(content: content, throwIfDiagnostics: false).unit,
-    );
+    final blocks = _blocksIn(parseText(content));
     if (blocks.length != 1) {
       return content;
     }

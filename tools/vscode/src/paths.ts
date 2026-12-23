@@ -1,8 +1,9 @@
-// Locating the monorepo root and the package a file belongs to — the two
-// filesystem walks the extension needs to answer "is this our structure?"
-// (gates the watch/tree/diagnostics) and "which package do I run build_runner
-// in?". Split out of the CLI adapter because these are workspace/path concerns,
-// not frx-invocation ones.
+// Locating the project — the filesystem walk the extension needs to answer "is
+// this our structure?" (gates the watch/tree/diagnostics) and "which project is
+// this command about?". Split out of the CLI adapter because these are
+// workspace/path concerns, not frx-invocation ones. Which package build_runner
+// runs in is the CLI's question now: the writing commands take `-b`.
+
 import * as fs from 'fs';
 import * as path from 'path';
 import * as vscode from 'vscode';
@@ -60,7 +61,7 @@ const SKIP = new Set([
  * The pub-workspace test stays because it is the one the *build* needs:
  * `build_runner --workspace` is only valid in a workspace root.
  */
-export function isProjectRoot(dir: string): boolean {
+function isProjectRoot(dir: string): boolean {
   try {
     if (!/^workspace:/m.test(fs.readFileSync(path.join(dir, 'pubspec.yaml'), 'utf8'))) {
       return false;
@@ -130,9 +131,9 @@ function scan(dir: string, depth: number, into: string[]): void {
  * The project this window is working in — what the tree, the watch, the audit
  * and the code lenses are all about. Null when the workspace holds none.
  *
- * **One answer per window, resolved once.** Six call sites ask this
- * independently (`extension.ts`, `tree.ts`, `doctor.ts`, `watch.ts`, `map.ts`,
- * `flow_view.ts`), and it used to resolve through `activeTextEditor` — so with
+ * **One answer per window, resolved once.** The project session (the tree, the
+ * audit, the watch — `session.ts`), the Map, the Flow view and the commands'
+ * fallback all ask this, and it used to resolve through `activeTextEditor` — so with
  * two projects open they could disagree *at the same moment*: the watch
  * regenerating one while the Problems panel audited another and the tree showed
  * a third state, changing under you as you moved between files. A view that
@@ -186,19 +187,11 @@ export function projectRootFor(fromPath: string): string | null {
   return below.length === 1 ? below[0] : null;
 }
 
-/** Whether [inner] is [outer] or sits underneath it. */
-function contains(outer: string, inner: string): boolean {
+/**
+ * Whether [inner] is [outer] or sits underneath it — by path segments, so
+ * `/x/app2` is not inside `/x/app`, which a string prefix says it is.
+ */
+export function contains(outer: string, inner: string): boolean {
   const rel = path.relative(outer, inner);
   return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
-}
-
-/** Nearest ancestor of `fromPath` containing a pubspec.yaml (the package root). */
-export function findPackageRoot(fromPath: string): string | null {
-  let dir = fs.existsSync(fromPath) && fs.statSync(fromPath).isDirectory() ? fromPath : path.dirname(fromPath);
-  while (true) {
-    if (fs.existsSync(path.join(dir, 'pubspec.yaml'))) return dir;
-    const parent = path.dirname(dir);
-    if (parent === dir) return null;
-    dir = parent;
-  }
 }

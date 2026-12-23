@@ -17,10 +17,16 @@ frx doctor [arguments]
 ## Before you run it
 
 - It finds wiring drift, ungenerated code and misplaced declarations — what
-  the Dart analyzer cannot know. Run both.
-- `--fix` repairs what is safe to repair: runs codegen, removes an orphan
-  substate folder that holds nothing. Placement findings never auto-fix — a
-  deliberately placed file is the false positive being accepted.
+  the Dart analyzer cannot know. Run both. For the wiring of one file just
+  edited, `frx check <file>` answers sooner, and says nothing when it is
+  whole.
+- `--fix` repairs what is safe to repair: runs codegen, regenerates
+  `docs/flows` and the skills, and removes a substate folder only when
+  `AppState` composes it neither by field name nor by type and it holds
+  nothing but build_runner output. A folder holding a state file `AppState`
+  does not compose is a warning with no fix — wire it back, or `frx remove
+  <x> --kind substate`, which previews. Placement findings never auto-fix —
+  a deliberately placed file is the false positive being accepted.
 
 ## Flags
 
@@ -31,11 +37,8 @@ frx doctor [arguments]
     --root    Repo root to search from.
 ```
 
-Every writing command takes `--dry-run` (plan only), `--json` (the changeset as
-data), and `--force`. A non-zero exit means none of it landed.
-
 ## After
 
 `frx doctor`, then `dart analyze`. When the feature is finished and before the
-next one starts, `frx graph` — it is the only one that names code nothing
-reaches.
+next one starts, `frx graph` — it lists what it found no use of. Search for a
+name before removing it: the list includes live code.

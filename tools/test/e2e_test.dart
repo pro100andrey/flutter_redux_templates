@@ -9,21 +9,29 @@ import 'support/fixture.dart';
 /// repo and assert that add→remove and rename→rename-back return the wired
 /// source files byte-for-byte. These exercise the full command path the
 /// refactor rewrites, so they are the primary regression net.
+///
+/// The one command suite that stays a subprocess throughout, on purpose: what
+/// it locks is the compiled entrypoint, `dart format` pass and exit code
+/// included, and every other suite runs the commands in-process.
 void main() {
-  late Fixture fx;
+  final fx = useFixture();
 
-  setUp(() {
-    fx = Fixture.create();
-    // Canonicalize the wiring files so a later `dart format` (run by the
-    // scaffolders) can't change unrelated lines and break byte comparisons.
-    Process.runSync('dart', [
+  test('the wiring files start out as dart format leaves them', () async {
+    // The byte comparisons below rest on this: the scaffolders run
+    // `dart format` over what they touch, so a wiring file that did not
+    // start formatted would come back from add→remove reformatted, and the
+    // round trip would fail on lines the commands never meant to change.
+    // Checked once here rather than formatted before every test.
+    final res = await Process.run('dart', [
       'format',
+      '--output=none',
+      '--set-exit-if-changed',
       fx.path('business/lib/redux/app_state.dart'),
       fx.path('business/lib/redux/selectors.dart'),
       fx.path('app/lib/navigation/app_router.dart'),
     ]);
+    expect(res.exitCode, 0, reason: '${res.stdout}${res.stderr}');
   });
-  tearDown(() => fx.dispose());
 
   test('add-substate → remove is byte-clean on AppState + selectors', () async {
     final appStateBefore = fx.read('business/lib/redux/app_state.dart');
@@ -40,7 +48,7 @@ void main() {
     // Sanity: the wiring really changed before we assert it reverts.
     expect(fx.read('business/lib/redux/app_state.dart'), isNot(appStateBefore));
 
-    final remove = await runFrx(fx, ['remove', 'profile', '--force']);
+    final remove = await runFrx(fx, ['remove', 'profile', '--apply']);
     expect(remove.exitCode, 0, reason: remove.stderr.toString());
 
     expect(fx.read('business/lib/redux/app_state.dart'), appStateBefore);
@@ -73,7 +81,7 @@ void main() {
         'settings',
         '--kind',
         'page',
-        '--force',
+        '--apply',
       ]);
       expect(remove.exitCode, 0, reason: remove.stderr.toString());
 
@@ -91,7 +99,7 @@ void main() {
     expect(add.exitCode, 0, reason: add.stderr.toString());
     final afterAdd = fx.read('business/lib/redux/app_state.dart');
 
-    final fwd = await runFrx(fx, ['rename', 'profile', 'member', '--force']);
+    final fwd = await runFrx(fx, ['rename', 'profile', 'member', '--apply']);
     expect(fwd.exitCode, 0, reason: fwd.stderr.toString());
     expect(
       fx
@@ -108,7 +116,7 @@ void main() {
       contains('MemberState'),
     );
 
-    final back = await runFrx(fx, ['rename', 'member', 'profile', '--force']);
+    final back = await runFrx(fx, ['rename', 'member', 'profile', '--apply']);
     expect(back.exitCode, 0, reason: back.stderr.toString());
 
     expect(fx.read('business/lib/redux/app_state.dart'), afterAdd);
@@ -177,26 +185,15 @@ void main() {
     expect(doctor.stdout as String, isNot(contains('flow-docs')));
   });
 
-  test('remove takes --apply, and still answers to the retired --force', () {
-    // `--force` means "overwrite" for every scaffolder, so spelling "actually
-    // do it" the same way made `add-page --force` and `remove --force`
-    // opposites. Renamed, but not broken for anyone already scripting it.
-    Future<void> writesWith(List<String> flag) async {
-      final fresh = Fixture.create();
-      addTearDown(fresh.dispose);
-      expect((await runFrx(fresh, ['add-substate', 'cart'])).exitCode, 0);
-      expect((await runFrx(fresh, ['remove', 'cart', ...flag])).exitCode, 0);
-      expect(
-        Directory(fresh.path('business/lib/redux/cart')).existsSync(),
-        isFalse,
-        reason: '${flag.join()} applied the removal',
-      );
-    }
+  test('remove takes --apply, and no --force', () async {
+    expect((await runFrx(fx, ['add-substate', 'cart'])).exitCode, 0);
 
-    return Future.wait([
-      writesWith(['--apply']),
-      writesWith(['--force']),
-    ]);
+    final forced = await runFrx(fx, ['remove', 'cart', '--force']);
+    expect(forced.exitCode, 64, reason: forced.stderr.toString());
+    expect(Directory(fx.path('business/lib/redux/cart')).existsSync(), isTrue);
+
+    expect((await runFrx(fx, ['remove', 'cart', '--apply'])).exitCode, 0);
+    expect(Directory(fx.path('business/lib/redux/cart')).existsSync(), isFalse);
   });
 
   test('remove without --apply only previews', () async {

@@ -19,7 +19,7 @@ void checkGeneratedParts(FrxWorkspace repo, List<Finding> into) {
 
         into.add(
           Finding.error(
-            '${p.relative(entity.path, from: repo.root.path)} → part '
+            '${repo.rel(entity.path)} → part '
             '"${m.group(1)}" missing (run build_runner).',
             file: entity.path,
             fix: BuildRunnerFix(package),

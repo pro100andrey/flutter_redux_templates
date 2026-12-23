@@ -10,6 +10,8 @@ library;
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
+import '../util/dart_names.dart';
+
 /// What the persistor touches, without a dispatch to follow.
 class PersistorInfo {
   const PersistorInfo({
@@ -107,7 +109,7 @@ class _ParamFieldReads extends RecursiveAstVisitor<void> {
   /// Lower-case initial only, as the pattern this replaced required: a field is
   /// not a nested type name.
   void _add(String name) {
-    if (name.isNotEmpty && name[0] == name[0].toLowerCase()) {
+    if (name.isNotEmpty && !DartNames.isTypeLike(name)) {
       _into.add(name);
     }
   }

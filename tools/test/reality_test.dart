@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import 'support/in_process.dart';
+import 'support/paths.dart';
 
 /// frx read against the **real monorepo**, not a fixture.
 ///
@@ -186,15 +187,10 @@ const _knownUnresolvedKinds = {
   'pop-destination',
 };
 
-/// The monorepo root, or null when the tests are not running inside one.
-String? _repoRoot() {
-  for (var dir = Directory.current.absolute; ; dir = dir.parent) {
-    if (Directory(p.join(dir.path, 'app', 'lib')).existsSync() &&
-        Directory(p.join(dir.path, 'business', 'lib')).existsSync()) {
-      return dir.path;
-    }
-    if (dir.parent.path == dir.path) {
-      return null;
-    }
-  }
-}
+/// The monorepo root, or null when the tests are not running inside one — a
+/// standalone checkout of `tools/` has no app beside it.
+String? _repoRoot() =>
+    Directory(p.join(repoRoot, 'app', 'lib')).existsSync() &&
+        Directory(p.join(repoRoot, 'business', 'lib')).existsSync()
+    ? repoRoot
+    : null;

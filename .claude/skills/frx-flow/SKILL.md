@@ -18,6 +18,10 @@ frx flow <page> [--doc] | frx flow --routes | --md
 
 - `--md` writes `docs/flows/`; `--check` verifies it is current and exits 1
   when not. Never hand-edit that folder.
+- An action matched by class name alone — no import said which file — is a
+  guess, and marked as one: `"inferred": true` in `--json`, "matched by
+  name" in the diagram, `≈` in the doc table. Check which action it is
+  before trusting what it writes.
 
 ## Flags
 
@@ -31,11 +35,8 @@ frx flow <page> [--doc] | frx flow --routes | --md
     --root      Repo root to search from.
 ```
 
-Every writing command takes `--dry-run` (plan only), `--json` (the changeset as
-data), and `--force`. A non-zero exit means none of it landed.
-
 ## After
 
 `frx doctor`, then `dart analyze`. When the feature is finished and before the
-next one starts, `frx graph` — it is the only one that names code nothing
-reaches.
+next one starts, `frx graph` — it lists what it found no use of. Search for a
+name before removing it: the list includes live code.

@@ -5,21 +5,28 @@ import 'package:path/path.dart' as p;
 import '../audit/finding.dart';
 import '../command_runner.dart';
 import '../commands/frx_command.dart';
+import '../engine/changeset.dart';
+import '../engine/write_path.dart';
+import '../engine/write_report.dart';
+import '../graph/graph_model.dart';
+import '../model/artifact_files.dart';
 import '../model/page_artifact.dart';
+import '../model/substate_artifact.dart';
 import '../scaffold/package_scaffold.dart';
 import '../util/casing.dart';
+import '../util/exit_codes.dart';
+import '../util/generated_files.dart';
 import '../workspace/frx_workspace.dart';
 
 /// The CLI's contract, emitted as TypeScript the extension imports.
 ///
-/// **Why generate rather than assert.** `completions_command` already proves
-/// the seam: it reads `option.allowed` off the parser, so shell completion
-/// cannot drift, ever. Everything the editor knows was hand-copied instead —
-/// the marker path four times, `remove --kind` in seven places, and four more
-/// `--kind` sets that no test covered at all. `extension_contract_test` stood
-/// in for the missing seam by regexing the TypeScript, and its fifth check
-/// asserts that a constant does *not* exist, which is a test whose job is to
-/// stop a duplicate coming back.
+/// **Why generate rather than assert.** A command's own parser holds what the
+/// editor has to know, and cannot drift from itself. All of it was hand-copied
+/// instead — the marker path four times, `remove --kind` in seven places, and
+/// four more `--kind` sets that no test covered at all.
+/// `extension_contract_test` stood in for the missing seam by regexing the
+/// TypeScript, and its fifth check asserts that a constant does *not* exist,
+/// which is a test whose job is to stop a duplicate coming back.
 ///
 /// The same shape as `SkillGen` and the packed template: derived from the
 /// command objects, written to disk because the consumer's CI has Node and no
@@ -33,8 +40,13 @@ class ContractGen {
   const ContractGen._();
 
   /// Path (repo-relative) to content, ready to write.
+  ///
+  /// Two files, because the extension is two programs: `graph.d.ts` carries
+  /// the graph's kinds as types alone, for the Map's page script — see
+  /// [_graphTypes].
   static Map<String, String> generate() => {
     'tools/vscode/src/generated/contract.ts': _contract(),
+    'tools/vscode/src/generated/graph.d.ts': _graphTypes(),
   };
 
   /// Every `--kind` in the CLI, by the command that takes it.
@@ -66,8 +78,12 @@ class ContractGen {
     _kinds(),
     _fixes(),
     _exit(),
+    _builds(),
     _packages(),
     _layout(),
+    _graph(),
+    _changeOps(),
+    _generated(),
     _namingCases(),
   ].join('\n');
 
@@ -77,9 +93,10 @@ class ContractGen {
 //
 // The CLI is the author of everything here: the `--kind` sets
 // come off each command's own ArgParser, the marker off
-// FrxWorkspace, the fix ids off the sealed Fix hierarchy. Edit
-// the Dart and re-run; contract_freshness_test.dart fails on a
-// stale copy, so `dart run :xtask check` and CI catch it.
+// FrxWorkspace, the fix ids off the sealed Fix hierarchy, the
+// graph's kinds off its enums. Edit the Dart and re-run;
+// contract_freshness_test.dart fails on a stale copy, so
+// `dart run :xtask check` and CI catch it.
 ''';
 
   static String _marker() =>
@@ -133,14 +150,49 @@ export type FixId = (typeof FIX_IDS)[number];
 /**
  * What a non-zero `frx` exit means.
  *
- * The editor keys on both: `scaffold.ts` offers an overwrite
- * on FAILURE, `artifact.ts` raises a disambiguation picker on
- * USAGE. sysexits.h values, as a shell expects.
+ * FOUND is a check's answer rather than a failure: `doctor.ts`
+ * reads it as findings. `scaffold.ts` offers an overwrite on a
+ * FAILURE that says [OVERWRITE_HINT], and `artifact.ts` raises
+ * a disambiguation picker on USAGE — sysexits.h values, as a
+ * shell expects.
  */
 export const EXIT = {
-  usage: ${FrxRunner.exitUsage},
-  failure: ${FrxRunner.exitFailure},
+  found: $exitFound,
+  usage: $exitUsage,
+  failure: $exitFailure,
 } as const;
+
+/**
+ * The stderr line that marks an exit-70 refusal as a collision.
+ *
+ * FAILURE is every refusal — a missing package, an unknown
+ * substate, a rolled-back changeset — and only this one is
+ * answered by `--force`.
+ */
+export const OVERWRITE_HINT = '${_escape(kOverwriteHint)}';
+''';
+
+  /// The commands that take `-b`, read off each parser the way [kinds] reads
+  /// `--kind`.
+  ///
+  /// Which package to build, and how — a removed page wants a clean first — is
+  /// the CLI's to know, so the editor runs no build of its own: it asks for
+  /// one, on exactly the commands that can run one.
+  static Iterable<String> buildingCommands() => [
+    for (final command in FrxRunner().visibleCommands)
+      if (command.argParser.options.containsKey('build-runner')) command.name,
+  ];
+
+  static String _builds() =>
+      '''
+/**
+ * The commands that take `-b` — build_runner in the package
+ * the command wrote to, after writing.
+ *
+ * The editor adds the flag to these and to no others; which
+ * package, and how, is the CLI's.
+ */
+export const BUILD_COMMANDS = [${_quoted(buildingCommands())}] as const;
 ''';
 
   /// The optional workspace members `add-package` knows how to create.
@@ -184,39 +236,153 @@ export type PackageDir = (typeof PACKAGES)[number]['dir'];
     // filesystem: every one of these getters is a `join`.
     const root = '/__frx__';
     final repo = FrxWorkspace(Directory(root));
-    String rel(Directory dir) =>
-        p.url.joinAll(p.split(p.relative(dir.path, from: root)));
+    String rel(Directory dir) => repo.rel(dir.path, posix: true);
 
     // The suffixes, asked of the artifact that states them rather than typed
     // out: `PageArtifact` names the classes, and the files are those in snake.
     const stem = 'SampleName';
-    final page = PageArtifact(Casing.parse('sample_name'));
+    final sample = Casing.parse('sample_name');
+    final page = PageArtifact(sample);
     String suffix(String className) =>
         '_${Casing.parse(className.substring(stem.length)).snake}.dart';
 
-    // `widgetConnectorSuffix` is what `add-connector` writes for a widget's
-    // connector, as opposed to the page connector above — the two are told
-    // apart by this suffix alone.
+    // The two whose owners name a file rather than a class: a substate's state
+    // model and a widget's connector — the latter what `add-connector` writes,
+    // told apart from the page connector above by this suffix alone. Each is
+    // the file's name past the sample's own.
+    final stateFile = SubstateArtifact(sample).stateFile(repo.businessRedux);
+    String tail(String file) => p.basename(file).substring(sample.snake.length);
+
     return '''
 /**
  * Where the conventional files live, slash-separated and
  * relative to the repo root.
  *
  * Join with the platform separator before touching disk.
- * `ui` is the root a `package:ui/` import resolves under.
+ * `ui` is the root a `package:ui/` import resolves under;
+ * `stateDir` is the folder inside a substate's own that holds
+ * its state model.
  */
 export const LAYOUT = {
   ui: '${rel(repo.uiLib)}',
   pages: '${rel(repo.uiPages)}',
   connectors: '${rel(repo.appConnectors)}',
   redux: '${rel(repo.businessRedux)}',
+  stateDir: '${p.basename(stateFile.parent.path)}',
   pageSuffix: '${suffix(page.pageClass)}',
   connectorSuffix: '${suffix(page.connectorClass)}',
-  widgetConnectorSuffix: '_connector.dart',
-  stateSuffix: '_state.dart',
+  widgetConnectorSuffix: '${tail(connectorFile(repo, sample))}',
+  stateSuffix: '${tail(stateFile.path)}',
 } as const;
 ''';
   }
+
+  /// The kinds of node and edge `frx graph --json` emits.
+  ///
+  /// Emitted off the enums, so a kind added in Dart reaches every
+  /// `Record<EdgeKind, …>` in the editor as a compile error until somebody
+  /// decides what it means, rather than drawing down a default branch.
+  static String _graph() =>
+      '''
+/**
+ * What a node of `frx graph --json` is — `NodeKind` in
+ * graph_model.dart.
+ *
+ * `field` is never a node: the orphan list names one by the
+ * same record every other orphan has.
+ */
+export const NODE_KINDS = [${_quoted(NodeKind.values.map((k) => k.name))}] as const;
+
+export type NodeKind = (typeof NODE_KINDS)[number];
+
+/** How two nodes relate — `EdgeKind` in graph_model.dart. */
+export const EDGE_KINDS = [${_quoted(EdgeKind.values.map((k) => k.name))}] as const;
+
+export type EdgeKind = (typeof EDGE_KINDS)[number];
+''';
+
+  /// The graph's kinds again, as types alone, for the Map's page script.
+  ///
+  /// The page is a plain browser script compiled as its own program
+  /// (`tsconfig.page.json`, rooted at `src/page`), and a module with values
+  /// cannot enter it: `contract.ts` would have to be emitted beside the page,
+  /// outside its root. A declaration file can be read from anywhere and emits
+  /// nothing, so the unions are stated here as well — both from the same enum,
+  /// in the same run.
+  static String _graphTypes() {
+    String union(Iterable<Enum> values) =>
+        values.map((k) => "'${k.name}'").join(' | ');
+    return '''
+// AUTO-GENERATED — DO NOT EDIT.
+// Produced by `cd tools && dart run :xtask contract`.
+//
+// The graph's kinds as types alone, for the FRX Map's page script,
+// which is a program of its own and cannot import contract.ts. The
+// same unions, from the same Dart enums, as contract.ts derives from
+// NODE_KINDS and EDGE_KINDS.
+
+/** What a node of `frx graph --json` is — `NodeKind` in graph_model.dart. */
+export type NodeKind = ${union(NodeKind.values)};
+
+/** How two nodes relate — `EdgeKind` in graph_model.dart. */
+export type EdgeKind = ${union(EdgeKind.values)};
+''';
+  }
+
+  static String _changeOps() =>
+      '''
+/**
+ * The operations a writing command's `--json` changeset names,
+ * as `operationOf` in write_report.dart decides them.
+ *
+ * Additive only, like the rest of the format: a consumer meets
+ * an operation newer than itself by its name.
+ */
+export const CHANGE_OPS = [${_quoted(changeOps())}] as const;
+
+export type ChangeOp = (typeof CHANGE_OPS)[number];
+''';
+
+  /// Every operation the machine write format can name, asked of
+  /// [operationOf] — the one place a verb is decided — one [Change] of each
+  /// kind.
+  ///
+  /// [WriteFile] is asked twice, because it reads the disk to choose between
+  /// `create` and `overwrite`: once about a path that cannot exist, and once
+  /// about one that must — the executable running this.
+  static Iterable<String> changeOps() => [
+    for (final change in <Change>[
+      const WriteFile('/__frx__/not-there', ''),
+      WriteFile(Platform.resolvedExecutable, ''),
+      const EditFile('', before: '', after: ''),
+      const DeleteFile(''),
+      const DeleteDirectory(''),
+      const MoveFile(from: '', path: ''),
+    ])
+      _opOf(change),
+  ];
+
+  /// The compile-time guard the list above needs, as [_idOf] is for the fix
+  /// ids: exhaustive over the sealed [Change], so a sixth kind of change stops
+  /// the generator compiling until it is asked for its verb too.
+  static String _opOf(Change change) => switch (change) {
+    WriteFile() => operationOf(change),
+    EditFile() => operationOf(change),
+    DeleteFile() => operationOf(change),
+    DeleteDirectory() => operationOf(change),
+    MoveFile() => operationOf(change),
+  };
+
+  static String _generated() =>
+      '''
+/**
+ * What build_runner writes, by suffix — `isGenerated` in util/generated_files.dart.
+ *
+ * A change to one says nothing its source did not, so the
+ * editor does not refresh on them.
+ */
+export const GENERATED_SUFFIXES = [${_quoted(generatedSuffixes)}] as const;
+''';
 
   /// Worked examples of the CLI's casing, for the extension's own tests.
   ///

@@ -4,6 +4,7 @@ import '../engine/changeset.dart';
 import '../skills/skill_gen.dart';
 import '../util/console.dart';
 import '../workspace/frx_workspace.dart';
+import 'frx_command.dart';
 import 'writing_command.dart';
 
 /// Rewrites `.claude/skills/` from the CLI that is running.
@@ -49,7 +50,7 @@ class UpdateSkillsCommand extends WritingCommand {
     final owned = SkillGen.ownedIn(repo.claudeSkills);
     // One `SkillGen`, so the tree is rendered once: the plan wants its
     // content and the header wants its count, and they are the same render.
-    final gen = SkillGen();
+    final gen = SkillGen(runner!.visibleCommands);
     final changes = Changeset(gen.changesIn(repo));
     // `Changeset.changes` hands out a copy; one is enough for two counts.
     final planned = changes.changes;

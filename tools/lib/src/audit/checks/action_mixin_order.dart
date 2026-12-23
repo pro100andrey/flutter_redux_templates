@@ -1,9 +1,8 @@
-import 'package:path/path.dart' as p;
-
 import '../../ast/mixin_chain_reader.dart';
 import '../../ast/positions.dart';
 import '../../ast/source_index.dart';
 import '../../scaffold/artifact_templates.dart';
+import '../../util/text_search.dart';
 import '../../workspace/frx_workspace.dart';
 import '../finding.dart';
 
@@ -74,21 +73,18 @@ void checkActionMixinOrder(FrxWorkspace repo, List<Finding> into) {
 
   for (final file in sourceIndex.filesUnder(repo.businessLib)) {
     final source = sourceIndex.sourceOf(file);
-    if (!names.any(source.contains)) {
+    if (!names.any((name) => holdsWord(source, name))) {
       continue;
     }
 
-    final where = p.relative(file.path);
+    final where = repo.rel(file.path);
     final unit = sourceIndex.unitFor(file);
-    Position? at(int? offset) =>
-        offset == null ? null : positionIn(unit, offset);
 
     for (final hook in hookOverridesOf(file, 'WaitingAction')) {
       if (hook.chainsSuper) {
         continue;
       }
 
-      final here = at(hook.offset);
       into.add(
         Finding.error(
           '$where — WaitingAction.${hook.name}() does not call '
@@ -97,14 +93,13 @@ void checkActionMixinOrder(FrxWorkspace repo, List<Finding> into) {
           '(NonReentrant keeps its lock, Throttle and Fresh keep theirs). '
           'Add `super.${hook.name}()`.',
           file: file.path,
-          line: here?.line,
-          column: here?.column,
+          at: positionIn(unit, hook.offset),
         ),
       );
     }
 
     for (final applied in mixinApplicationsIn(file)) {
-      final here = at(applied.offset);
+      final here = positionIn(unit, applied.offset);
       for (final swallower in applied.after('WaitingAction')) {
         if (!swallowers.contains(swallower)) {
           continue;
@@ -118,8 +113,7 @@ void checkActionMixinOrder(FrxWorkspace repo, List<Finding> into) {
             'isWaitingForType<${applied.className}>() stays true once the '
             'action has run. Put WaitingAction last.',
             file: file.path,
-            line: here?.line,
-            column: here?.column,
+            at: here,
           ),
         );
       }
@@ -148,7 +142,6 @@ void checkActionMixinOrder(FrxWorkspace repo, List<Finding> into) {
                 m.hooks.contains(hook.name))
               m.clause,
         ];
-        final hookAt = at(hook.offset);
         into.add(
           Finding.error(
             '$where — ${applied.className} overrides ${hook.name}() without '
@@ -156,8 +149,7 @@ void checkActionMixinOrder(FrxWorkspace repo, List<Finding> into) {
             'own mixins: ${eaten.join(', ')}.${hook.name}() never runs. '
             'Add `super.${hook.name}()`.',
             file: file.path,
-            line: hookAt?.line,
-            column: hookAt?.column,
+            at: positionIn(unit, hook.offset),
           ),
         );
       }

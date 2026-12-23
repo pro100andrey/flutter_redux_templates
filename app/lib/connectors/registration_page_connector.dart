@@ -5,7 +5,7 @@ import 'package:business/redux/registration/actions/registration_action.dart';
 import 'package:business/redux/registration/actions/set_confirm_password_action.dart';
 import 'package:business/redux/registration/actions/set_email_action.dart';
 import 'package:business/redux/registration/actions/set_password_action.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:ui/models/value_changed.dart';
 import 'package:ui/pages/registration_page.dart';
 
@@ -59,7 +59,7 @@ class _Factory extends VmFactory<AppState, RegistrationPageConnector, _Vm>
       onPressedRegister: () async {
         final status = await dispatchAndWait(RegistrationAction());
         if (status.isCompletedOk) {
-          dispatch(GoAction.pop());
+          await dispatch(GoAction.pop());
         }
       },
       onPressedBackToLogin: () => dispatch(GoAction.pop()),

@@ -1,14 +1,16 @@
 import 'dart:io';
 
-import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
+import 'package:path/path.dart' as p;
 
+import '../ast/ast_edit.dart';
 import '../ast/construction.dart';
 import '../ast/declarations.dart';
+import '../ast/field_parameters.dart';
 import '../ast/function_bodies.dart';
+import '../ast/import_edits.dart';
 import '../ast/source_index.dart';
-import '../redux/ast_edit.dart';
-import '../refusal.dart';
+import '../util/refusal.dart';
 
 /// One argument the destination route takes — `id` of type `int`.
 class NavParam {
@@ -25,8 +27,18 @@ class NavParam {
 /// down in `builder:`, and the parameter plus field on the page itself. Doing
 /// four of them leaves code that does not compile, which is why they live in
 /// one place rather than in the command.
+///
+/// Both files are read through [sourceIndex], strictly, like every other
+/// editor's: a hop spliced into a tree recovered from broken source lands at
+/// offsets that describe some other file.
 class NavSource {
-  const NavSource();
+  const NavSource({required this.connector, required this.page});
+
+  /// The connector of the page the hop starts from.
+  final File connector;
+
+  /// That page's dumb widget, in `ui`.
+  final File page;
 
   /// The route's parameters, read from the destination connector's fields —
   /// `final int id;` next to a `this.id` constructor parameter.
@@ -47,11 +59,11 @@ class NavSource {
       // constructor that does not accept it.
       final types = fieldTypesOf(d);
       return [
-        for (final c in d.body.members.whereType<ConstructorDeclaration>())
+        for (final c in generativeConstructorsOf(d))
           for (final param in c.parameters.parameters)
-            if (param is FieldFormalParameter)
-              if (types[param.name.lexeme] case final type?)
-                NavParam(param.name.lexeme, type),
+            if (setsField(param))
+              if (types[param.name!.lexeme] case final type?)
+                NavParam(param.name!.lexeme, type),
       ];
     }
     return const [];
@@ -61,30 +73,23 @@ class NavSource {
   /// dispatch that fills it, the argument passed to the page, and the two
   /// imports the route and `GoAction` need.
   ///
-  /// [args] is what the route constructor is handed, already spelled — `id: id`
-  /// for a callback that takes the id, `productId: connector.id` for one the
-  /// connector already holds.
+  /// The callback takes one argument per route parameter in [params] and
+  /// hands each on by name — `(id) => … ItemRoute(id: id)`.
+  ///
+  /// [navigation] is `app/lib/navigation/` as the connector reaches it: one
+  /// folder up from where `add-page` writes it, one more for a connector moved
+  /// into a subfolder.
   Edited wireConnector({
-    required String original,
     required String callback,
     required String routeType,
     required String method,
-    required String args,
     required List<NavParam> params,
     required String pageClass,
+    String navigation = '../navigation',
   }) {
-    // The imports go in first, one re-parse each — see [addImports] for why
-    // two computed against the same parse both aim at the spot the other is
-    // about to take. Every structural offset below is then read off the text
-    // they are already in.
-    final added = addImports(original, const [
-      '../navigation/app_router.dart',
-      '../navigation/go_action.dart',
-    ]);
-    final content = added.source;
-    final changes = [...added.changes];
+    final (source: content, :unit) = sourceIndex.snapshotToEdit(connector);
+    final changes = <String>[];
 
-    final unit = parseString(content: content, throwIfDiagnostics: false).unit;
     final vm = classNamed(unit, '_Vm');
     final factory = classNamed(unit, '_Factory');
     if (vm == null || factory == null) {
@@ -94,7 +99,7 @@ class NavSource {
       );
     }
     if (declaresField(vm, callback)) {
-      return Edited.nothing(original);
+      return Edited.nothing(content);
     }
 
     final signature = _signature(params);
@@ -105,9 +110,7 @@ class NavSource {
     if (ctor == null) {
       throw const FrxRefusal('`_Vm` has no constructor to add the callback to');
     }
-    edits
-      ..add(_namedParamInsertion(ctor, 'required this.$callback'))
-      ..add(Edit.insert(vm.end - 1, '\n  final $signature $callback;\n'));
+    edits.addAll(_addField(vm, ctor, signature, callback));
     changes.add('_Vm.$callback ($signature)');
 
     // `_Vm fromStore() => _Vm(onTapItem: (id) => dispatch(…))`.
@@ -117,7 +120,11 @@ class NavSource {
         '`_Factory.fromStore` does not return a `_Vm(...)`',
       );
     }
-    final lambda = params.map((p) => p.name).join(', ');
+    final names = _argumentNames(params, routeType);
+    final lambda = names.join(', ');
+    final args = [
+      for (final (i, param) in params.indexed) '${param.name}: ${names[i]}',
+    ].join(', ');
     // `const` exactly when the route takes nothing. `pro_lints` turns on
     // `prefer_const_constructors`, so a scaffolded
     // `GoAction.push(TasksRoute())` was code this repository's own analyzer
@@ -136,38 +143,69 @@ class NavSource {
 
     // `builder: (context, vm) => CatalogPage(onTapItem: vm.onTapItem)`. The
     // page gains an argument, so a `const` construction cannot stay const.
-    final page = Construction.firstIn(
+    final made = Construction.firstIn(
       unit,
       (made) => made.fullName == pageClass,
     );
-    if (page != null) {
-      final keyword = page.constKeyword;
+    if (made != null && !page.existsSync()) {
+      // The connector would hand the page a callback [wirePage] never gives
+      // it a parameter for — a page imported through a barrel, say, whose
+      // file frx cannot name. Half a hop, and a connector that no longer
+      // compiles.
+      throw FrxRefusal(
+        '${p.relative(connector.path)} builds `$pageClass(...)` but its file '
+        'is not where frx looks — the one the connector imports by name, or '
+        '${p.relative(page.path)} — so the page could not gain the `$callback` '
+        'the connector would pass. Import the page by its own file and run '
+        'this again.',
+      );
+    }
+    if (made != null) {
+      final keyword = made.constKeyword;
       if (keyword != null) {
-        edits.add(Edit.replace(keyword.offset, page.nameOffset, ''));
+        edits.add(Edit.replace(keyword.offset, made.nameOffset, ''));
       }
       edits.add(
         insertIntoList(
-          elements: page.arguments.arguments,
-          closer: page.arguments.rightParenthesis,
+          elements: made.arguments.arguments,
+          closer: made.arguments.rightParenthesis,
           element: '$callback: vm.$callback',
         ),
       );
       changes.add('$pageClass($callback: vm.$callback)');
+    } else if (page.existsSync()) {
+      // The page is there and [wirePage] will give it a required callback,
+      // which this connector would then never pass: half a hop, reported as
+      // done, and a connector that no longer compiles. Refused whole instead.
+      throw FrxRefusal(
+        '${p.relative(connector.path)} builds no `$pageClass(...)` frx can '
+        'find — a prefixed or torn-off construction, say — so the page would '
+        'gain a required `$callback` that nothing passes. Construct it as '
+        '`$pageClass(...)` in the builder and run this again.',
+      );
     }
 
-    return Edited(source: applyEdits(content, edits), changes: changes);
+    // The imports after the structural edits, whose offsets an import above
+    // them would move — one re-parse each, see [addImports].
+    final added = addImports(applyEdits(content, edits), [
+      '$navigation/app_router.dart',
+      '$navigation/go_action.dart',
+    ]);
+    return Edited(
+      source: added.source,
+      changes: [...added.changes, ...changes],
+    );
   }
 
   /// Wires the receiving end into the dumb page: the constructor parameter and
   /// the field. What the page *does* with the callback is left alone — which
   /// button calls it is the one part of this frx cannot know.
   Edited wirePage({
-    required String content,
     required String callback,
     required String pageClass,
     required List<NavParam> params,
   }) {
-    final unit = parseString(content: content, throwIfDiagnostics: false).unit;
+    final (source: content, :unit) = sourceIndex.snapshotToEdit(page);
     final cls = classNamed(unit, pageClass);
     if (cls == null) {
       throw FrxRefusal('no `class $pageClass` in the page file');
@@ -183,82 +221,63 @@ class NavSource {
     }
 
     final signature = _signature(params);
-    // Before `super.key`, which convention keeps last.
-    final superKey = _namedParams(
-      ctor,
-    ).where((p) => p.name?.lexeme == 'key').firstOrNull;
     return Edited(
-      source: applyEdits(content, [
-        if (superKey != null)
-          Edit.insert(superKey.offset, 'required this.$callback, ')
-        else
-          _namedParamInsertion(ctor, 'required this.$callback'),
-        Edit.insert(cls.end - 1, '\n  final $signature $callback;\n'),
-      ]),
+      source: applyEdits(content, _addField(cls, ctor, signature, callback)),
       changes: ['$pageClass.$callback ($signature)'],
     );
+  }
+
+  /// The callback's parameter names, one per route parameter: its own name,
+  /// unless that would shadow what the callback's body calls.
+  ///
+  /// The body is `dispatch(GoAction.push(Route(...)))`, and a parameter named
+  /// after a route's `dispatch:` made `dispatch(…)` a call on the int —
+  /// reported as wired, and a connector that does not compile. Such a name
+  /// gets `Arg` on the end; the route's own label keeps the name it has.
+  static List<String> _argumentNames(List<NavParam> params, String routeType) {
+    final taken = {'dispatch', 'GoAction', routeType};
+    final names = <String>[];
+    for (final param in params) {
+      var name = param.name;
+      for (var n = 1; taken.contains(name); n++) {
+        name = '${param.name}Arg${n == 1 ? '' : n}';
+      }
+      taken.add(name);
+      names.add(name);
+    }
+    return names;
   }
 
   /// The callback's type — `void Function(int, String)` for two parameters.
   static String _signature(List<NavParam> params) =>
       'void Function(${params.map((p) => p.type).join(', ')})';
 
-  static ConstructorDeclaration? _constructor(ClassDeclaration c) =>
-      c.body.members.whereType<ConstructorDeclaration>().firstOrNull;
+  static FieldConstructor? _constructor(ClassDeclaration c) =>
+      generativeConstructorsOf(c).firstOrNull;
 
-  /// The named parameters of [ctor] — the `{…}` group a callback joins.
-  static Iterable<FormalParameter> _namedParams(ConstructorDeclaration ctor) =>
-      ctor.parameters.parameters.where((p) => p.isNamed);
-
-  /// Splices a named parameter into [ctor], opening a `{…}` group when the
-  /// constructor has none.
-  ///
-  /// `_Vm()` takes nothing at all, and inserting into its parameter list
-  /// straight makes the parameter *positional* — `_Vm(required this.onTap)`,
-  /// which does not parse. Every generated `_Vm` starts out that way, so this
-  /// is the common case rather than the corner one.
-  static Edit _namedParamInsertion(
-    ConstructorDeclaration ctor,
-    String element,
-  ) {
-    final params = ctor.parameters;
-    final named = _namedParams(ctor).toList();
-    if (named.isNotEmpty) {
-      return insertIntoList(
-        elements: named,
-        closer: params.rightDelimiter ?? params.rightParenthesis,
-        element: element,
-      );
-    }
-    // Dart forbids a constructor from having both an `[optional]` group and a
-    // named one, so there is no correct place to put this — appending after
-    // the last parameter would splice it inside the brackets and produce
-    // source that does not parse. Refused rather than mangled, like a
-    // connector frx did not write.
-    if (params.parameters.any((p) => p.isOptionalPositional)) {
-      throw FrxRefusal(
-        'the constructor takes optional positional parameters, which Dart '
-        'does not allow alongside named ones — add `$element` by hand',
-      );
-    }
-    final positional = params.parameters;
-    return positional.isEmpty
-        ? Edit.insert(params.rightParenthesis.offset, '{$element}')
-        : Edit.insert(positional.last.end, ', {$element}');
-  }
+  /// The edits that make [cls] take a required [name] of [type] through
+  /// [ctor] — before `super.key`, which convention keeps last. A constructor in
+  /// the class header declares the field where it takes it.
+  static List<Edit> _addField(
+    ClassDeclaration cls,
+    FieldConstructor ctor,
+    String type,
+    String name,
+  ) => [
+    ...insertNamedParameter(
+      ctor.parameters,
+      ctor.inHeader ? 'required final $type $name' : 'required this.$name',
+      before: parameterNamed(ctor.parameters, 'key'),
+    ),
+    if (!ctor.inHeader) appendMember(cls.body, '\nfinal $type $name;'),
+  ];
 
   /// The `_Vm(...)` that `fromStore` returns.
   static Construction? _vmCreation(ClassDeclaration factory) {
-    for (final m in factory.body.members.whereType<MethodDeclaration>()) {
-      if (m.name.lexeme != 'fromStore') {
-        continue;
-      }
-
-      final made = Construction.of(resultOf(m.body));
-      if (made != null && made.fullName == '_Vm') {
-        return made;
-      }
-    }
-    return null;
+    final fromStore = methodNamed(factory.body, 'fromStore');
+    final made = fromStore == null
+        ? null
+        : Construction.of(resultOf(fromStore.body));
+    return made != null && made.fullName == '_Vm' ? made : null;
   }
 }

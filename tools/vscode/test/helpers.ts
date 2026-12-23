@@ -12,6 +12,9 @@
 // surfaces the code under test actually touches, not the real `vscode` module,
 // so claiming that type would be a lie.
 import Module = require('module');
+import { afterEach } from 'node:test';
+
+import type { AppGraph } from '../src/queries';
 
 const noop = () => {};
 const disposable = { dispose: noop };
@@ -43,14 +46,18 @@ export interface VscodeStub {
   _files: Map<string, string>;
   /** The status-bar items created and not yet disposed. */
   _statusBar: any[];
+  /** The tree views made by `createTreeView`, by view id. */
+  _views: Map<string, any>;
+  /** The virtual-document providers, by scheme. */
+  _documents: Map<string, any>;
   [key: string]: any;
 }
 
 /**
  * The tab model, scriptable.
  *
- * The plan surface stands on it: which tab is active decides whether the ✓/✕
- * toolbar entries are shown, and a tab closing is a No. Both are events in the
+ * The plan surface stands on it: which tab is active decides whether Apply
+ * and Discard are shown, and a tab closing is a No. Both are events in the
  * real API, so the stub has to be able to fire them rather than merely hold a
  * value — a test that could only assert the final state would pass against code
  * that never subscribed.
@@ -65,9 +72,11 @@ function makeTabGroups() {
     onDidChangeTabs: (h: (e: any) => void) => (tabHandlers.push(h), disposable),
     onDidChangeTabGroups: (h: () => void) => (groupHandlers.push(h), disposable),
     close: (tab: any) => {
-      group.tabs = group.tabs.filter((t: any) => t !== tab);
-      if (group.activeTab === tab) group.activeTab = group.tabs[0];
-      for (const h of tabHandlers) h({ opened: [], closed: [tab], changed: [] });
+      const closed: any[] = [tab].flat();
+      if (!closed.length) return Promise.resolve(true);
+      group.tabs = group.tabs.filter((t: any) => !closed.includes(t));
+      if (closed.includes(group.activeTab)) group.activeTab = group.tabs[0];
+      for (const h of tabHandlers) h({ opened: [], closed, changed: [] });
       return Promise.resolve(true);
     },
     /** Test helper: put a tab in the group and make it active. */
@@ -95,6 +104,8 @@ export const vscode: VscodeStub = {
   _commands: [],
   _files: new Map<string, string>(),
   _statusBar: [],
+  _views: new Map<string, any>(),
+  _documents: new Map<string, any>(),
 
   window: {
     showQuickPick: async (items: any[], opts: any) => {
@@ -195,7 +206,12 @@ export const vscode: VscodeStub = {
       };
       return item;
     },
-    createTreeView: () => disposable,
+    createTreeView: (id: string, options: any) => {
+      const view: any = { id, options, title: '', message: '', revealed: [], dispose: noop };
+      view.reveal = async (item: any) => void view.revealed.push(item);
+      vscode._views.set(id, view);
+      return view;
+    },
     showErrorMessage: async () => undefined,
     showWarningMessage: async () => undefined,
     showInformationMessage: async () => undefined,
@@ -209,7 +225,13 @@ export const vscode: VscodeStub = {
     onDidDeleteFiles: () => disposable,
     onDidCreateFiles: () => disposable,
     onDidRenameFiles: () => disposable,
+    onDidChangeConfiguration: () => disposable,
     openTextDocument: async () => ({}),
+    // Kept by scheme, so a test can read a document the way the editor would.
+    registerTextDocumentContentProvider: (scheme: string, provider: any) => {
+      vscode._documents.set(scheme, provider);
+      return disposable;
+    },
     fs: {
       createDirectory: async () => undefined,
       writeFile: async (uri: any, bytes: Uint8Array) => {
@@ -240,6 +262,10 @@ export const vscode: VscodeStub = {
   // from a stub that omits it, and the assertion then passes or fails for a
   // reason that has nothing to do with the code under test.
   Uri: {
+    from: ({ scheme, path = '', query = '' }: any) => ({
+      scheme, path, query, fsPath: path,
+      toString: () => `${scheme}:${path}?${query}`,
+    }),
     file: (f: string) => ({
       fsPath: f,
       path: f,
@@ -271,18 +297,33 @@ export const vscode: VscodeStub = {
   ThemeColor: class {},
   // Keeps its id, so a test can assert which icon a row chose.
   ThemeIcon: class {
-    constructor(public id?: string) {}
+    constructor(
+      public id?: string,
+      public color?: any,
+    ) {}
   },
+  // A working emitter: the session's graph tells the tree and the Map when it
+  // changes, and a stub that swallowed `fire` would pass a test of a listener
+  // that never subscribed.
   EventEmitter: class {
-    event = noop;
-    fire() {}
+    private _listeners: ((e: any) => void)[] = [];
+    event = (listener: (e: any) => void) => {
+      this._listeners.push(listener);
+      return { dispose: () => (this._listeners = this._listeners.filter((l) => l !== listener)) };
+    };
+    fire(e?: any) {
+      for (const l of [...this._listeners]) l(e);
+    }
+    dispose() {
+      this._listeners = [];
+    }
   },
   // Keeps what it was constructed with, so a test can assert the label and the
   // expand state a row was built with (the real TreeItem does the same).
   TreeItem: class {
     constructor(
       public label?: any,
-      public collapsibleState?: number,
+      public collapsibleState: number = 0,
     ) {}
   },
   TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
@@ -299,22 +340,26 @@ export const vscode: VscodeStub = {
       public command?: any,
     ) {}
   },
-  RelativePattern: class {},
+  // Keeps what it matches, so a test can assert which folders are watched.
+  RelativePattern: class {
+    constructor(
+      public base?: any,
+      public pattern?: string,
+    ) {}
+  },
   WorkspaceEdit: class {},
   ProgressLocation: { Notification: 15 },
   ViewColumn: { Active: -1, Beside: -2 },
-  // Real classes, because the code under test asks `input instanceof
-  // TabInputCustom` — that check is what separates a tab bound to a document
-  // (which carries a uri, so a plan tab can be identified) from a webview tab
-  // (which carries only a viewType, and cannot be).
-  TabInputCustom: class {
-    constructor(
-      public uri?: any,
-      public viewType?: string,
-    ) {}
+  // Real classes, because the code under test asks `input instanceof` them: that
+  // is how a tab of the plan is told from any other.
+  TabInputText: class {
+    constructor(public uri?: any) {}
   },
-  TabInputWebview: class {
-    constructor(public viewType?: string) {}
+  TabInputTextDiff: class {
+    constructor(
+      public original?: any,
+      public modified?: any,
+    ) {}
   },
 };
 
@@ -335,6 +380,8 @@ export function reset(): void {
   vscode._commands = [];
   vscode._files = new Map<string, string>();
   vscode._statusBar = [];
+  vscode._views = new Map<string, any>();
+  vscode._documents = new Map<string, any>();
   vscode.window.tabGroups = makeTabGroups();
 }
 
@@ -346,12 +393,75 @@ export function contextKey(key: string): unknown {
   return calls.length ? calls[calls.length - 1].args[1] : undefined;
 }
 
-/** A tab standing in for the built-in markdown preview bound to [uri]. */
-export function previewTab(uri: any, viewType = 'vscode.markdown.preview.editor'): any {
+/** An extension context as far as the code under test reads one: what it remembers, kept in `kept`. */
+export function fakeContext(kept: Record<string, unknown> = {}): any {
   return {
-    label: 'frx-plan.md',
-    input: new vscode.TabInputCustom(uri, viewType),
-    group: vscode.window.tabGroups._group,
-    isActive: true,
+    subscriptions: [],
+    extensionUri: vscode.Uri.file('/ext'),
+    workspaceState: {
+      get: (key: string, d?: unknown) => kept[key] ?? d,
+      update: async (key: string, value: unknown) => void (kept[key] = value),
+    },
   };
+}
+
+/** What `stub` replaced, newest last, so it can be put back in reverse. */
+const replaced: { mod: any; name: PropertyKey; original: unknown }[] = [];
+
+/**
+ * Replace `mod[name]` with `impl` until the running test ends.
+ *
+ * A module export reassigned by hand outlives the test that did it: every test
+ * after it in the file runs against the replacement, and passes or fails for a
+ * reason that has nothing to do with what it asserts. `reset()` only restores
+ * the vscode stub, so the restore is here, on a root-level `afterEach` — every
+ * test file imports this one first, so the hook is registered in all of them.
+ *
+ * The replacement lands on the module's own export, which is what the code
+ * under test reads at call time (`frx.run(…)` through the module object) — not
+ * on a call one function makes to another inside the same module.
+ */
+export function stub<M extends object, K extends keyof M>(mod: M, name: K, impl: unknown): void {
+  replaced.push({ mod, name, original: mod[name] });
+  (mod as any)[name] = impl;
+}
+
+afterEach(() => {
+  for (let r = replaced.pop(); r; r = replaced.pop()) r.mod[r.name] = r.original;
+});
+
+/** The invocation `fakeFrx` resolves to — an installed binary. */
+export const FAKE_INV = { cmd: 'frx', baseArgs: [], label: 'frx', source: 'installed' as const, version: '0.0.0' };
+
+/** What `fakeFrx` answers, by the command it is asked to run. */
+export interface FakeFrx {
+  /** What `frx graph --json` prints; null makes it fail. */
+  graph?: AppGraph | null;
+  /** The `--json` payload of any other command, by its name; null fails it. */
+  json?: Record<string, unknown>;
+}
+
+/**
+ * A resolvable frx whose reads answer from `answers`, recording what it ran.
+ *
+ * A command nobody scripted exits 70 with nothing on stdout — what the real CLI
+ * does for a project it cannot read — so a test that forgot one sees the
+ * unavailable path, not a made-up success.
+ *
+ * `require`d late: this file has to install the `vscode` hook above before any
+ * module that imports `vscode` is loaded.
+ */
+export function fakeFrx(answers: FakeFrx = {}): { runs: string[][] } {
+  const frx = require('../src/frx');
+  const resolve = require('../src/resolve');
+  const runs: string[][] = [];
+  stub(resolve, 'resolveFrx', async () => FAKE_INV);
+  stub(frx, 'run', async (_inv: unknown, args: string[]) => {
+    runs.push(args);
+    const payload = args[0] === 'graph' ? answers.graph : answers.json?.[args[0]];
+    return payload === undefined || payload === null
+      ? { code: 70, stdout: '', stderr: `no answer scripted for ${args[0]}` }
+      : { code: 0, stdout: JSON.stringify(payload), stderr: '' };
+  });
+  return { runs };
 }

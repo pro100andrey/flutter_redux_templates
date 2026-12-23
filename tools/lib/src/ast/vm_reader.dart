@@ -1,10 +1,11 @@
 import 'dart:io';
 
-import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
 import 'declarations.dart';
+import 'field_parameters.dart';
+import 'member_access.dart';
 import 'source_index.dart';
 
 /// One constructor parameter of a view-model.
@@ -68,11 +69,6 @@ class VmField {
 
   /// The type with any trailing `?` removed — what a value table keys on.
   String get bareType => nullable ? type.substring(0, type.length - 1) : type;
-
-  /// The element type of a `List<T>` / `Iterable<T>`, or null.
-  String? get elementType => _elementOf.firstMatch(bareType)?.group(1);
-
-  static final _elementOf = RegExp(r'^(?:List|Iterable)<(.+)>$');
 }
 
 /// A render model as read from source.
@@ -166,49 +162,20 @@ class ViewModel {
 /// `super(equals: [\u2026])` or in a `props` getter. Anything else reads as
 /// "not a view-model" and is skipped rather than half-parsed.
 
-/// Every view-model declared in [source].
+/// Every view-model declared in [file], read through [sourceIndex].
 ///
 /// A class qualifies when it has a constructor whose parameters are all
 /// field-initialising (`this.x`) — the pure-data shape. The `Vm` suffix is
-/// not required: `readViewModels` is also pointed at the shared models
-/// (`FieldVm`, `ChoiceVm`), and at whatever a hand-written widget uses.
-List<ViewModel> readViewModels(String source) =>
-    _viewModelsIn(parseString(content: source, throwIfDiagnostics: false).unit);
-
-/// The same, for a file — through [sourceIndex], which is the difference.
+/// not required: the audit points this at the shared models (`FieldVm`,
+/// `ChoiceVm`) too, and at whatever a hand-written widget uses.
 ///
-/// This was the one reader in the tier that called `parseString` itself, so
-/// its parses were invisible to the index: `parsesOf` could not count them,
-/// `doctor_test`'s "no file is parsed twice" could not see them, and
-/// `checkRecoveredFiles` could not report a view-model file whose tree was
-/// recovered — even though `checkViewModels` had just answered from it.
-///
-/// Its only caller is that audit, and it already holds the [File].
-List<ViewModel> viewModelsOfFile(File file) =>
-    _viewModelsIn(sourceIndex.unitFor(file));
-
-List<ViewModel> _viewModelsIn(CompilationUnit unit) => [
-  for (final decl in classesIn(unit)) ?_readViewModelClass(decl),
+/// Through the index rather than a parse of its own, so its parses are the
+/// ones `parsesOf` counts, and a view-model file whose tree was recovered is
+/// one `checkRecoveredFiles` can report.
+List<ViewModel> viewModelsOfFile(File file) => [
+  for (final decl in classesIn(sourceIndex.unitFor(file)))
+    ?_readViewModelClass(decl),
 ];
-
-/// The view-model named [className] in [source], or null if absent.
-///
-/// Only that class is read: the file it sits in is a widget's, and the other
-/// classes there are the widget and its parts, which nothing here asks about.
-ViewModel? readViewModelClass(String source, String className) {
-  final unit = parseString(content: source, throwIfDiagnostics: false).unit;
-  for (final decl in classesIn(unit)) {
-    if (decl.namePart.typeName.lexeme != className) {
-      continue;
-    }
-
-    final vm = _readViewModelClass(decl);
-    if (vm != null) {
-      return vm;
-    }
-  }
-  return null;
-}
 
 ViewModel? _readViewModelClass(ClassDeclaration decl) {
   final ctor = _dataConstructor(decl);
@@ -217,65 +184,48 @@ ViewModel? _readViewModelClass(ClassDeclaration decl) {
   }
 
   final declared = fieldTypesOf(decl);
-  final stated = _equality(decl, ctor);
+  final stated = _equality(decl, ctor.initializers);
   return ViewModel(
     className: decl.namePart.typeName.lexeme,
     fields: [
-      for (final p in ctor.parameters.parameters) ?_readParameter(p, declared),
+      for (final p in ctor.parameters.parameters) _readParameter(p, declared),
     ],
     equality: stated.names,
     equalityMentions: stated.mentions,
     equalityReadable: stated.readable,
-    declaresOwnEquals: decl.body.members.whereType<MethodDeclaration>().any(
-      (m) => m.name.lexeme == '==',
-    ),
+    declaresOwnEquals: methodNamed(decl.body, '==') != null,
   );
 }
 
 /// The constructor a caller would use: the unnamed one whose parameters are
-/// all field-initialising (`this.x`).
+/// all field-setting — see [setsField].
 ///
 /// At least one parameter is required. Without that, every marker class and
 /// private-constructor singleton in a file — `StyledSnackbar._()`,
 /// `const Foo()` — reads as a view-model with nothing in it, and a consumer of
-/// whatever [readViewModels] returns would pick them up.
+/// whatever [viewModelsOfFile] returns would pick them up.
 ///
 /// A widget is excluded by its `super.key`, which is not field-initialising;
 /// one written without a key would qualify, which is the other reason callers
 /// name the class they want instead of taking the first that parses.
-ConstructorDeclaration? _dataConstructor(ClassDeclaration decl) {
-  for (final member in decl.body.members.whereType<ConstructorDeclaration>()) {
-    // Named constructors are alternates (`.fromJson`, `.empty`); the unnamed
-    // one is the way to build the thing.
-    if (member.name != null) {
-      continue;
-    }
-
-    if (member.factoryKeyword != null) {
-      continue;
-    }
-
-    final params = member.parameters.parameters;
-    if (params.isEmpty) {
-      continue;
-    }
-
-    if (params.every((p) => p is FieldFormalParameter)) {
-      return member;
+FieldConstructor? _dataConstructor(ClassDeclaration decl) {
+  // Named constructors are alternates (`.fromJson`, `.empty`); the unnamed one
+  // is the way to build the thing.
+  for (final ctor in generativeConstructorsOf(decl, named: false)) {
+    final params = ctor.parameters.parameters;
+    if (params.isNotEmpty && params.every(setsField)) {
+      return ctor;
     }
   }
   return null;
 }
 
-VmField? _readParameter(
+VmField _readParameter(
   FormalParameter param,
   Map<String, String> declaredTypes,
 ) {
-  if (param is! FieldFormalParameter) {
-    return null;
-  }
-
-  final name = param.name.lexeme;
+  final token = param.name!;
+  final name = token.lexeme;
   // `this.x` is almost never written with a type — the type sits on the field
   // declaration. Reading only the parameter reports every field of every model
   // in this package as `dynamic`.
@@ -284,7 +234,7 @@ VmField? _readParameter(
     type: param.type?.toSource() ?? declaredTypes[name] ?? 'dynamic',
     required: param.isRequired,
     defaultValue: param.defaultClause?.value.toSource(),
-    offset: param.name.offset,
+    offset: token.offset,
   );
 }
 
@@ -295,9 +245,9 @@ VmField? _readParameter(
 /// is not the same as stating an empty one.
 _Equality _equality(
   ClassDeclaration decl,
-  ConstructorDeclaration ctor,
+  List<ConstructorInitializer> initializers,
 ) {
-  for (final initializer in ctor.initializers) {
+  for (final initializer in initializers) {
     if (initializer is! SuperConstructorInvocation) {
       continue;
     }
@@ -319,26 +269,18 @@ _Equality _equality(
 /// is left as unknown (an empty list) rather than half-read, so the lint stays
 /// quiet instead of guessing wrong.
 _Equality _props(ClassDeclaration decl) {
-  for (final m in decl.body.members.whereType<MethodDeclaration>()) {
-    if (!m.isGetter || m.name.lexeme != 'props') {
-      continue;
-    }
-
-    final body = m.body;
-    final expr = switch (body) {
-      ExpressionFunctionBody(:final expression) => expression,
-      BlockFunctionBody(:final block) => switch (block.statements) {
-        [ReturnStatement(:final expression?)] => expression,
-        _ => null,
-      },
+  // No `props` getter, and no `equals:` before it: the class states no
+  // equality at all, which is not the same as stating one frx cannot read —
+  // but both leave the rule with nothing to check, so both are unreadable.
+  final expr = switch (getterNamed(decl.body, 'props')?.body) {
+    ExpressionFunctionBody(:final expression) => expression,
+    BlockFunctionBody(:final block) => switch (block.statements) {
+      [ReturnStatement(:final expression?)] => expression,
       _ => null,
-    };
-    return expr == null ? const _Equality.unreadable() : _identifiersIn(expr);
-  }
-  // No `equals:` and no `props`: the class states no equality at all, which is
-  // not the same as stating one frx cannot read — but both leave the rule with
-  // nothing to check, so both are unreadable here.
-  return const _Equality.unreadable();
+    },
+    _ => null,
+  };
+  return expr == null ? const _Equality.unreadable() : _identifiersIn(expr);
 }
 
 /// What a written equality list actually compares.
@@ -425,12 +367,7 @@ class _IdentifierNames extends RecursiveAstVisitor<void> {
 
   @override
   void visitSimpleIdentifier(SimpleIdentifier node) {
-    final parent = node.parent;
-    final isMemberName =
-        (parent is PropertyAccess && parent.propertyName == node) ||
-        (parent is PrefixedIdentifier && parent.identifier == node) ||
-        (parent is MethodInvocation && parent.methodName == node);
-    if (!isMemberName) {
+    if (!isMemberName(node)) {
       onName(node.name);
     }
     super.visitSimpleIdentifier(node);

@@ -1,4 +1,4 @@
-// The guard is a bash script and is exercised by running it; a Windows runner
+// The hook is a bash script and is exercised by running it; a Windows runner
 // has no bash on PATH, and the hook is not registered there either.
 @TestOn('!windows')
 library;
@@ -9,242 +9,196 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
-/// The contract between `.claude/settings.json` and the hook it registers.
+import 'support/fixture.dart';
+import 'support/paths.dart';
+import 'support/temp_tree.dart';
+
+/// The contract between `.claude/settings.json` and the hook it registers, and
+/// what the hook says once a file is written.
 ///
-/// The guard states which tools it handles twice: the matcher in
-/// `settings.json` decides whether the hook is spawned at all, and the `case`
-/// inside the script decides what it does once it is. Only the second one reads
-/// like the rule, so that is the one that gets edited — and a matcher narrower
-/// than the case is a guard that silently never fires.
-///
-/// That is not hypothetical. The script has handled `Write | Edit | MultiEdit`
-/// since it was written, while the matcher said `Write`; a traced run then made
-/// six hand edits to state files with `Edit` and every one of them went
-/// through. The two runs on either side of it, where the same edits happened to
-/// be `Write`, were blocked — so the hole looked like agent variance, not a
-/// bug.
+/// The hook states which tools it handles twice: the matcher in `settings.json`
+/// decides whether it is spawned at all, and the `case` inside the script what
+/// it does then. A matcher narrower than the case is a hook that silently never
+/// fires, and that has happened: the script handled `Edit` while the matcher
+/// said `Write`, and six hand edits went through.
 ///
 /// A test rather than a `doctor` check, for the reason `skills_freshness_test`
 /// gives: a project made by `frx create` carries both files but nothing to
 /// re-derive them from.
 void main() {
-  final repoRoot = p.dirname(Directory.current.absolute.path);
   final claude = p.join(repoRoot, '.claude');
+  const name = 'check-wiring.sh';
+  final script = File(p.join(claude, 'hooks', name));
 
-  test('the guard matcher covers every tool the guard handles', () {
-    final script = File(
-      p.join(claude, 'hooks', 'guard-wired-files.sh'),
-    ).readAsStringSync();
-
-    // Every named arm of `case "$tool"` — the script's own statement of its
-    // subject. All of them, not the first: the shell channel arrived as a
-    // second arm (`Bash) guard_shell`), and a reader that stopped at the first
-    // would have gone on requiring the matcher to be exactly the tools it
-    // already had, which is the drift this test exists to catch, one level up.
+  test('the matcher covers every tool the hook handles, and no other', () {
     final block = RegExp(
-      r'case\s+"\$tool"\s+in\n(.*?)\nesac',
+      r'case "\$\(field tool_name\)" in\n(.*?)\nesac',
       dotAll: true,
-    ).firstMatch(script);
-    expect(
-      block,
-      isNotNull,
-      reason: r'no `case "$tool"` block in the guard script',
-    );
+    ).firstMatch(script.readAsStringSync());
+    expect(block, isNotNull, reason: 'no case over the tool in the script');
     final handled = {
       for (final arm in RegExp(
-        r'^\s*([A-Za-z][A-Za-z |]*)\)',
+        r'^  ([A-Z][A-Za-z |]*)\)',
         multiLine: true,
       ).allMatches(block!.group(1)!))
-        ...arm
-            .group(1)!
-            .split('|')
-            .map((s) => s.trim())
-            .where((s) => s.isNotEmpty),
+        ...arm.group(1)!.split('|').map((s) => s.trim()),
     };
-    expect(handled, isNotEmpty);
+    expect(handled, containsAll(['Write', 'Edit', 'Bash']));
 
-    final settings =
-        jsonDecode(File(p.join(claude, 'settings.json')).readAsStringSync())
-            as Map<String, Object?>;
-    final hooks = (settings['hooks']! as Map<String, Object?>)['PreToolUse']!;
+    final settings = jsonDecode(
+      File(p.join(claude, 'settings.json')).readAsStringSync(),
+    ) as Map<String, Object?>;
+    // After the write: what is judged is the result.
+    final hooks = (settings['hooks']! as Map<String, Object?>)['PostToolUse']!;
+    final matchers = [
+      for (final entry in (hooks as List).cast<Map<String, Object?>>())
+        if ((entry['hooks']! as List).cast<Map<String, Object?>>().any(
+          (h) => (h['command']! as String).endsWith(name),
+        ))
+          entry['matcher']! as String,
+    ];
+    expect(matchers, hasLength(1));
+    expect(matchers.single.split('|').toSet(), handled);
+  });
 
-    final matchers = <String>{};
-    for (final entry in (hooks as List).cast<Map<String, Object?>>()) {
-      final registers = (entry['hooks']! as List)
-          .cast<Map<String, Object?>>()
-          .any(
-            (h) => (h['command']! as String).endsWith('guard-wired-files.sh'),
-          );
-      if (registers) {
-        matchers.add(entry['matcher']! as String);
+  group('run', () {
+    final fx = useFixture(format: false);
+    late TempTree away;
+    late String hook;
+    const state = 'business/lib/redux/log_in/models/log_in_state.dart';
+    const facade = 'business/lib/redux/selectors.dart';
+
+    setUp(() async {
+      away = TempTree('frx_hook_');
+      // A project has the hook in its own tree, and that is how it knows where
+      // it is.
+      hook = fx.put('.claude/hooks/$name', script.readAsStringSync()).path;
+      // Something else in the project, built once: the command is a process.
+      final snapshot = await frxSnapshot();
+      final frx = away.put(
+        'bin/frx',
+        '#!/bin/sh\nexec "${Platform.resolvedExecutable}" "$snapshot" "\$@"\n',
+      );
+      Process.runSync('chmod', ['+x', frx.path]);
+    });
+
+    ProcessResult run(
+      String tool,
+      Map<String, Object?> input, {
+      String? path,
+    }) {
+      final payload = away.put(
+        'payload.json',
+        jsonEncode({'tool_name': tool, 'tool_input': input}),
+      );
+      return Process.runSync(
+        'bash',
+        ['-c', r'bash "$0" < "$1"', hook, payload.path],
+        environment: {
+          'PATH': path ?? '${away.root.path}/bin:/usr/bin:/bin',
+          'HOME': away.root.path,
+          'TMPDIR': away.root.path,
+        },
+        stdoutEncoding: utf8,
+        stderrEncoding: utf8,
+      );
+    }
+
+    ProcessResult edited(String path) =>
+        run('Edit', {'file_path': fx.file(path).path});
+
+    void addByHand(String declaration) => fx.put(
+      state,
+      fx.read(state).replaceFirst('LogInState({', 'LogInState({$declaration, '),
+    );
+
+    test('a comment above a field passes', () {
+      addByHand('\n    /// What was typed last.\n    /// Kept.\n   ');
+      fx.put(
+        state,
+        fx.read(state).replaceFirst(',  String? value', ' String? value'),
+      );
+      final r = edited(state);
+      expect(r.stderr, isEmpty);
+      expect(r.exitCode, 0);
+    });
+
+    test('a field with no getter is handed back with its command', () {
+      addByHand('int? attempts');
+      final r = edited(state);
+      expect(r.exitCode, 2, reason: 'exit 2 is what reaches the agent');
+      expect(r.stderr, contains('LogInState.attempts has no getter'));
+      expect(
+        r.stderr,
+        contains("frx add-selector log_in attempts --type 'int?'"),
+      );
+    });
+
+    test('and so is a getter with no field, from either file', () {
+      fx.put(
+        facade,
+        fx
+            .read(facade)
+            .replaceFirst(
+              '  String? get email => _state.logIn.email;\n',
+              '  String? get email => _state.logIn.email;\n'
+                  '  int? get attempts => _state.logIn.attempts;\n',
+            ),
+      );
+      for (final path in [facade, state]) {
+        final r = edited(path);
+        expect(r.exitCode, 2, reason: path);
+        expect(r.stderr, contains('SelectLogIn.attempts reads'));
+        expect(r.stderr, contains('--kind selector'));
       }
-    }
-    expect(
-      matchers,
-      hasLength(1),
-      reason: 'the guard should be registered by exactly one matcher',
-    );
+    });
 
-    final matched = matchers.single
-        .split('|')
-        .map((s) => s.trim())
-        .where((s) => s.isNotEmpty)
-        .toSet();
+    test('a file frx wires nothing into does not start it', () {
+      final r = run('Write', {
+        'file_path': fx.file('ui/lib/tiles/task_tile.dart').path,
+      }, path: '/usr/bin:/bin');
+      expect(r.exitCode, 0);
+      expect(r.stderr, isEmpty);
+    });
 
-    expect(
-      handled.difference(matched),
-      isEmpty,
-      reason:
-          'the guard handles tool(s) its matcher never spawns it for, so it '
-          'silently allows exactly what it exists to refuse. Widen "matcher" '
-          'in .claude/settings.json to match the case arm in the script.',
-    );
-    expect(
-      matched.difference(handled),
-      isEmpty,
-      reason:
-          'the matcher spawns the guard for tool(s) it does nothing about. '
-          'Narrow the matcher, or handle them in the script.',
-    );
-  });
+    test('a shell command is judged by what it changed, not by its text', () {
+      expect(run('Bash', {'command': 'true'}).exitCode, 0);
 
-  test('the guard is reachable and refuses a hand-edited state file', () {
-    // The contract above compares two texts; this one runs the thing. It is the
-    // check that would have failed on a guard made unreachable — moved,
-    // unexecutable, or wired to a path that no longer resolves.
-    final script = p.join(claude, 'hooks', 'guard-wired-files.sh');
-    expect(File(script).existsSync(), isTrue, reason: 'the guard is missing');
+      // Text that only names the file, which the guard before this refused.
+      final names = run('Bash', {'command': 'cat > notes.md <<E\n$state\nE'});
+      expect(names.exitCode, 0);
+      expect(names.stderr, isEmpty);
 
-    // The payload arrives on stdin, which `Process.runSync` cannot write — so
-    // go through a shell that can.
-    ProcessResult call(String tool, String path) {
-      final payload = jsonEncode({'tool_name': tool, 'file_path': path});
-      final piped =
-          'printf %s ${_shellQuote(payload)} | bash ${_shellQuote(script)}';
-      return Process.runSync('bash', ['-c', piped]);
-    }
+      // A write by a route no pattern would have caught.
+      sleep(const Duration(milliseconds: 20));
+      addByHand('int? attempts');
+      final wrote = run('Bash', {'command': 'python3 patch.py'});
+      expect(wrote.exitCode, 2);
+      expect(wrote.stderr, contains('LogInState.attempts'));
 
-    expect(
-      call(
-        'Edit',
-        '/x/business/lib/redux/tasks/models/tasks_state.dart',
-      ).exitCode,
-      2,
-      reason: 'a hand edit to a state file must be refused',
-    );
-    expect(
-      call('Write', '/x/business/lib/redux/selectors.dart').exitCode,
-      2,
-      reason: 'rewriting the selector facade whole must be refused',
-    );
-    // Deliberately allowed: `add-selector` takes an expression, so a selector
-    // with a statement body is hand-written here, and the skill says to.
-    expect(
-      call('Edit', '/x/business/lib/redux/selectors.dart').exitCode,
-      0,
-      reason: 'editing one selector by hand is the documented path',
-    );
-    expect(
-      call('Edit', '/x/ui/lib/tiles/task_tile.dart').exitCode,
-      0,
-      reason: 'a file no command owns must pass',
-    );
-  });
+      // Said once: the next command did not touch it.
+      expect(run('Bash', {'command': 'ls'}).exitCode, 0);
+    });
 
-  test('the shell channel is guarded too', () {
-    // Refusing `Write` while allowing `cat >` is not a weaker guard — it is one
-    // that reports success while the write happens. Measured: in one traced run
-    // two state files were refused on `Write` and rewritten through `Bash` two
-    // minutes later, in a single command that wrote four of them.
-    final script = p.join(claude, 'hooks', 'guard-wired-files.sh');
+    test('without frx it says so to the person, and blocks nothing', () {
+      final r = run('Edit', {
+        'file_path': fx.file(state).path,
+      }, path: '/usr/bin:/bin');
+      expect(r.exitCode, 1);
+      expect(r.stderr, contains('frx is not on PATH'));
+    });
 
-    ProcessResult bash(String command) {
-      final payload = jsonEncode({'tool_name': 'Bash', 'command': command});
-      final piped =
-          'printf %s ${_shellQuote(payload)} | bash ${_shellQuote(script)}';
-      return Process.runSync('bash', ['-c', piped]);
-    }
-
-    // Refused: whole-file writes, however the path is spelled.
-    for (final command in [
-      "cat > business/lib/redux/tasks/models/tasks_state.dart <<'DART'\nclass X {}\nDART",
-      // After a `cd`, which is the observed shape — the tail still matches.
-      "cd business/lib\ncat > redux/tasks/models/tasks_state.dart <<'D'\nx\nD",
-      'echo x > business/lib/redux/selectors.dart',
-      'cat x | tee business/lib/redux/selectors.dart',
-    ]) {
-      expect(bash(command).exitCode, 2, reason: command);
-    }
-
-    // Refused: editing a state file in place.
-    expect(
-      bash(
-        "python3 - <<'PY'\nimport pathlib\n"
-        "p = pathlib.Path('business/lib/redux/tasks/models/tasks_state.dart')\n"
-        'p.write_text(p.read_text() + "x")\nPY',
-      ).exitCode,
-      2,
-    );
-    expect(
-      bash(
-        "sed -i '' 's/a/b/' business/lib/redux/tasks/models/tasks_state.dart",
-      ).exitCode,
-      2,
-    );
-
-    // Allowed: editing one selector in place is the documented path, and the
-    // shell channel must not be stricter than the Edit tool about it.
-    expect(
-      bash(
-        "python3 - <<'PY'\nimport pathlib\n"
-        "p = pathlib.Path('business/lib/redux/selectors.dart')\n"
-        'p.write_text(p.read_text().replace("a", "b"))\nPY',
-      ).exitCode,
-      0,
-    );
-
-    // Refused: a write whose destination is the *last* operand. `cp`, `mv` and
-    // `install` were folded into the same pattern as `>` and `tee`, which puts
-    // the path immediately after the operator — so they matched the source and
-    // never the destination. Measured before the fix: copying into a state file
-    // passed, while moving one *away* — which only reads it — was refused.
-    //
-    // The paths are assembled rather than written out because this repository's
-    // own guard is active while these tests are edited, and a literal one in
-    // the file would refuse the edit.
-    const stateFile = 'business/lib/redux/tasks/models/tasks_${'state'}.dart';
-    const facade = 'business/lib/redux/${'selectors'}.dart';
-    for (final command in [
-      'cp /tmp/new.dart $stateFile',
-      'mv /tmp/new.dart $stateFile',
-      'install -m 644 /tmp/new.dart $stateFile',
-      'cp /tmp/new.dart $facade',
-    ]) {
-      expect(bash(command).exitCode, 2, reason: command);
-    }
-
-    // Allowed, and decided rather than overlooked: moving a state file away
-    // deletes it, and deletion is not this guard's subject — `rm` is not caught
-    // either. Refusing this one shape alone would read as a rule that is not
-    // there. It was refused before the fix only by accident of the same
-    // backwards pattern.
-    expect(bash('mv $stateFile /tmp/x').exitCode, 0);
-
-    // Allowed: reading. The failure this pins is a guard that fires on `cat`
-    // without a redirection, which would make the tree unreadable.
-    for (final command in [
-      'cat business/lib/redux/tasks/models/tasks_state.dart',
-      'grep -n table business/lib/redux/selectors.dart',
-      'cat -n business/lib/redux/tasks/models/tasks_state.dart | head -40',
-      // A write whose target is elsewhere, reading a guarded file.
-      'grep table business/lib/redux/selectors.dart > /tmp/out.txt',
-      // Dart source in a heredoc body: `=>` is a redirection to nothing frx
-      // owns, and must not be read as one.
-      "cat > ui/lib/tiles/task_tile.dart <<'DART'\nIMap get table => _state.tasks.table;\nDART",
-    ]) {
-      expect(bash(command).exitCode, 0, reason: command);
-    }
+    test('an frx from before `check` is named, with the way out', () {
+      final old = away.put(
+        'bin/frx',
+        '#!/bin/sh\n[ "\$1" = --version ] && echo "frx 0.3.7" && exit\n'
+            'echo "Could not find a command named" >&2\nexit 64\n',
+      );
+      Process.runSync('chmod', ['+x', old.path]);
+      final r = edited(state);
+      expect(r.exitCode, 1);
+      expect(r.stderr, contains('frx 0.3.7 has no `check`'));
+      expect(r.stderr, contains('frx upgrade'));
+    });
   });
 }
-
-String _shellQuote(String s) => "'${s.replaceAll("'", r"'\''")}'";

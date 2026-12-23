@@ -1,7 +1,7 @@
 import '../ast/source_index.dart';
-import '../model/page_artifact.dart';
 import '../routing/routes_source.dart';
 import '../workspace/frx_workspace.dart';
+import 'disk_names.dart';
 import 'flow_model.dart';
 import 'flow_reader.dart';
 import 'route_map.dart';
@@ -11,17 +11,21 @@ import 'route_map.dart';
 ///
 /// Parse-only, like the rest of frx — see `flow_reader.dart` for why.
 class RouteMapReader {
-  RouteMapReader(this.workspace, {RoutesSource? routes})
-    : routes = routes ?? RoutesSource.of(workspace);
+  /// [reader] is the flow reader to walk each page with — a caller running
+  /// this inside a read of its own passes its reader, so what one has read the
+  /// other does not read again.
+  RouteMapReader(this.workspace, {RoutesSource? routes, FlowReader? reader})
+    : routes = routes ?? RoutesSource.of(workspace),
+      reader = reader ?? FlowReader(workspace);
 
   final FrxWorkspace workspace;
   final RoutesSource routes;
+  final FlowReader reader;
 
   RouteMap read() => inSourceIndex(_read);
 
   RouteMap _read() {
     final authArea = routes.readAuthArea();
-    final reader = FlowReader(workspace);
 
     final pages = <PageNode>[];
     final flows = <String, PageFlow>{};
@@ -29,16 +33,15 @@ class RouteMapReader {
     final seen = <String>{};
 
     for (final entry in routes.readRoutes()) {
-      final artifact = PageArtifact.fromRouteType(entry.routeType);
+      final artifact = pageOfRoute(entry.routeType);
       if (artifact == null) {
         continue;
       }
       final page = artifact.name.camel;
-      final connector = artifact.connectorFile(routes.connectorsDir);
-      final exists = connector.existsSync();
+      final connector = routes.connectorFor(artifact, workspace);
 
       final PageFlow? flow;
-      if (exists) {
+      if (connector != null) {
         flow = reader.read(
           connectorFile: connector,
           page: page,
@@ -59,7 +62,7 @@ class RouteMapReader {
           parent: entry.parent,
           initial: entry.initial,
           public: authArea.contains(entry.routeType),
-          connectorFile: exists ? connector.path : null,
+          connectorFile: connector?.path,
           useCases: flow?.useCases.length ?? 0,
         ),
       );
@@ -88,12 +91,21 @@ class RouteMapReader {
           continue;
         }
 
-        final action = flow.actions[step.target];
+        final key = flow.actionKeyOf(useCase, step);
+        final action = flow.actions[key];
         for (final nested in action?.dispatches ?? const <DispatchStep>[]) {
           if (!nested.isNavigation) {
             continue;
           }
-          yield _edge(page, nested, via: action!.className, fromAction: true);
+          // A hop made by an action matched by name alone is as much a guess
+          // as the match, and the graph's edge for it says so.
+          yield _edge(
+            page,
+            nested,
+            via: action!.className,
+            fromAction: true,
+            inferred: flow.inferred.contains(key),
+          );
         }
       }
     }
@@ -104,20 +116,19 @@ class RouteMapReader {
     DispatchStep step, {
     required String via,
     bool fromAction = false,
+    bool inferred = false,
   }) {
-    const prefix = 'GoAction.';
-    final method = step.target.startsWith(prefix)
-        ? step.target.substring(prefix.length)
-        : step.target;
     final route = step.route;
     return NavEdge(
       from: from,
-      to: route == null ? null : PageArtifact.fromRouteType(route)?.name.camel,
+      to: route == null ? null : pageOfRoute(route)?.name.camel,
       toRoute: route,
-      method: method,
+      method: step.navigationMethod,
+      expr: step.target,
       via: via,
       condition: step.condition,
       fromAction: fromAction,
+      inferred: inferred,
     );
   }
 

@@ -1,3 +1,6 @@
+// `Wait`; why it stays is in business/lib/redux/common/action.dart.
+// ignore_for_file: deprecated_member_use
+
 import 'package:async_redux/async_redux.dart';
 import 'package:business/redux/app_state.dart';
 import 'package:business/redux/common/action.dart';
@@ -5,8 +8,8 @@ import 'package:business/redux/forgot_password/actions/forgot_password_action.da
 import 'package:business/redux/login/actions/log_in_with_email_action.dart';
 import 'package:business/redux/registration/actions/registration_action.dart';
 import 'package:business/redux/reset_password/actions/reset_password_action.dart';
-import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:material_ui/material_ui.dart';
 
 /// Holds an [AppState] and nothing else — which is the entire contract
 /// [Selectors] asks for.

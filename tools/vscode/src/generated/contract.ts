@@ -3,9 +3,10 @@
 //
 // The CLI is the author of everything here: the `--kind` sets
 // come off each command's own ArgParser, the marker off
-// FrxWorkspace, the fix ids off the sealed Fix hierarchy. Edit
-// the Dart and re-run; contract_freshness_test.dart fails on a
-// stale copy, so `dart run :xtask check` and CI catch it.
+// FrxWorkspace, the fix ids off the sealed Fix hierarchy, the
+// graph's kinds off its enums. Edit the Dart and re-run;
+// contract_freshness_test.dart fails on a stale copy, so
+// `dart run :xtask check` and CI catch it.
 
 /**
  * The file `frx` keys on to decide where a project begins.
@@ -42,14 +43,35 @@ export type FixId = (typeof FIX_IDS)[number];
 /**
  * What a non-zero `frx` exit means.
  *
- * The editor keys on both: `scaffold.ts` offers an overwrite
- * on FAILURE, `artifact.ts` raises a disambiguation picker on
- * USAGE. sysexits.h values, as a shell expects.
+ * FOUND is a check's answer rather than a failure: `doctor.ts`
+ * reads it as findings. `scaffold.ts` offers an overwrite on a
+ * FAILURE that says [OVERWRITE_HINT], and `artifact.ts` raises
+ * a disambiguation picker on USAGE — sysexits.h values, as a
+ * shell expects.
  */
 export const EXIT = {
+  found: 1,
   usage: 64,
   failure: 70,
 } as const;
+
+/**
+ * The stderr line that marks an exit-70 refusal as a collision.
+ *
+ * FAILURE is every refusal — a missing package, an unknown
+ * substate, a rolled-back changeset — and only this one is
+ * answered by `--force`.
+ */
+export const OVERWRITE_HINT = 'Use --force to overwrite.';
+
+/**
+ * The commands that take `-b` — build_runner in the package
+ * the command wrote to, after writing.
+ *
+ * The editor adds the flag to these and to no others; which
+ * package, and how, is the CLI's.
+ */
+export const BUILD_COMMANDS = ['add-substate', 'add-page', 'add-field', 'add-model', 'add-retrofit', 'add-theme-extension', 'add-tabs', 'remove', 'rename'] as const;
 
 /**
  * The optional workspace members `add-package` creates.
@@ -71,18 +93,56 @@ export type PackageDir = (typeof PACKAGES)[number]['dir'];
  * relative to the repo root.
  *
  * Join with the platform separator before touching disk.
- * `ui` is the root a `package:ui/` import resolves under.
+ * `ui` is the root a `package:ui/` import resolves under;
+ * `stateDir` is the folder inside a substate's own that holds
+ * its state model.
  */
 export const LAYOUT = {
   ui: 'ui/lib',
   pages: 'ui/lib/pages',
   connectors: 'app/lib/connectors',
   redux: 'business/lib/redux',
+  stateDir: 'models',
   pageSuffix: '_page.dart',
   connectorSuffix: '_page_connector.dart',
   widgetConnectorSuffix: '_connector.dart',
   stateSuffix: '_state.dart',
 } as const;
+
+/**
+ * What a node of `frx graph --json` is — `NodeKind` in
+ * graph_model.dart.
+ *
+ * `field` is never a node: the orphan list names one by the
+ * same record every other orphan has.
+ */
+export const NODE_KINDS = ['substate', 'action', 'page', 'selector', 'service', 'persistor', 'consumer', 'field'] as const;
+
+export type NodeKind = (typeof NODE_KINDS)[number];
+
+/** How two nodes relate — `EdgeKind` in graph_model.dart. */
+export const EDGE_KINDS = ['writes', 'dispatches', 'navigates', 'reads', 'restores', 'builds', 'waitsFor', 'uses'] as const;
+
+export type EdgeKind = (typeof EDGE_KINDS)[number];
+
+/**
+ * The operations a writing command's `--json` changeset names,
+ * as `operationOf` in write_report.dart decides them.
+ *
+ * Additive only, like the rest of the format: a consumer meets
+ * an operation newer than itself by its name.
+ */
+export const CHANGE_OPS = ['create', 'overwrite', 'edit', 'delete', 'delete-directory', 'move'] as const;
+
+export type ChangeOp = (typeof CHANGE_OPS)[number];
+
+/**
+ * What build_runner writes, by suffix — `isGenerated` in util/generated_files.dart.
+ *
+ * A change to one says nothing its source did not, so the
+ * editor does not refresh on them.
+ */
+export const GENERATED_SUFFIXES = ['.freezed.dart', '.g.dart', '.g.theme.dart', '.gr.dart', '.gen.dart'] as const;
 
 /**
  * What the CLI's `Casing` answers, for `naming.test.ts`.

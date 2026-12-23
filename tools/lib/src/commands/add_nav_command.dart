@@ -1,16 +1,21 @@
 import 'dart:io';
 
 import 'package:args/args.dart';
+import 'package:path/path.dart' as p;
 
-import '../ast/source_index.dart';
 import '../engine/changeset.dart';
 import '../model/page_artifact.dart';
 import '../routing/nav_source.dart';
 import '../routing/routes_source.dart';
 import '../util/console.dart';
+import '../util/dart_names.dart';
+import '../util/paths.dart';
 import '../workspace/frx_workspace.dart';
 import 'wiring.dart';
 import 'writing_command.dart';
+
+/// A Dart identifier: what `--via` becomes on both sides of the hop.
+final _identifier = RegExp(r'^[a-zA-Z_$][a-zA-Z0-9_$]*$');
 
 /// Wires one navigation hop: page A gains a callback that dispatches
 /// `GoAction.push(BRoute(...))`, and page B's parameters come along.
@@ -20,9 +25,6 @@ import 'writing_command.dart';
 /// edits across two packages — the `_Vm` field, the dispatch that fills it, the
 /// argument handed to the page, and the page's own parameter and field — and
 /// four of the five leave code that does not compile.
-/// A Dart identifier: what `--via` becomes on both sides of the hop.
-final _identifier = RegExp(r'^[a-zA-Z_$][a-zA-Z0-9_$]*$');
-
 class AddNavCommand extends WritingCommand {
   @override
   String get name => 'add-nav';
@@ -62,27 +64,32 @@ class AddNavCommand extends WritingCommand {
 
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
-    final fromName = requireCasing(0);
-    final toName = requireCasing(1);
-    if (fromName.camel == toName.camel) {
+    // Stemmed before anything is compared or named: `HomePage` is the `home`
+    // page, and read raw it was a page navigating to itself, or a second
+    // callback `onTapHomePage` for a hop already wired as `onTapHome`.
+    final from = PageArtifact(requireCasing(results, 0));
+    final to = PageArtifact(requireCasing(results, 1));
+    if (from.name.camel == to.name.camel) {
       usageException('A page cannot navigate to itself.');
     }
 
     final routes = RoutesSource.of(repo);
-    final from = PageArtifact(fromName);
-    final to = PageArtifact(toName);
 
-    final fromConnector = from.connectorFile(routes.connectorsDir);
-    final fromPage = from.pageFile(repo.uiPages);
-    final toConnector = to.connectorFile(routes.connectorsDir);
-    for (final (file, what) in [
-      (fromConnector, '${from.connectorClass} (the page you navigate from)'),
-      (toConnector, '${to.connectorClass} (the page you navigate to)'),
-    ]) {
-      if (!file.existsSync()) {
-        refuse('Not found: $what\n  ${file.path}');
-      }
-    }
+    // Where the router finds each connector, a subfolder included — the
+    // lookup doctor and the route map use — and the flat path `add-page`
+    // writes named when there is none.
+    File connectorOf(PageArtifact page, String role) =>
+        routes.connectorFor(page, repo) ??
+        refuse(
+          'Not found: ${page.connectorClass} (the page you navigate $role)\n'
+          '  ${page.connectorFile(routes.connectorsDir).path}',
+        );
+    final fromConnector = connectorOf(from, 'from');
+    // The page the connector imports, a subfolder included; the flat path
+    // when there is none, which the hop then skips — and which the connector
+    // refuses to half-wire if it builds the page all the same.
+    final fromPage = routes.pageFor(from, repo) ?? from.pageFile(repo.uiPages);
+    final toConnector = connectorOf(to, 'to');
 
     // The destination has to be a registered route: `GoAction.push` takes the
     // generated `<Page>Route`, and auto_route only generates one for a route
@@ -94,36 +101,44 @@ class AddNavCommand extends WritingCommand {
       refuse(
         '${to.routeType} is not registered in AppRouter, so auto_route '
         'generates no route class to push.\n'
-        'Add the page first: frx add-page ${toName.snake}',
+        'Add the page first: frx add-page ${to.name.snake}',
       );
     }
 
     final params = NavSource.paramsOf(toConnector);
     // `--via` is spliced into two packages as a field name, a parameter and an
     // argument, so it goes through the same gate every other name frx writes
-    // does. Without it `--via 'on tap!'` scaffolded code that does not parse.
+    // does: an identifier first, then not a word Dart reserves or a member the
+    // page widget already has. `--via 'on tap!'` does not parse, and
+    // `--via key` parses into a page that does not compile.
     final via = results['via'] as String?;
-    if (via != null && !_identifier.hasMatch(via)) {
-      usageException(
-        '--via "$via" is not a Dart identifier — it becomes a field on the '
-        'view-model and a parameter on the page.',
-      );
+    if (via != null) {
+      if (!_identifier.hasMatch(via)) {
+        usageException(
+          '--via "$via" is not a Dart identifier — it becomes a field on the '
+          'view-model and a parameter on the page.',
+        );
+      }
+      if (DartNames.problem(via, taken: DartNames.widgetMembers)
+          case final problem?) {
+        usageException('Invalid --via: $problem.');
+      }
     }
-    final callback = via ?? 'onTap${toName.pascal}';
+    final callback = via ?? 'onTap${to.name.pascal}';
 
-    const nav = NavSource();
+    final nav = NavSource(connector: fromConnector, page: fromPage);
     final connectorResult = nav.wireConnector(
-      original: sourceIndex.sourceOf(fromConnector),
       callback: callback,
       routeType: to.routeType,
       method: results['kind'] as String,
-      args: params.map((p) => '${p.name}: ${p.name}').join(', '),
       params: params,
       pageClass: from.pageClass,
+      navigation: posixPath(
+        p.relative(routes.file.parent.path, from: fromConnector.parent.path),
+      ),
     );
     final pageResult = fromPage.existsSync()
         ? nav.wirePage(
-            content: sourceIndex.sourceOf(fromPage),
             callback: callback,
             pageClass: from.pageClass,
             params: params,
@@ -179,7 +194,8 @@ class AddNavCommand extends WritingCommand {
     );
   }
 
-  String _rel(FrxWorkspace repo, File f) => f.path.startsWith(repo.root.path)
-      ? f.path.substring(repo.root.path.length + 1)
-      : f.path;
+  /// [f] relative to the repo root when it is inside it, else whole — by path
+  /// segment, so a root `/repo` does not claim `/repo2/…`.
+  String _rel(FrxWorkspace repo, File f) =>
+      p.isWithin(repo.root.path, f.path) ? repo.rel(f.path) : f.path;
 }

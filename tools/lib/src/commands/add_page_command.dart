@@ -5,10 +5,8 @@ import '../engine/changeset.dart';
 import '../model/page_artifact.dart';
 import '../routing/routes_source.dart';
 import '../scaffold/page_scaffold.dart';
-import '../util/casing.dart';
-import '../util/console.dart';
 import '../workspace/frx_workspace.dart';
-import 'frx_command.dart';
+import '../workspace/material_library.dart';
 import 'wiring.dart';
 import 'writing_command.dart';
 
@@ -65,14 +63,34 @@ class AddPageCommand extends WritingCommand {
     // `CheckoutPage` and the artifact as `Checkout`, so the class, the file it
     // was written to and the route registered for it were three different
     // spellings, and the command exited 0.
-    final typed = requireName();
+    final typed = requireName(results);
     final public = results['public'] as bool;
 
-    final List<PageParam> params;
-    try {
-      params = _parseParams(results['param'] as List<String>);
-    } on FormatException catch (e) {
-      usageException(e.message);
+    // A param becomes a field of the page widget and of the route's args,
+    // beside the `key` every widget has: `-p key:String` wrote nine errors,
+    // two of them in generated code.
+    final params = <PageParam>[
+      for (final raw in results['param'] as List<String>)
+        switch (parseSpec(
+          raw,
+          label: '--param',
+          taken: PageScaffold.takenParams,
+        )) {
+          (final name, final type) => (name: name.camel, type: type),
+        },
+    ];
+    // One field per name, however it was spelled: `user_id` and `userId` are
+    // both `userId`, and two of them are two fields, two constructor
+    // parameters and a path with the segment twice.
+    final given = <String, String>{};
+    for (final (i, raw) in (results['param'] as List<String>).indexed) {
+      if (given[params[i].name] case final first?) {
+        usageException(
+          '--param "$raw" and --param "$first" are both the field '
+          '"${params[i].name}". Give each param its own name.',
+        );
+      }
+      given[params[i].name] = raw;
     }
 
     final source = RoutesSource.of(repo);
@@ -88,13 +106,19 @@ class AddPageCommand extends WritingCommand {
           '${a.defaultPath}${params.map((p) => '/:${p.name}').join()}',
     );
 
-    final scaffold = PageScaffold(name, params: params);
+    final connectorMaterial = MaterialLibrary.of(repo.appLib.parent);
+    final scaffold = PageScaffold(
+      a,
+      params: params,
+      pageMaterial: MaterialLibrary.of(repo.uiLib.parent),
+      connectorMaterial: connectorMaterial,
+    );
     final wire = source.wirePage(
       routeType: routeType,
       connectorImport: a.connectorImport,
       path: path,
       public: public,
-      importMaterial: params.isNotEmpty,
+      material: params.isEmpty ? null : connectorMaterial,
     );
 
     final wiring = [
@@ -118,13 +142,11 @@ class AddPageCommand extends WritingCommand {
       header:
           'Page "${name.pascal}"  '
           '(route: $routeType, path: $path${public ? ', public' : ''})',
-      narrate: () {
-        wiring.narrate();
-        for (final warning in wire.warnings) {
-          console.err.writeln('⚠ $warning');
-        }
-      },
-      build: (_) => BuildStep.build(
+      narrate: wiring.narrate,
+      // A public route the guard's set could not take is a page left behind
+      // the login — said where `--json` carries it too.
+      warnings: wire.warnings,
+      build: BuildStep.build(
         source.appPackageRoot.path,
         nextHint: 'generate the $routeType class',
       ),
@@ -133,27 +155,4 @@ class AddPageCommand extends WritingCommand {
 
   /// Ensures the path starts with a single leading slash.
   String _normalizePath(String path) => path.startsWith('/') ? path : '/$path';
-
-  /// Parses `name:type` entries into typed params.
-  ///
-  /// Split by [NameArg.splitSpec], the same way `add-field` splits its
-  /// positional — but reported here, because the message has to name *which*
-  /// `--param` was wrong out of however many were given, and a positional has
-  /// no such ambiguity.
-  List<PageParam> _parseParams(List<String> raw) {
-    final params = <PageParam>[];
-    for (final entry in raw) {
-      final (Casing, String)? split;
-      try {
-        split = NameArg.splitSpec(entry);
-      } on FormatException catch (e) {
-        usageException('Invalid param name in --param "$entry": ${e.message}');
-      }
-      if (split == null) {
-        usageException('Invalid --param "$entry": expected name:type.');
-      }
-      params.add((name: split.$1.camel, type: split.$2));
-    }
-    return params;
-  }
 }

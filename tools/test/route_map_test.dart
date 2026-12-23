@@ -83,8 +83,13 @@ class _Factory extends VmFactory<AppState, RegistrationPageConnector, _Vm> {
 ''');
 
   // Two callbacks reaching the same navigating action — one edge, not two.
+  // Declares its connector class: found through the router's import after a
+  // move, a file is only the page's connector if it holds the page's class.
   put('app/lib/connectors/settings_page_connector.dart', '''
 import 'package:business/redux/session/actions/log_out_action.dart';
+
+@RoutePage()
+class SettingsPageConnector extends StatelessWidget {}
 
 class _Factory extends VmFactory<AppState, SettingsPageConnector, _Vm> {
   @override
@@ -123,6 +128,38 @@ void main() {
         'ShellRoute',
         reason: 'a tab page carries its shell',
       );
+    });
+
+    test('reads a connector the router imports from a subfolder', () {
+      // Moved into `connectors/account/` with its import fixed, it compiles
+      // and doctor finds it; the map looked only at the flat path, so the
+      // page lost its flow and its docs page read as describing nothing.
+      final ws = _workspace();
+      final root = ws.root.path;
+      final flat = File(
+        p.join(root, 'app/lib/connectors/settings_page_connector.dart'),
+      );
+      File(
+          p.join(
+            root,
+            'app/lib/connectors/account/settings_page_connector.dart',
+          ),
+        )
+        ..createSync(recursive: true)
+        ..writeAsStringSync(flat.readAsStringSync());
+      flat.deleteSync();
+      final router = File(p.join(root, 'app/lib/navigation/app_router.dart'));
+      router.writeAsStringSync(
+        "import '../connectors/account/settings_page_connector.dart';\n"
+        '${router.readAsStringSync()}',
+      );
+
+      final map = RouteMapReader(ws).read();
+      expect(
+        _node(map, 'settings').connectorFile,
+        endsWith(p.join('account', 'settings_page_connector.dart')),
+      );
+      expect(map.flows, contains('settings'));
     });
 
     test('carries the routing facts the source states', () {
@@ -220,6 +257,65 @@ void main() {
       expect(json['pages'], isA<List<Object?>>());
       expect(json['edges'], isA<List<Object?>>());
       expect(json['entryPoints'], contains('splash'));
+    });
+  });
+
+  group('a navigation target that is not a route construction', () {
+    /// The map with the splash page dispatching [body] from `onGo`, and
+    /// importing the router under [prefix] when given.
+    RouteMap mapWith(String body, {String? prefix}) {
+      final ws = _workspace();
+      File(
+        p.join(ws.root.path, 'app/lib/connectors/splash_page_connector.dart'),
+      ).writeAsStringSync('''
+${prefix == null ? '' : "import '../navigation/app_router.dart' as $prefix;"}
+
+class _Factory extends VmFactory<AppState, SplashPageConnector, _Vm> {
+  @override
+  _Vm fromStore() => _Vm(onGo: () => $body);
+}
+''');
+      return RouteMapReader(ws).read();
+    }
+
+    test('a route behind `??` is left open, not read as a type', () {
+      // Read as text it was a route type called `next ?? HomeRoute`, and
+      // casing that threw — `graph`, `flow --routes` and `flow --md` all
+      // died on one connector.
+      final map = mapWith(
+        'dispatch(GoAction.replace(next ?? const SettingsRoute()))',
+      );
+      final hop = _from(map, 'splash').single;
+      expect(hop.to, isNull);
+      expect(hop.toRoute, isNull);
+      expect(hop.method, 'replace');
+    });
+
+    test('a variable whose name ends in Route names no page', () {
+      final map = mapWith('dispatch(GoAction.push(nextRoute))');
+      final hop = _from(map, 'splash').single;
+      expect(hop.to, isNull, reason: 'there is no page called `next`');
+      expect(hop.toRoute, isNull);
+    });
+
+    test('a route reached through an import prefix is the route', () {
+      for (final body in [
+        'dispatch(GoAction.push(nav.RegistrationRoute()))',
+        'dispatch(GoAction.push(const nav.RegistrationRoute()))',
+      ]) {
+        final hop = _from(mapWith(body, prefix: 'nav'), 'splash').single;
+        expect(hop.to, 'registration', reason: body);
+        expect(hop.toRoute, 'RegistrationRoute', reason: body);
+      }
+    });
+
+    test('a route type no casing can read is left open', () {
+      final hop = _from(
+        mapWith('dispatch(GoAction.push(const _HiddenRoute()))'),
+        'splash',
+      ).single;
+      expect(hop.to, isNull);
+      expect(hop.toRoute, '_HiddenRoute');
     });
   });
 
@@ -446,6 +542,32 @@ void main() {
       expect(docs.check(), isEmpty);
     });
 
+    test('a table cell holds its source whole, pipes and all', () {
+      // An opaque dispatch keeps its whole source as its target, and a `|`
+      // in it ended the cell early: the row split, and every column after
+      // it moved one to the right.
+      final ws = _workspace();
+      File(
+        p.join(ws.appConnectors.path, 'splash_page_connector.dart'),
+      ).writeAsStringSync('''
+class _Factory extends VmFactory<AppState, SplashPageConnector, _Vm> {
+  @override
+  _Vm fromStore() => _Vm(
+    onPick: () => dispatch(pick(fast || cached, r"`tick`")),
+  );
+}
+''');
+      final flow = RouteMapReader(ws).read().flows['splash']!;
+      final row = FlowDocs(ws)
+          .pageDocument(flow)
+          .split('\n')
+          .firstWhere((l) => l.startsWith('| `onPick`'));
+      // Three cells: four pipes that are not escaped.
+      expect(RegExp(r'(?<!\\)\|').allMatches(row), hasLength(4), reason: row);
+      expect(row, contains(r'fast \|\| cached'));
+      expect(row, contains('`` pick('), reason: 'a backtick inside the code');
+    });
+
     test('a second write is a no-op — the export is a pure function', () {
       final docs = FlowDocs(_workspace())..write();
       expect(docs.write(), isEmpty);
@@ -508,6 +630,22 @@ void main() {
       docs.write();
       expect(ghost.existsSync(), isFalse);
       expect(docs.check(), isEmpty);
+    });
+
+    test('the page document is the exported page, from its flow alone', () {
+      // What `flow <page> --doc` prints for the editor: the file `--md`
+      // commits, without the export marker and the link to an index that is
+      // not beside it — rendered from the one page's flow, with no map.
+      final ws = _workspace();
+      final map = RouteMapReader(ws).read();
+      final docs = FlowDocs(ws);
+      final exported = docs.render(map)['logIn.md']!;
+      expect(
+        exported
+            .replaceFirst('${FlowDocs.marker}\n\n', '')
+            .replaceFirst('\n[← all flows](README.md)\n', ''),
+        docs.pageDocument(map.flows['logIn']!),
+      );
     });
 
     test('a hand-written file in docs/flows is never touched', () {

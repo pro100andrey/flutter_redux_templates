@@ -2,20 +2,23 @@ import 'dart:io';
 
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
-import 'package:path/path.dart' as p;
 
-import '../ast/declarations.dart';
 import '../ast/source_index.dart';
+import '../redux/app_state_source.dart';
+import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
+import 'action_index.dart';
 import 'action_reader.dart';
 import 'connector_visitor.dart';
 import 'dispatch_visitor.dart';
 import 'flow_model.dart';
+import 'import_resolver.dart';
 
-/// Every `dispatch*(...)` in a file, paired with the action files its imports
-/// resolve to.
+/// Every `dispatch*(...)` in a file, the offsets of their call sites, and the
+/// action files the file's imports resolve to.
 typedef DispatchRead = ({
   List<DispatchStep> steps,
+  Set<int> callSites,
   Map<String, File> actionFiles,
 });
 
@@ -26,9 +29,15 @@ typedef DispatchRead = ({
 /// both arrive as a [MethodInvocation] with a null target. That's fine: frx
 /// already keys off the naming conventions it generates.
 class FlowReader {
-  FlowReader(this.workspace);
+  /// [composed] is the substates `AppState` composes, for a caller that has
+  /// read them already; left out, the reader asks `AppState` itself.
+  FlowReader(this.workspace, {Set<String>? composed})
+    : _givenComposed = composed;
 
   final FrxWorkspace workspace;
+
+  /// What the files this reader walks import.
+  late final imports = ImportResolver(workspace);
 
   /// Build the flow for [connectorFile] — its `_Vm` callbacks, the actions they
   /// dispatch, and what each of those actions does.
@@ -70,16 +79,25 @@ class FlowReader {
   }) {
     final useCases = <UseCase>[];
     final actions = <String, ActionInfo>{};
-    final regions = <String>[];
     final regionFiles = <String, String>{};
     final untraced = <UntracedDispatch>[];
+
+    // Each spelling once per file that dispatches it: one file's imports
+    // give one spelling one meaning, and two files' need not.
+    final resolved = <(String?, String)>{};
+    final keys = <(String?, String), String>{};
+
+    // An action reached by name from one region and through an import from
+    // another is read: the import settles it, whichever came first.
+    final byName = <String>{};
+    final read = <String>{};
 
     // Keyed by canonical path: a region reachable through two slots is one
     // region, and a cycle between two connectors is a stack overflow.
     final seen = <String>{};
 
     void walk(File file, String? owner) {
-      if (!seen.add(p.canonicalize(file.path))) {
+      if (!seen.add(sourceIndex.keyOf(file.path))) {
         return;
       }
 
@@ -98,8 +116,7 @@ class FlowReader {
       // it makes attributions outnumber call sites — subtracting tallies then
       // reads as "nothing missing" and hides a genuinely unreachable dispatch
       // elsewhere in the same file.
-      final all = DispatchVisitor();
-      unit.accept(all);
+      final all = dispatchesIn(file);
       final missed = all.callSites.difference(vm.attributed);
       if (missed.isNotEmpty) {
         untraced.add(
@@ -110,38 +127,45 @@ class FlowReader {
         );
       }
 
-      // Resolve every `package:business/...` import to a file on disk so a
-      // dispatched action can be looked up by class name.
-      final actionFiles = _actionFilesFrom(unit, file.parent);
-
-      for (final useCase in vm.useCases) {
-        useCases.add(
-          owner == null
-              ? useCase
-              : UseCase(name: useCase.name, steps: useCase.steps, owner: owner),
-        );
+      for (final found in vm.useCases) {
+        final useCase = owner == null
+            ? found
+            : UseCase(name: found.name, steps: found.steps, owner: owner);
+        useCases.add(useCase);
         for (final step in useCase.steps) {
-          if (step.isNavigation || actions.containsKey(step.target)) {
+          final slot = (owner, step.target);
+          if (step.isNavigation || !resolved.add(slot)) {
             continue;
           }
-
-          // By the class the expression constructs, not by its spelling: a
-          // named constructor is still the class, and the file is keyed on
-          // the class.
-          final actionFile = actionFiles[step.className];
-          actions[step.target] = actionFile == null
-              ? ActionInfo(className: step.target)
-              : readAction(actionFile, step.className);
+          final (:info, :inferred) = _actionFor(step, all.actionFiles, file);
+          // By spelling while a spelling means one action on the page. A
+          // second region whose `SetEmailAction` imports another file's has
+          // one of its own, named for the region, so each region's lane
+          // shows what its own dispatch does.
+          // A third region reaching the second one's action shares its key.
+          var key = step.target;
+          if (actions[key] case final other? when !_sameAction(other, info)) {
+            final spelled = key;
+            key = actions.keys.firstWhere(
+              (k) =>
+                  k.startsWith('$spelled (') && _sameAction(actions[k]!, info),
+              orElse: () =>
+                  '$spelled '
+                  '(${useCase.region ?? UseCase.regionOf(connectorClass)})',
+            );
+            keys[slot] = key;
+          }
+          actions.putIfAbsent(key, () => info);
+          (inferred ? byName : read).add(key);
         }
       }
 
       // Depth-first in source order, so the regions read down the page the way
       // its slots are written.
       for (final nested in _connectorsIn(unit, file.parent).entries) {
-        if (seen.contains(p.canonicalize(nested.value.path))) {
+        if (seen.contains(sourceIndex.keyOf(nested.value.path))) {
           continue;
         }
-        regions.add(nested.key);
         regionFiles[nested.key] = nested.value.path;
         walk(nested.value, nested.key);
       }
@@ -155,12 +179,19 @@ class FlowReader {
       pageClass: pageClass,
       useCases: useCases,
       actions: actions,
+      actionKeys: keys,
+      inferred: byName.difference(read),
       connectorFile: connectorFile.path,
-      regions: regions,
       regionFiles: regionFiles,
       untraced: untraced,
     );
   }
+
+  /// Whether [a] and [b] are one action: one class in one file. Two bare
+  /// names — nothing frx could read — are one when they are spelled alike,
+  /// which is all either says.
+  static bool _sameAction(ActionInfo a, ActionInfo b) =>
+      a.file == b.file && a.className == b.className;
 
   /// The connector classes constructed inside [unit], by class name, in source
   /// order — each resolved to the file its import points at.
@@ -180,157 +211,121 @@ class FlowReader {
     }
 
     return {
-      for (final (cls, file) in _importedClasses(unit, from, '_connector.dart'))
-        if (built.contains(cls)) cls: file,
+      for (final c in imports.importedClasses(unit, from, '_connector.dart'))
+        if (built.contains(c.name)) c.name: c.file,
     };
   }
 
   /// Every `dispatch*(...)` in [file], paired with the action files its imports
-  /// resolve to.
+  /// resolve to — read once per scope, however many passes ask.
   ///
   /// The same read [read] performs on a connector, for a source that is not
   /// one. A service dispatcher dispatches into the store exactly as a
   /// view-model does, but it has no `_Vm` and no page — so a reader that only
   /// walks connectors reports its actions as dispatched by nobody.
-  DispatchRead readDispatches(File file) =>
-      dispatchesIn(sourceIndex.unitFor(file), file.parent);
+  DispatchRead dispatchesIn(File file) =>
+      _scoped.dispatches[sourceIndex.keyOf(file.path)] ??= () {
+        final unit = sourceIndex.unitFor(file);
+        final v = DispatchVisitor();
+        unit.accept(v);
+        return (
+          steps: v.steps,
+          callSites: v.callSites,
+          actionFiles: imports.actionFilesOf(file, unit),
+        );
+      }();
 
-  /// [readDispatches] for a caller that already holds the tree — a sweep that
-  /// asks several questions of one file need not fetch it once per question.
-  DispatchRead dispatchesIn(CompilationUnit unit, Directory from) {
-    final v = DispatchVisitor();
-    unit.accept(v);
-    return (steps: v.steps, actionFiles: _actionFilesFrom(unit, from));
-  }
-
-  /// What a single action does: its mixins, whether it's async, the AppState
-  /// field it writes, any cascading dispatches, and whether it can fail loudly.
+  /// What [step], dispatched from [file] under its [imports], does — the
+  /// action [ActionIndex.resolve] says it means, so a page's diagram and the
+  /// graph cannot disagree about it, and whether that was a match by name
+  /// alone, which the graph marks inferred and so must the flow.
   ///
-  /// [className] picks the class when the file declares more than one action
-  /// — `CloseTaskAction` beside `OpenTaskAction`. Left out, or naming none of
-  /// them, it is the file's main action.
-  ActionInfo readAction(File file, [String? className]) {
-    final read = readActionsWithImports(file);
-    if (className != null) {
-      for (final info in read.infos) {
-        if (info.className == className) {
-          return info;
-        }
-      }
-    }
-    return read.infos.first;
-  }
-
-  /// [readAction] plus the action files this action's own imports resolve to,
-  /// from one parse.
-  ///
-  /// A caller that follows cascades needs both — what the action dispatches and
-  /// which file each dispatched name refers to. Asking for them separately
-  /// parsed every action file twice, and threw away a `steps` list identical to
-  /// the `dispatches` it already held.
-  ({ActionInfo info, Map<String, File> actionFiles}) readActionWithImports(
+  /// An import naming a file the index does not list is read there: an
+  /// app-level action is the one kind that can navigate, and a bare name for
+  /// it would lose what it writes and the hop it makes. A bare name when it
+  /// means nothing frx can read.
+  ({ActionInfo info, bool inferred}) _actionFor(
+    DispatchStep step,
+    Map<String, File> imports,
     File file,
   ) {
-    final read = readActionsWithImports(file);
-    return (info: read.infos.first, actionFiles: read.actionFiles);
+    final bare = (info: ActionInfo(className: step.target), inferred: false);
+    final className = step.className;
+    if (step.opaque || className == null) {
+      return bare;
+    }
+    final imported = imports[step.importedName];
+    final resolved = actionIndex.resolve(
+      className,
+      imported: imported,
+      dispatcher: file,
+    );
+    if (resolved != null) {
+      return (info: resolved.action.info, inferred: resolved.inferred);
+    }
+    return switch (imported == null
+        ? null
+        : actionIndex.declaredIn(imported, className)) {
+      final info? => (info: info, inferred: false),
+      null => bare,
+    };
   }
 
-  /// [readActionWithImports] for every action class the file declares — see
-  /// [readActionsIn] for why a file is not one action.
-  ({List<ActionInfo> infos, Map<String, File> actionFiles})
-  readActionsWithImports(File file) {
+  /// Every action under the workspace's substates, for the one rule a
+  /// dispatch is resolved by — see [ActionIndex.resolve].
+  ///
+  /// One per index scope, like everything read here: its listing is a
+  /// snapshot of `redux/`, and a reader running inside another's scope — the
+  /// page walk inside the graph's — shares it rather than reading the actions
+  /// again.
+  ActionIndex get actionIndex =>
+      _scoped.actionIndex ??= ActionIndex(workspace, readActionsWithImports);
+
+  /// What this reader has read in the index scope it is running in.
+  ///
+  /// Keyed on the scope's index, so it cannot outlive the snapshot its trees
+  /// came from; outside a scope every lookup gets a fresh index, and so a
+  /// fresh memo — the index's own rule for a caller that has not said how
+  /// long its snapshot is good for.
+  _Scoped get _scoped => _perScope[sourceIndex] ??= _Scoped();
+
+  final _perScope = Expando<_Scoped>();
+
+  /// Every action class [file] declares — see [readActionsIn] for why a file
+  /// is not one action — plus the action files its imports resolve to, from
+  /// one parse: a caller following cascades needs both what an action
+  /// dispatches and which file each dispatched name refers to.
+  ActionsRead readActionsWithImports(File file) {
     final unit = sourceIndex.unitFor(file);
     return (
-      infos: readActionsIn(unit, file),
-      actionFiles: _actionFilesFrom(unit, file.parent),
+      infos: readActionsIn(unit, file, composed: _composed),
+      actionFiles: imports.actionFilesOf(file, unit),
     );
   }
 
-  /// Map of `ActionClassName` → file, built from the unit's `_action.dart`
-  /// imports. A `package:business/redux/x/actions/y_action.dart` import maps to
-  /// `<root>/business/lib/redux/x/actions/y_action.dart`.
-  Map<String, File> _actionFilesFrom(CompilationUnit unit, Directory from) => {
-    for (final (cls, file) in _importedClasses(unit, from, '_action.dart'))
-      cls: file,
-  };
-
-  /// Every file an import of [unit] resolves to on disk, by canonical path.
-  ///
-  /// For a reader that needs to know which files a file *can* see — the graph
-  /// following a `openSettings(context)` call to the file that declares it —
-  /// rather than which classes they declare.
-  Set<String> importedFilesOf(CompilationUnit unit, Directory from) => {
-    for (final directive in unit.directives.whereType<ImportDirective>())
-      if (directive.uri.stringValue case final uri?)
-        if (_resolveImport(uri, from) case final file? when file.existsSync())
-          p.canonicalize(file.path),
-  };
-
-  /// Every class each import of [unit] ending in [suffix] declares, paired
-  /// with the file the import resolves to, in import order. Imports that
-  /// resolve to nothing on disk, or to a file declaring no class, are skipped.
-  ///
-  /// **Every public class, not the first.** An action file holds its public
-  /// action and, often, a second one that belongs with it; a connector file
-  /// may hold two connectors. Mapped by its first class alone,
-  /// `CloseTaskAction` imported through `open_task_action.dart` resolved to
-  /// nothing, and a dispatch of it was reported as a class no import declares
-  /// — three lines under the import that does.
-  ///
-  /// [from] is the directory holding the source, needed for relative imports:
-  /// a connector lives in `app` and reaches actions by package uri, but a
-  /// service lives *inside* `business` and reaches them by `../../`.
-  Iterable<(String, File)> _importedClasses(
-    CompilationUnit unit,
-    Directory from,
-    String suffix,
-  ) sync* {
-    for (final directive in unit.directives.whereType<ImportDirective>()) {
-      final uri = directive.uri.stringValue;
-      if (uri == null || !uri.endsWith(suffix)) {
-        continue;
-      }
-
-      final file = _resolveImport(uri, from);
-      if (file == null || !file.existsSync()) {
-        continue;
-      }
-
-      for (final cls in classesIn(sourceIndex.unitFor(file))) {
-        // A private class is the library's own: an import does not bring it
-        // in, so a `_Started` here is not the `_Started` the importer names.
-        final name = cls.namePart.typeName.lexeme;
-        if (!name.startsWith('_')) {
-          yield (name, file);
+  /// The substates `AppState` composes, so a `copyWith` on anything else is
+  /// not read as a write — or null when there is no `AppState` to ask, and
+  /// every write the shapes match is kept.
+  late final Set<String>? _composed =
+      _givenComposed ??
+      () {
+        try {
+          return {
+            for (final s in AppStateSource.of(workspace).readSubstates())
+              s.field,
+          };
+        } on FrxRefusal {
+          return null;
         }
-      }
-    }
-  }
+      }();
 
-  /// `package:<pkg>/<path>` → `<root>/<pkg>/lib/<path>`; anything without a
-  /// scheme is resolved against [from].
-  File? _resolveImport(String uri, Directory from) {
-    if (!uri.startsWith('package:')) {
-      if (uri.contains(':')) {
-        return null; // dart:, http: — not ours
-      }
+  final Set<String>? _givenComposed;
+}
 
-      return File(p.normalize(p.join(from.path, uri)));
-    }
-    final rest = uri.substring('package:'.length);
-    final slash = rest.indexOf('/');
-    if (slash < 0) {
-      return null;
-    }
-    return File(
-      p.join(
-        workspace.root.path,
-        rest.substring(0, slash),
-        'lib',
-        rest.substring(slash + 1),
-      ),
-    );
-  }
+/// What one [FlowReader] has read in one index scope, by canonical path.
+class _Scoped {
+  ActionIndex? actionIndex;
+  final dispatches = <String, DispatchRead>{};
 }
 
 /// Finds the `_Vm(...)` construction and treats each named argument as one

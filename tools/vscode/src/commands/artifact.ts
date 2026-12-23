@@ -2,13 +2,13 @@
 // artifact (files, classes, and every wiring reference).
 //
 // **Both always preview.** That is the risk grading as a rule: destructive
-// operations always show a plan, creative ones never do. The plan opens as a
-// markdown document beside the code and answers itself: ✓ Apply and ✕ Discard
-// are on that tab's own toolbar (see plan_view.ts). Nothing covers the plan while
-// you decide, which is the whole of what the modal got wrong.
+// operations always show a plan, creative ones never do. The plan opens as the
+// editor's own diffs, its files are listed in the FRX panel, and Apply and
+// Discard are words on both (see plan_view.ts). Nothing covers the plan while you
+// decide, which is the whole of what the modal got wrong.
 //
-// The document is built from the CLI's **machine** plan (`--json`), not by
-// re-parsing the human report: rendering a table needs the plan as data.
+// It is built from the CLI's **machine** plan (`--json`), not by re-parsing the
+// human report: a list of files and their diffs needs the plan as data.
 //
 // **Apply runs with `--json` too, and the two changesets are compared.** The CLI
 // recomputes from disk rather than replaying the preview, and the answer can now
@@ -20,11 +20,14 @@
 import * as vscode from 'vscode';
 
 import type { App } from '../app';
-import * as config from '../config';
 import * as cursor from '../cursor';
+import { fail, reasonLines, warnWithOutput } from '../feedback';
 import * as frx from '../frx';
+import { drift } from '../plan_files';
 import * as plan from '../plan_view';
+import * as project from '../project';
 import * as queries from '../queries';
+import { buildFlag, logWarnings } from '../scaffold';
 import * as ui from '../ui';
 import { ARTIFACT_KINDS } from '../ui';
 import type { ArtifactKind } from '../ui';
@@ -76,26 +79,29 @@ export function ambiguousKinds(stderr: string): ArtifactKind[] {
 export interface ArtifactArg {
   frxName?: string;
   frxKind?: ArtifactKind;
+  /** A tree row's project — see `FrxTreeItem.frxRoot`. */
+  frxRoot?: string;
   name?: string;
   newName?: string;
   kind?: string;
 }
 
 /**
- * Remove an artifact: preview the plan, confirm, then apply with --force.
+ * Remove an artifact: preview the plan, confirm, then apply.
  *
- * The picker lists what `list-substates` and `list-routes` can enumerate; every
- * other kind is reached by typing its name, which is why the CLI auto-detects.
+ * The picker lists the substates and pages of the app's graph; every other
+ * kind is reached by typing its name, which is why the CLI auto-detects.
  */
 export async function removeArtifact(app: App, arg?: ArtifactArg): Promise<void> {
-  const target = await ui.resolveTarget(app.context, undefined);
+  // A tree row names its own project; anything else acts on the usual one.
+  const target = await project.resolveTarget(app.context, arg?.frxRoot);
   if (!target) return;
-  const { inv, targetDir } = target;
+  const { targetDir } = target;
 
   let name = arg?.frxName;
   let kind: string | undefined = arg?.frxKind;
   if (!name) {
-    const picked = await ui.pickArtifact(inv, targetDir, 'Remove — pick, or type any artifact name');
+    const picked = await ui.pickArtifact(await app.graph(target), 'Remove — pick, or type any artifact name');
     if (!picked) return;
     name = picked.name;
     kind = picked.kind ?? kind; // picked from a group → we already know which
@@ -104,69 +110,36 @@ export async function removeArtifact(app: App, arg?: ArtifactArg): Promise<void>
   const base = ['remove', name, '--root', targetDir];
   if (kind) base.push('--kind', kind);
 
-  // Preview: `remove` without --apply writes nothing and emits the changeset.
-  // Quiet: the changeset is shown as a plan, not read off the channel.
-  const preview = await frx.runWithProgress(
-    `FRX: planning removal of ${name}…`,
-    inv,
-    [...base, '--json'],
-    targetDir,
-    { quiet: true },
-  );
-
-  // Ambiguous — the name matches more than one kind. `remove` exits 64 for this,
-  // but 64 is also the generic usage code, so the kinds are read out of the
-  // message: if it does not name them, this was a real usage error and falls
-  // through to the failure path below.
-  //
-  // Read rather than hardcoded because the CLI's kind list is no longer two.
-  // The two shapes it emits — "is both a substate and a page" and "matches N
-  // kinds (a, b)" — are both covered; a list the extension kept instead would be
-  // the third copy of that inventory, and the second one to drift.
-  if (preview.code === EXIT.usage && !kind) {
-    const kinds = ambiguousKinds(preview.stderr);
-    if (kinds.length > 1) {
-      const pick = await vscode.window.showQuickPick<vscode.QuickPickItem & { label: ArtifactKind }>(
-        kinds.map((k) => ({ label: k, description: KIND_BLURB[k] })),
-        {
-          title: `FRX — "${name}" matches ${kinds.length} kinds`,
-          placeHolder: 'Which to remove?',
+  await previewAndApply(app, target, {
+    base,
+    heading: `Remove "${name}"`,
+    question: `Remove "${name}"? This deletes its files and unwires it.`,
+    did: `removed "${name}"`,
+    // Ambiguous — the name matches more than one kind. `remove` exits 64 for
+    // this, but 64 is also the generic usage code, so the kinds are read out of
+    // the message: if it does not name them, this was a real usage error and is
+    // reported like any other failure.
+    //
+    // Read rather than hardcoded because the CLI's kind list is no longer two.
+    // The two shapes it emits — "is both a substate and a page" and "matches N
+    // kinds (a, b)" — are both covered; a list the extension kept instead would
+    // be the third copy of that inventory, and the second one to drift.
+    onUsage: kind
+      ? undefined
+      : async (stderr) => {
+          const kinds = ambiguousKinds(stderr);
+          if (kinds.length < 2) return false;
+          const pick = await vscode.window.showQuickPick<vscode.QuickPickItem & { label: ArtifactKind }>(
+            kinds.map((k) => ({ label: k, description: KIND_BLURB[k] })),
+            {
+              title: `FRX — "${name}" matches ${kinds.length} kinds`,
+              placeHolder: 'Which to remove?',
+            },
+          );
+          if (pick) await removeArtifact(app, { frxName: name, frxKind: pick.label, frxRoot: targetDir });
+          return true;
         },
-      );
-      if (!pick) return;
-      return removeArtifact(app, { frxName: name, frxKind: pick.label });
-    }
-  }
-  // Not found (exit 70) or another failure — surface the message, don't confirm.
-  if (preview.code !== 0) {
-    frx.output().show(true);
-    const msg = (preview.stderr || preview.stdout || '').trim().split('\n').pop();
-    vscode.window.showWarningMessage(`FRX: ${msg || `nothing to remove for "${name}".`}`);
-    return;
-  }
-
-  const planned = queries.parseWritePlan(preview.stdout);
-  if (!planned) return ui.fail(preview);
-
-  // The document carries the plan and any warnings (a tab shell's "child pages
-  // left behind" note goes to stderr); the modal only asks.
-  await plan.showPlan(app.context, planned, {
-    title: `Remove "${name}"`,
-    warnings: preview.stderr,
   });
-  const go = await plan.confirm(`Remove "${name}"? This deletes its files and unwires it.`, planned);
-  if (!go) return;
-
-  // Apply. The CLI's -b runs the correct build_runner for the kind (a page
-  // removal needs clean+build, which the CLI handles); skip it while the watch
-  // regenerates or when disabled.
-  const applyArgs = [...base, '--apply', '--json'];
-  if (await shouldRunBuildForRemoval(app)) applyArgs.push('-b');
-
-  const res = await frx.runWithProgress(`FRX: removing ${name}…`, inv, applyArgs, targetDir);
-  if (res.code !== 0) return ui.fail(res);
-  reportApplied(res.stdout, planned, `removed "${name}"`);
-  app.refresh();
 }
 
 /**
@@ -181,9 +154,9 @@ export async function removeArtifact(app: App, arg?: ArtifactArg): Promise<void>
  * answer for the palette.
  */
 export async function renameArtifact(app: App, arg?: ArtifactArg): Promise<void> {
-  const target = await ui.resolveTarget(app.context, undefined);
+  const target = await project.resolveTarget(app.context, arg?.frxRoot);
   if (!target) return;
-  const { inv, targetDir } = target;
+  const { targetDir } = target;
 
   let kind: string | undefined = arg?.kind ?? arg?.frxKind;
   let oldName = arg?.name ?? arg?.frxName;
@@ -195,7 +168,7 @@ export async function renameArtifact(app: App, arg?: ArtifactArg): Promise<void>
     }
   }
   if (!oldName) {
-    const picked = await ui.pickArtifact(inv, targetDir, 'Rename — current substate or page');
+    const picked = await ui.pickArtifact(await app.graph(target), 'Rename — current substate or page');
     if (!picked) return;
     oldName = picked.name;
     kind = picked.kind ?? kind; // picked from a group → we already know which
@@ -210,44 +183,88 @@ export async function renameArtifact(app: App, arg?: ArtifactArg): Promise<void>
   const base = ['rename', oldName, newName, '--root', targetDir];
   if (kind) base.push('--kind', kind);
 
-  // Preview (no --apply): frx writes nothing and emits the changeset — files
+  // A rename moves files and rewrites references across packages — the plan
+  // shows exactly what it will touch instead of applying it sight-unseen: files
   // moved, stale generated files dropped, and every file whose references change.
+  await previewAndApply(app, target, {
+    base,
+    heading: `Rename "${oldName}" → "${newName}"`,
+    question: `Rename "${oldName}" → "${newName}"?`,
+    did: `renamed "${oldName}" → "${newName}"`,
+  });
+}
+
+/** What differs between a rename and a removal, for [previewAndApply]. */
+interface Destructive {
+  /** The command, its operands and `--root` — no `--json`, `--apply` or `-b`. */
+  base: string[];
+  /** The plan's title, and what the progress says: `Remove "x"`. */
+  heading: string;
+  /** What the status chip asks while the plan waits. */
+  question: string;
+  /** What was done, for the closing message: `removed "x"`. */
+  did: string;
+  /**
+   * Given a preview that exited 64 before it is reported; true when it took
+   * over from there — a removal's kind picker.
+   */
+  onUsage?: (stderr: string) => Promise<boolean>;
+}
+
+/**
+ * Preview → plan → confirm → apply: the one pipeline behind both destructive
+ * commands. What differs between them is [Destructive].
+ *
+ * The preview runs without `--apply`, so it writes nothing and emits the
+ * changeset; the apply runs `--json` too, so what ran can be compared with what
+ * was shown (see [reportApplied]).
+ */
+async function previewAndApply(app: App, target: project.Target, d: Destructive): Promise<void> {
+  const { inv, targetDir } = target;
+  // Quiet: the changeset is shown as a plan, not read off the channel.
   const preview = await frx.runWithProgress(
-    'FRX: planning rename…',
+    `FRX: planning — ${d.heading}…`,
     inv,
-    [...base, '--json'],
+    [...d.base, '--json'],
     targetDir,
     { quiet: true },
   );
+  if (preview.code === EXIT.usage && (await d.onUsage?.(preview.stderr))) return;
+  // Not found (exit 70) or another failure — surface the message, don't confirm.
   if (preview.code !== 0) {
     frx.output().show(true);
-    const msg = (preview.stderr || preview.stdout || '').trim().split('\n').pop();
-    vscode.window.showWarningMessage(`FRX: ${msg || `cannot rename "${oldName}".`}`);
+    const msg = reasonLines(preview).pop();
+    vscode.window.showWarningMessage(`FRX: ${msg || `nothing to do for ${d.heading}.`}`);
     return;
   }
   const planned = queries.parseWritePlan(preview.stdout);
-  if (!planned) return ui.fail(preview);
+  if (!planned) return fail(preview);
 
-  // A rename moves files and rewrites references across packages — show exactly
-  // what it will touch instead of applying it sight-unseen.
-  await plan.showPlan(app.context, planned, {
-    title: `Rename "${oldName}" → "${newName}"`,
-    warnings: preview.stderr,
-  });
-  if (!(await plan.confirm(`Rename "${oldName}" → "${newName}"?`, planned))) {
-    return;
-  }
+  // The plan carries what the CLI warned about — a tab shell's children left
+  // in place. The chip only asks.
+  const go = await plan.askWithPlan(
+    targetDir,
+    planned,
+    { title: d.heading, warnings: planned.warnings },
+    d.question,
+  );
+  if (!go) return;
 
-  // Apply. Regenerate non-interactively only when the watch is off AND the
-  // setting is "always"; otherwise the stale part shows up in doctor.
-  const applyArgs = [...base, '--apply', '--json'];
-  if (!app.watch?.running && config.runBuildRunner() === 'always') {
-    applyArgs.push('-b');
-  }
-
-  const res = await frx.runWithProgress(`FRX: renaming ${oldName} → ${newName}…`, inv, applyArgs, targetDir);
-  if (res.code !== 0) return ui.fail(res);
-  reportApplied(res.stdout, planned, `renamed "${oldName}" → "${newName}"`);
+  // The build is decided the way every writing command decides it; the CLI's
+  // runs the right build for the change (a page removal needs clean+build).
+  // Cancelling that question cancels the apply.
+  const build = await buildFlag(app, d.base[0], targetDir);
+  if (!build) return;
+  const applyArgs = [...d.base, '--apply', '--json', ...build];
+  // Quiet, like the preview: stdout is the applied changeset — kilobytes of
+  // JSON on one line — which is compared, not read off the channel.
+  // build_runner's log comes on stderr, which is shown.
+  const res = await frx.runWithProgress(`FRX: ${d.heading}…`, inv, applyArgs, targetDir, { quiet: true });
+  // A build that fails after the apply exits non-zero over an applied
+  // changeset: the change happened, and is reported with the failure.
+  const applied = queries.parseWritePlan(res.stdout);
+  if (res.code !== 0 && !applied?.applied) return fail(res);
+  reportApplied(applied, planned, d.did, res.code === 0);
   app.refresh();
 }
 
@@ -260,34 +277,25 @@ export async function renameArtifact(app: App, arg?: ArtifactArg): Promise<void>
  * quiet the moment the editor starts reading a command's output is a worse trade
  * than writing one sentence.
  */
-function reportApplied(stdout: string, shown: queries.WritePlan, did: string): void {
+function reportApplied(
+  applied: queries.WritePlan | null,
+  shown: queries.WritePlan,
+  did: string,
+  built: boolean,
+): void {
   frx.output().appendLine(`✓ FRX: ${did}. Run \`dart analyze\` to confirm nothing dangles.`);
+  // The plan showed them before the answer; the closing message only counts.
+  const warned = logWarnings(applied?.warnings);
 
-  const applied = queries.parseWritePlan(stdout);
-  const changed = applied && plan.drift(shown.changes, applied.changes);
-  if (!changed) {
+  const changed = applied && drift(shown.changes, applied.changes);
+  const also = [
+    changed ? `the tree changed since the plan: ${changed}` : null,
+    built ? null : 'build_runner failed',
+    warned ? `${warned} warning${warned === 1 ? '' : 's'} — see the FRX output` : null,
+  ].filter(Boolean);
+  if (also.length === 0) {
     vscode.window.showInformationMessage(`FRX: ${did}.`);
     return;
   }
-  void vscode.window
-    .showWarningMessage(
-      `FRX: ${did} — the tree changed since the plan: ${changed}.`,
-      'Show output',
-    )
-    .then((pick) => {
-      if (pick) frx.output().show(true);
-    });
-}
-
-/** Whether to append `-b` to a removal, honouring watch state + the setting. */
-async function shouldRunBuildForRemoval(app: App): Promise<boolean> {
-  if (app.watch?.running) return false;
-  const mode = config.runBuildRunner();
-  if (mode === 'never') return false;
-  if (mode === 'always') return true;
-  const pick = await vscode.window.showInformationMessage(
-    'FRX: run build_runner to finish the removal?',
-    'Run build_runner',
-  );
-  return pick === 'Run build_runner';
+  warnWithOutput(`FRX: ${did} — ${also.join('; ')}.`);
 }

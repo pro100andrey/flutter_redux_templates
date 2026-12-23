@@ -69,6 +69,21 @@ enum PlacementRule {
   fieldOutsideEquality(
     'field-outside-equality',
     'a view-model field missing from the equality it declares',
+  ),
+
+  /// A state field no getter on the facade reads. In this set for the same
+  /// reason: `add-field --no-selector` leaves one on purpose.
+  fieldWithoutGetter(
+    'field-without-getter',
+    'a state field with no getter on the selectors facade',
+  ),
+
+  /// An async reducer that returns a state older than the store's. In this set
+  /// because the paths it could take are read off the text, and one of them may
+  /// be impossible.
+  staleReducerState(
+    'stale-reducer-state',
+    'an async reducer returning a state built before its last `await`',
   );
 
   const PlacementRule(this.id, this.summary);
@@ -95,11 +110,15 @@ typedef PlacementFinding = ({
   PlacementRule rule,
   String file,
   String message,
-  int? line,
-  int? column,
+  Position? at,
 });
 
-/// Every placement finding in [repo], minus the [silenced] rules.
+/// Every placement finding in [repo], minus the [silenced] rules — and, when
+/// [only] is given, of those rules alone.
+///
+/// [only] is for a caller that wants one kind of finding rather than the
+/// audit's: named by what it wants, so a rule added later does not reach it
+/// the way it would through a list of what to leave out.
 ///
 /// One sweep of the three lib trees frx already sweeps, with a cheap textual
 /// pre-filter before each parse: the point of the rules is to be affordable on
@@ -108,14 +127,16 @@ typedef PlacementFinding = ({
 List<PlacementFinding> placementFindings(
   FrxWorkspace repo, {
   Set<PlacementRule> silenced = const {},
+  Set<PlacementRule>? only,
 }) {
+  bool applies(PlacementRule rule) =>
+      (only?.contains(rule) ?? true) && !silenced.contains(rule);
+
   final findings = <PlacementFinding>[];
   final facade = p.canonicalize(repo.selectorsFile.path);
   final connectors = p.canonicalize(repo.appConnectors.path);
   final businessLib = p.canonicalize(repo.businessLib.path);
   final reduxDir = p.canonicalize(repo.businessRedux.path);
-
-  String rel(String path) => p.relative(path, from: repo.root.path);
 
   for (final lib in [repo.businessLib, repo.appLib, repo.uiLib]) {
     // Generated output is not anybody's placement decision, and the index
@@ -129,7 +150,7 @@ List<PlacementFinding> placementFindings(
       // app package has its own `navigation/go_action.dart` — a navigation
       // action, not a substate's — and a rule that reported it would be wrong
       // about a file the architecture puts exactly where it belongs.
-      if (!silenced.contains(PlacementRule.actionOutsideActionsDir) &&
+      if (applies(PlacementRule.actionOutsideActionsDir) &&
           p.basename(path).endsWith('_action.dart') &&
           p.isWithin(businessLib, path) &&
           !_isInActionsDir(path, reduxDir)) {
@@ -137,11 +158,10 @@ List<PlacementFinding> placementFindings(
           rule: PlacementRule.actionOutsideActionsDir,
           file: entity.path,
           message:
-              '${rel(entity.path)} — an action belongs in '
+              '${repo.rel(entity.path)} — an action belongs in '
               'redux/<substate>/actions/.',
           // A rule about the filename, not about a line in it.
-          line: null,
-          column: null,
+          at: null,
         ));
       }
 
@@ -150,12 +170,12 @@ List<PlacementFinding> placementFindings(
       // judgement is not: it decides whether to look, never what to report.
       final source = sourceIndex.sourceOf(entity);
       final wantsSelectors =
-          !silenced.contains(PlacementRule.selectorOutsideFacade) &&
+          applies(PlacementRule.selectorOutsideFacade) &&
           path != facade &&
           source.contains('extension') &&
           source.contains('Select');
       final wantsConnector =
-          !silenced.contains(PlacementRule.connectorOutsideConnectors) &&
+          applies(PlacementRule.connectorOutsideConnectors) &&
           !p.isWithin(connectors, path) &&
           source.contains('@${PageArtifact.routePageAnnotation}');
       if (!wantsSelectors && !wantsConnector) {
@@ -179,11 +199,10 @@ List<PlacementFinding> placementFindings(
             rule: PlacementRule.selectorOutsideFacade,
             file: entity.path,
             message:
-                '${rel(entity.path)} — ${selector.label} belongs in '
-                '${rel(repo.selectorsFile.path)}, the single home for '
+                '${repo.rel(entity.path)} — ${selector.label} belongs in '
+                '${repo.rel(repo.selectorsFile.path)}, the single home for '
                 'selectors.',
-            line: at.line,
-            column: at.column,
+            at: at,
           ));
         }
 
@@ -195,11 +214,10 @@ List<PlacementFinding> placementFindings(
             rule: PlacementRule.connectorOutsideConnectors,
             file: entity.path,
             message:
-                '${rel(entity.path)} — @RoutePage() '
+                '${repo.rel(entity.path)} — @RoutePage() '
                 '${decl.namePart.typeName.lexeme} '
-                'belongs in ${rel(repo.appConnectors.path)}.',
-            line: at.line,
-            column: at.column,
+                'belongs in ${repo.rel(repo.appConnectors.path)}.',
+            at: at,
           ));
         }
       }

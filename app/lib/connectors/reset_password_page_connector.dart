@@ -4,7 +4,7 @@ import 'package:business/redux/app_state.dart';
 import 'package:business/redux/reset_password/actions/reset_password_action.dart';
 import 'package:business/redux/reset_password/actions/set_confirm_password_action.dart';
 import 'package:business/redux/reset_password/actions/set_password_action.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:ui/models/value_changed.dart';
 import 'package:ui/pages/reset_password_page.dart';
 

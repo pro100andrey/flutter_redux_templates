@@ -1,6 +1,8 @@
 import 'package:test/test.dart';
 
 import 'support/fixture.dart';
+import 'support/in_process.dart';
+import 'support/parses.dart';
 
 /// `add-field --force` on a field that already exists: rewrite its declaration
 /// rather than answering "already present".
@@ -14,19 +16,12 @@ import 'support/fixture.dart';
 /// `Edit`, was refused both times, probed `add-field`, and found it silently
 /// did nothing.
 void main() {
-  late Fixture fx;
-
-  setUp(() {
-    fx = Fixture.create();
-    // A model to retype *to*, so the import resolution has a file to find.
-    fx.file('models/lib/task.dart')
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync('class Task {}\n');
-  });
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
+  // A model to retype *to*, so the import resolution has a file to find.
+  setUp(() => fx.put('models/lib/task.dart', 'class Task {}\n'));
 
   Future<void> ok(List<String> args) async {
-    final res = await runFrx(fx, args);
+    final res = await runInProcess(fx, args);
     expect(res.exitCode, 0, reason: '${args.join(' ')}\n${res.stderr}');
   }
 
@@ -34,7 +29,7 @@ void main() {
     'without --force the field is left alone, and the way out is named',
     () async {
       await ok(['add-field', 'log_in', 'note:String?', '--no-format']);
-      final res = await runFrx(fx, [
+      final res = await runInProcess(fx, [
         'add-field',
         'log_in',
         'note:int?',
@@ -42,7 +37,7 @@ void main() {
       ]);
       expect(res.exitCode, 0);
       expect(
-        res.stdout.toString(),
+        res.stdout,
         contains('--force'),
         reason: 'a no-op has to say what would not be one',
       );
@@ -80,6 +75,22 @@ void main() {
       await ok(['add-substate', 'tasks', '-k', 'table', '--no-format']);
     }
 
+    /// The line `add-substate` put above `byId` until it stopped writing what
+    /// the signature says; projects made before still have it.
+    void documentById(String type) {
+      const path = 'business/lib/redux/selectors.dart';
+      final getter = '  $type byId(int id)';
+      fx.put(
+        path,
+        fx
+            .read(path)
+            .replaceFirst(
+              getter,
+              '  /// Returns [$type] value by id\n$getter',
+            ),
+      );
+    }
+
     test(
       'byId carries the map value type, and its parameter the key',
       () async {
@@ -114,8 +125,79 @@ void main() {
       },
     );
 
+    test('the Add action that fills the table follows it', () async {
+      // It built an `IMap<int, Object>` to `addAll` into the retyped
+      // `IMap<int, Task>` — not compiling, while doctor said ✓.
+      await tableSubstate();
+      await ok([
+        'add-field',
+        'tasks',
+        'table:IMap<String, Task>',
+        '-d',
+        'IMapConst<String, Task>({})',
+        '--force',
+        '--no-format',
+      ]);
+
+      final action = fx.read(
+        'business/lib/redux/tasks/actions/add_tasks_action.dart',
+      );
+      expect(action, contains('IList<Task> _items'));
+      expect(action, contains('IMap<String, Task>.fromValues'));
+      expect(action, contains('String _idOf(Task item)'));
+      expect(action, contains("import 'package:models/task.dart';"));
+      expect(action, isNot(contains('Object')));
+    });
+
+    test('the Add action imports the key type as well as the value', () async {
+      // The retype writes the key into `IMap<K, V>.fromValues` and `K _idOf`,
+      // and imported only what the value needed: `Id` undefined.
+      fx.put('models/lib/id.dart', 'class Id<T> {}\n');
+      await tableSubstate();
+      await ok([
+        'add-field',
+        'tasks',
+        'table:IMap<Id<Task>, Task>',
+        '-d',
+        'IMapConst<Id<Task>, Task>({})',
+        '--force',
+        '--no-format',
+      ]);
+
+      final action = fx.read(
+        'business/lib/redux/tasks/actions/add_tasks_action.dart',
+      );
+      expect(action, contains('Id<Task> _idOf(Task item)'));
+      expect(action, contains("import 'package:models/id.dart';"));
+      expect(action, contains("import 'package:models/task.dart';"));
+    });
+
+    test('a hand-written Add action is named, not rewritten', () async {
+      await tableSubstate();
+      const mine = 'class AddTasksAction {}\n';
+      fx
+          .file('business/lib/redux/tasks/actions/add_tasks_action.dart')
+          .writeAsStringSync(mine);
+      final res = await runInProcess(fx, [
+        'add-field',
+        'tasks',
+        'table:IMap<int, Task>',
+        '-d',
+        'IMapConst<int, Task>({})',
+        '--force',
+        '--no-format',
+      ]);
+      expect(res.exitCode, 0, reason: res.stderr);
+      expect(res.stdout, contains('left in place'));
+      expect(
+        fx.read('business/lib/redux/tasks/actions/add_tasks_action.dart'),
+        mine,
+      );
+    });
+
     test('and so does the doc line above it', () async {
       await tableSubstate();
+      documentById('Object');
       await ok([
         'add-field',
         'tasks',
@@ -161,6 +243,45 @@ void main() {
 
       expect(fx.read(path), contains('Task byId(String id)'));
     });
+
+    test(
+      'an accessor doc naming a type both halves share is retyped once',
+      () async {
+        // The value pass and the key pass both found `[int]` in
+        // `/// Returns [int] value by id` and replaced it twice over one range:
+        // `[Stringk]`. The line names the value; the key is not in it.
+        await tableSubstate();
+        const path = 'business/lib/redux/selectors.dart';
+        fx
+            .file(path)
+            .writeAsStringSync(
+              fx
+                  .read(path)
+                  .replaceFirst(
+                    'IMap<int, Object> get table',
+                    'IMap<int, int> get table',
+                  )
+                  .replaceFirst('Object byId(int id)', 'int byId(int id)'),
+            );
+        documentById('int');
+
+        final res = await runInProcess(fx, [
+          'add-field',
+          'tasks',
+          'table:IMap<String, Task>',
+          '-d',
+          'IMapConst<String, Task>({})',
+          '--force',
+          '--no-format',
+        ]);
+        expect(res.exitCode, 0, reason: res.stderr);
+
+        final after = fx.read(path);
+        expect(after, contains('/// Returns [Task] value by id'));
+        expect(after, contains('Task byId(String id)'));
+        expectParses(after);
+      },
+    );
 
     test('a named parameter is carried too, not left behind', () async {
       await tableSubstate();
@@ -257,6 +378,36 @@ void main() {
     });
   });
 
+  test('a getter doc that names no type is left as written', () async {
+    // `/// Returns points` has no `[…]` reference in it. Matched as a bare
+    // substring, retyping `points` from `int` to `double` turned it into
+    // `/// Returns podoubles`.
+    await ok([
+      'add-field',
+      'log_in',
+      'points:int',
+      '-d',
+      '0',
+      '--doc',
+      'Returns points',
+      '--no-format',
+    ]);
+    await ok([
+      'add-field',
+      'log_in',
+      'points:double',
+      '-d',
+      '0.0',
+      '--force',
+      '--no-format',
+    ]);
+
+    final selectors = fx.read('business/lib/redux/selectors.dart');
+    expect(selectors, contains('double get points'));
+    expect(selectors, contains('/// Returns points\n'));
+    expect(selectors, isNot(contains('podoubles')));
+  });
+
   test('a type this project defines brings its import', () async {
     // The half that made the retype useless on its own: `IMap<int, Task>`
     // without `package:models/task.dart` is a file that does not compile, and
@@ -323,15 +474,15 @@ void main() {
       '--no-format',
     ]);
 
-    final res = await runFrx(fx, [
+    final res = await runInProcess(fx, [
       'add-field',
       'log_in',
       'count:int?',
       '--force',
       '--no-format',
     ]);
-    expect(res.exitCode, 64, reason: res.stdout.toString());
-    expect(res.stderr.toString(), contains('@Default'.replaceAll('@', '')));
+    expect(res.exitCode, 64, reason: res.stdout);
+    expect(res.stderr, contains('@Default'.replaceAll('@', '')));
     expect(
       fx.read('business/lib/redux/log_in/models/log_in_state.dart'),
       contains('@Default(0) int count'),

@@ -2,7 +2,7 @@
   "name": "frx",
   "displayName": "FRX — Flutter Redux Scaffolder",
   "description": "Scaffold AsyncRedux substates and auto_route pages via the frx CLI, with a build_runner watch toggle.",
-  "version": "0.3.7",
+  "version": "0.4.0",
   "publisher": "pro100dev",
   "license": "MIT",
   "icon": "media/icon.png",
@@ -45,8 +45,7 @@
     }
   },
   "activationEvents": [
-    "workspaceContains:**/app/lib/navigation/app_router.dart",
-    "onStartupFinished"
+    "workspaceContains:**/app/lib/navigation/app_router.dart"
   ],
   "main": "./out/extension.js",
   "contributes": {
@@ -54,12 +53,14 @@
       {
         "command": "frx.addSubstate",
         "title": "Add Substate…",
-        "category": "FRX"
+        "category": "FRX",
+        "icon": "$(add)"
       },
       {
         "command": "frx.addPage",
         "title": "Add Page…",
-        "category": "FRX"
+        "category": "FRX",
+        "icon": "$(add)"
       },
       {
         "command": "frx.addTabs",
@@ -70,7 +71,7 @@
         "command": "frx.addAction",
         "title": "Add Action…",
         "category": "FRX",
-        "icon": "$(zap)"
+        "icon": "$(add)"
       },
       {
         "command": "frx.addNav",
@@ -145,14 +146,12 @@
       {
         "command": "frx.planApply",
         "title": "Apply",
-        "category": "FRX",
-        "icon": "$(check)"
+        "category": "FRX"
       },
       {
         "command": "frx.planDiscard",
         "title": "Discard",
-        "category": "FRX",
-        "icon": "$(close)"
+        "category": "FRX"
       },
       {
         "command": "frx.planShow",
@@ -168,7 +167,7 @@
       },
       {
         "command": "frx.flow",
-        "title": "Flow…",
+        "title": "Flow",
         "category": "FRX",
         "icon": "$(git-merge)"
       },
@@ -186,7 +185,8 @@
       {
         "command": "frx.doctorFix",
         "title": "Doctor — fix",
-        "category": "FRX"
+        "category": "FRX",
+        "icon": "$(wand)"
       },
       {
         "command": "frx.toggleWatch",
@@ -194,8 +194,25 @@
         "category": "FRX"
       },
       {
+        "command": "frx.watchStart",
+        "title": "Start the watch",
+        "category": "FRX",
+        "icon": "$(play)"
+      },
+      {
+        "command": "frx.watchStop",
+        "title": "Stop the watch",
+        "category": "FRX",
+        "icon": "$(debug-stop)"
+      },
+      {
         "command": "frx.showWatchOutput",
         "title": "Show watch output",
+        "category": "FRX"
+      },
+      {
+        "command": "frx.codegen",
+        "title": "Generate code after a change…",
         "category": "FRX"
       },
       {
@@ -204,25 +221,45 @@
         "category": "FRX"
       },
       {
+        "command": "frx.add",
+        "title": "Add…",
+        "category": "FRX",
+        "icon": "$(add)"
+      },
+      {
         "command": "frx.refreshTree",
         "title": "Refresh",
         "category": "FRX",
         "icon": "$(refresh)"
       }
     ],
-    "keybindings": [
-      {
-        "command": "frx.menu",
-        "key": "ctrl+alt+f",
-        "when": "frx.isMonorepo"
-      }
-    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "frx",
+          "title": "FRX",
+          "icon": "media/panel.svg"
+        }
+      ]
+    },
     "views": {
-      "explorer": [
+      "frx": [
+        {
+          "id": "frx.plan",
+          "name": "Plan",
+          "when": "frx.planPending"
+        },
         {
           "id": "frx.tree",
-          "name": "FRX",
-          "when": "frx.isMonorepo"
+          "name": "App",
+          "when": "frx.isMonorepo && !frx.planPending",
+          "size": 4
+        },
+        {
+          "id": "frx.health",
+          "name": "Health",
+          "when": "frx.isMonorepo && !frx.planPending",
+          "size": 1
         }
       ]
     },
@@ -333,11 +370,27 @@
           "when": "frx.isMonorepo"
         },
         {
+          "command": "frx.watchStart",
+          "when": "false"
+        },
+        {
+          "command": "frx.watchStop",
+          "when": "false"
+        },
+        {
           "command": "frx.showWatchOutput",
           "when": "frx.isMonorepo"
         },
         {
+          "command": "frx.codegen",
+          "when": "frx.isMonorepo"
+        },
+        {
           "command": "frx.menu",
+          "when": "frx.isMonorepo"
+        },
+        {
+          "command": "frx.add",
           "when": "frx.isMonorepo"
         },
         {
@@ -347,36 +400,126 @@
       ],
       "view/title": [
         {
-          "command": "frx.map",
+          "command": "frx.planApply",
+          "when": "view == frx.plan",
+          "group": "navigation@1"
+        },
+        {
+          "command": "frx.planDiscard",
+          "when": "view == frx.plan",
+          "group": "navigation@2"
+        },
+        {
+          "command": "frx.add",
           "when": "view == frx.tree",
           "group": "navigation@1"
         },
         {
-          "command": "frx.routes",
+          "command": "frx.map",
           "when": "view == frx.tree",
           "group": "navigation@2"
         },
         {
+          "command": "frx.routes",
+          "when": "view == frx.tree",
+          "group": "1_open@1"
+        },
+        {
           "command": "frx.refreshTree",
           "when": "view == frx.tree",
-          "group": "navigation@3"
+          "group": "2_view@1"
+        },
+        {
+          "command": "frx.refreshTree",
+          "when": "view == frx.health",
+          "group": "navigation@1"
+        },
+        {
+          "command": "frx.doctor",
+          "when": "view == frx.health",
+          "group": "1_doctor@1"
+        },
+        {
+          "command": "frx.doctorFix",
+          "when": "view == frx.health",
+          "group": "1_doctor@2"
+        },
+        {
+          "command": "frx.showWatchOutput",
+          "when": "view == frx.health",
+          "group": "2_watch@1"
         }
       ],
       "view/item/context": [
         {
+          "command": "frx.addSubstate",
+          "when": "view == frx.tree && viewItem == frxState",
+          "group": "inline"
+        },
+        {
+          "command": "frx.addPage",
+          "when": "view == frx.tree && viewItem == frxScreens",
+          "group": "inline"
+        },
+        {
           "command": "frx.addAction",
           "when": "view == frx.tree && viewItem == frxSubstate",
-          "group": "inline"
+          "group": "inline@1"
+        },
+        {
+          "command": "frx.map",
+          "when": "view == frx.tree && (viewItem == frxSubstate || viewItem == frxRoute)",
+          "group": "inline@2"
+        },
+        {
+          "command": "frx.addAction",
+          "when": "view == frx.tree && viewItem == frxSubstate",
+          "group": "1_add@1"
+        },
+        {
+          "command": "frx.addField",
+          "when": "view == frx.tree && viewItem == frxSubstate",
+          "group": "1_add@2"
+        },
+        {
+          "command": "frx.addSelector",
+          "when": "view == frx.tree && viewItem == frxSubstate",
+          "group": "1_add@3"
+        },
+        {
+          "command": "frx.addNav",
+          "when": "view == frx.tree && viewItem == frxRoute",
+          "group": "1_add@1"
+        },
+        {
+          "command": "frx.flow",
+          "when": "view == frx.tree && viewItem == frxRoute",
+          "group": "2_open@1"
         },
         {
           "command": "frx.rename",
           "when": "view == frx.tree && (viewItem == frxSubstate || viewItem == frxRoute)",
-          "group": "inline@1"
+          "group": "3_change@1"
         },
         {
           "command": "frx.remove",
           "when": "view == frx.tree && (viewItem == frxSubstate || viewItem == frxRoute)",
-          "group": "inline@2"
+          "group": "4_remove@1"
+        },
+        {
+          "command": "frx.doctorFix",
+          "when": "view == frx.health && viewItem == frxFixable",
+          "group": "inline"
+        },
+        {
+          "command": "frx.watchStart",
+          "when": "view == frx.health && viewItem == frxWatchOff",
+          "group": "inline"
+        },
+        {
+          "command": "frx.watchStop",
+          "when": "view == frx.health && viewItem == frxWatchOn",
+          "group": "inline"
         }
       ],
       "editor/context": [
@@ -390,22 +533,12 @@
         {
           "command": "frx.planApply",
           "when": "frx.planTabActive",
-          "group": "navigation@1"
+          "group": "navigation@-2"
         },
         {
           "command": "frx.planDiscard",
           "when": "frx.planTabActive",
-          "group": "navigation@2"
-        },
-        {
-          "command": "frx.routes",
-          "when": "(activeWebviewPanelId == 'markdown.preview' || activeCustomEditorId == 'vscode.markdown.preview.editor') && frx.isMonorepo && !frx.planTabActive",
-          "group": "navigation@3"
-        },
-        {
-          "command": "frx.flow",
-          "when": "(activeWebviewPanelId == 'markdown.preview' || activeCustomEditorId == 'vscode.markdown.preview.editor') && frx.isMonorepo && !frx.planTabActive",
-          "group": "navigation@4"
+          "group": "navigation@-1"
         }
       ]
     },
@@ -415,7 +548,7 @@
         "frx.path": {
           "type": "string",
           "default": "",
-          "markdownDescription": "Explicit path to the `frx` executable. Leave empty to auto-resolve: first `frx` on PATH, then `dart run` against the monorepo's `tools/` package."
+          "markdownDescription": "Explicit path to the `frx` executable. Leave empty to auto-resolve: an installed `frx` (on PATH, then `dart install`'s directory, then the installer's `~/.frx/bin`), then `dart run` against the monorepo's `tools/` package."
         },
         "frx.runBuildRunner": {
           "type": "string",
@@ -426,11 +559,11 @@
           ],
           "default": "ask",
           "markdownEnumDescriptions": [
-            "Run `build_runner` automatically after scaffolding.",
-            "Offer a button to run `build_runner` after scaffolding.",
-            "Never run `build_runner`; do it yourself."
+            "Pass `-b`: the command runs `build_runner` itself after writing.",
+            "Ask once in each project, in a dialog before the first command that needs it, and keep the answer. Change it in the FRX panel, under **Health**.",
+            "Pass `--no-build-runner`: never run `build_runner`; do it yourself."
           ],
-          "markdownDescription": "Whether to generate code (freezed part, auto_route class) after scaffolding a substate or page. Ignored while the `build_runner watch` toggle is running — the watch regenerates on save."
+          "markdownDescription": "Whether a writing command (a scaffold, a field, a rename, a removal) also generates code — the freezed part, the auto_route class. Decided before the command runs and handed to it as `-b` or `--no-build-runner`, so a `.frxrc` default does not overrule it. While the `build_runner watch` toggle is running for the project, the command is told not to build — the watch regenerates on save."
         },
         "frx.editorRename": {
           "type": "boolean",
@@ -442,7 +575,7 @@
   },
   "scripts": {
     "compile": "tsc -p . && tsc -p tsconfig.page.json",
-    "watch": "tsc -p . --watch",
+    "watch": "node -e \"for (const p of ['.', 'tsconfig.page.json']) require('child_process').spawn('tsc', ['-p', p, '--watch', '--preserveWatchOutput'], { stdio: 'inherit', shell: true })\"",
     "typecheck": "tsc -p . --noEmit && tsc -p tsconfig.page.json --noEmit",
     "pretest": "rm -rf out && npm run compile",
     "test": "node --test out/test/*.test.js",
@@ -456,12 +589,12 @@
   "devDependencies": {
     "@types/jsdom": "^30.0.0",
     "@types/mocha": "^10.0.10",
-    "@types/node": "^26.1.1",
+    "@types/node": "^22.20.8",
     "@types/vscode": "1.120.0",
     "@vscode/test-electron": "^3.1.0",
-    "@vscode/vsce": "^4.0.0",
-    "jsdom": "^30.1.0",
-    "mocha": "^12.0.1",
-    "typescript": "^7.0.2"
+    "@vscode/vsce": "^4.1.1",
+    "jsdom": "^31.3.0",
+    "mocha": "^12.0.3",
+    "typescript": "^7.1.2"
   }
 }

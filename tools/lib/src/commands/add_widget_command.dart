@@ -2,9 +2,11 @@ import 'package:args/args.dart';
 import 'package:path/path.dart' as p;
 
 import '../engine/changeset.dart';
+import '../model/widget_artifact.dart';
 import '../scaffold/widget_scaffold.dart';
 import '../util/casing.dart';
 import '../workspace/frx_workspace.dart';
+import '../workspace/material_library.dart';
 import 'writing_command.dart';
 
 /// Scaffolds a widget in the `ui` package.
@@ -30,7 +32,8 @@ class AddWidgetCommand extends WritingCommand {
         'dir',
         help:
             'Folder under ui/lib/ to write into, e.g. inputs. Required — a new '
-            'name creates the folder. Completion lists the ones in use.',
+            'name creates the folder. `frx list-widget-dirs` lists the ones '
+            'in use.',
       );
   }
 
@@ -48,11 +51,23 @@ class AddWidgetCommand extends WritingCommand {
 
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
-    final name = requireName();
+    final name = requireName(results);
     final kind = WidgetKind.values.byName(results['kind'] as String);
     final dir = _requireDir(results['dir'] as String?, kind, repo);
 
-    final scaffold = WidgetScaffold(name: name, kind: kind, dir: dir);
+    final scaffold = WidgetScaffold(
+      WidgetArtifact(name, kind),
+      dir: dir,
+      material: MaterialLibrary.of(repo.uiLib.parent),
+    );
+    if (WidgetScaffold.referencedClasses(kind).contains(scaffold.className)) {
+      usageException(
+        'Invalid name "${name.snake}": a ${kind.name} widget is built from '
+        '`${scaffold.className}`, and a class of that name would shadow it in '
+        'its own file. Name it for what it shows — e.g. '
+        '"${name.snake}_${kind == WidgetKind.container ? 'box' : 'tile'}".',
+      );
+    }
     final widgetFile = p.join(repo.uiLib.path, dir, scaffold.fileName);
 
     return WritePlan(
@@ -76,18 +91,29 @@ class AddWidgetCommand extends WritingCommand {
         'A name that does not exist yet creates the folder.',
       );
     }
+    if (_folderProblem(raw, kind, repo) case final problem?) {
+      usageException(problem);
+    }
+    return raw;
+  }
+
+  /// Why [raw] cannot be the folder under `ui/lib/` a [kind] widget is
+  /// written into, or null when it can.
+  static String? _folderProblem(
+    String raw,
+    WidgetKind kind,
+    FrxWorkspace repo,
+  ) {
     if (FrxWorkspace.notWidgetDirs.contains(raw)) {
-      usageException(
-        '--dir "$raw" is not a widget folder. ${_whyNot(raw)}\n'
-        'Name the folder the widget belongs in, e.g. '
-        '${kind.homeDir ?? 'cards'}.',
-      );
+      return '--dir "$raw" is not a widget folder. ${_whyNot(raw)}\n'
+          'Name the folder the widget belongs in, e.g. '
+          '${kind.homeDir ?? 'cards'}.';
     }
     // An existing folder is targetable as it is named. Only a folder about to
-    // be created has to follow the convention — otherwise completion and the
-    // picker would offer names (`myWidgets`) that this then refuses.
+    // be created has to follow the convention — otherwise the editor's picker
+    // would offer names (`myWidgets`) that this then refuses.
     if (repo.widgetDirs().contains(raw)) {
-      return raw;
+      return null;
     }
 
     // One path segment: a folder, not a path. Keeps `--dir ../../etc` and
@@ -97,15 +123,13 @@ class AddWidgetCommand extends WritingCommand {
     try {
       parsed = Casing.parse(raw);
     } on FormatException catch (e) {
-      usageException('Invalid --dir "$raw": ${e.message}');
+      return 'Invalid --dir "$raw": ${e.message}';
     }
     if (parsed.snake != raw) {
-      usageException(
-        'Invalid --dir "$raw": a new folder needs a single lower_snake_case '
-        'name (did you mean "${parsed.snake}"?).',
-      );
+      return 'Invalid --dir "$raw": a new folder needs a single '
+          'lower_snake_case name (did you mean "${parsed.snake}"?).';
     }
-    return parsed.snake;
+    return null;
   }
 
   static String _whyNot(String dir) => switch (dir) {

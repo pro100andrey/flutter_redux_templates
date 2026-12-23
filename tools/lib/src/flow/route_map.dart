@@ -83,6 +83,7 @@ class NavEdge {
     required this.via,
     this.to,
     this.toRoute,
+    this.expr,
     this.condition,
     this.fromAction = false,
     this.inferred = false,
@@ -101,6 +102,10 @@ class NavEdge {
   /// The `GoAction` factory: `push`, `pop`, `replace`, …
   final String method;
 
+  /// The dispatch as the source spells it — `GoAction.pop` — for a reader
+  /// quoting it. Not part of the JSON: [method] is what the map draws.
+  final String? expr;
+
   /// What triggers the hop — the view-model callback (`onPressedRegister`) or,
   /// when the navigation happens inside a reducer, the action's class name.
   final String via;
@@ -112,8 +117,9 @@ class NavEdge {
   /// connector's view-model.
   final bool fromAction;
 
-  /// True when [to] was deduced rather than read: a `pop` resolved to the only
-  /// page that pushes [from].
+  /// True when the hop was deduced rather than read: a `pop` resolved to the
+  /// only page that pushes [from], or a hop made by an action the page's
+  /// dispatch was matched to by class name alone.
   final bool inferred;
 
   NavKind get kind => NavKind.of(method);
@@ -129,6 +135,7 @@ class NavEdge {
     to: page,
     toRoute: toRoute,
     method: method,
+    expr: expr,
     via: via,
     condition: condition,
     fromAction: fromAction,

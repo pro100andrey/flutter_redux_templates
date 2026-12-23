@@ -24,29 +24,29 @@ const _platformExcludes = [
   'linux/**',
 ];
 
-/// A workspace member this CLI knows how to createPackage.
+/// A workspace member this CLI knows how to create.
 ///
 /// A fixed catalogue rather than an arbitrary `--name`: a package is its
 /// pubspec, its builders and its lint baseline, and none of those can be
-/// guessed from a name. These four are the ones the template ships, so their
-/// contents are transcribed from the real thing rather than invented — the same
-/// rule the artifact templates follow.
+/// guessed from a name. These are the optional ones the template ships, so
+/// their contents are transcribed from the real thing rather than invented —
+/// the same rule the artifact templates follow.
 enum PackageKind {
-  /// Shared data shapes — freezed models and JSON converters. `add-model`
-  /// writes here.
+  /// Shared data shapes — freezed models and JSON converters.
   models(
     'models',
     'Shared freezed models and converters',
+    writtenBy: ['add-model', 'add-enum'],
     dependents: {'business', 'http_client'},
     dependencies: {
-      'fast_immutable_collections': '^11.2.0',
+      'fast_immutable_collections': '^12.1.0',
       'freezed_annotation': '^3.1.0',
       'intl': '^0.20.2',
       'json_annotation': '^4.12.0',
     },
     devDependencies: {
       'build_runner': '^2.15.1',
-      'freezed': '^3.2.5',
+      'freezed': '^4.0.3',
       'json_serializable': '^6.14.0',
       'pro_lints': '^6.1.0',
       'test': '^1.25.0',
@@ -63,15 +63,15 @@ enum PackageKind {
     ],
   ),
 
-  /// The HTTP layer — Dio, Retrofit clients and interceptors. `add-retrofit`
-  /// writes here.
+  /// The HTTP layer — Dio, Retrofit clients and interceptors.
   httpClient(
     'http_client',
     'Dio + Retrofit API clients and interceptors',
+    writtenBy: ['add-retrofit'],
     dependents: {'business'},
     dependencies: {
       'dio': '^5.10.0',
-      'fast_immutable_collections': '^11.2.0',
+      'fast_immutable_collections': '^12.1.0',
       'freezed_annotation': '^3.1.0',
       'json_annotation': '^4.12.0',
       'logging': '^1.3.0',
@@ -79,7 +79,7 @@ enum PackageKind {
     },
     devDependencies: {
       'build_runner': '^2.15.1',
-      'freezed': '^3.2.5',
+      'freezed': '^4.0.3',
       'json_serializable': '^6.14.0',
       'pro_lints': '^6.1.0',
       'retrofit_generator': '^10.2.7',
@@ -117,6 +117,7 @@ enum PackageKind {
     required this.dependents,
     required this.dependencies,
     required this.devDependencies,
+    this.writtenBy = const [],
     this.build,
     this.lintExcludes = const [
       '**/*.g.dart',
@@ -130,6 +131,10 @@ enum PackageKind {
 
   /// One line for `--help` and for the refusal that names this kind.
   final String summary;
+
+  /// The commands that write into this package — and refuse, naming
+  /// `add-package`, when it is missing — or none.
+  final List<String> writtenBy;
 
   /// The workspace members whose pubspec declares a path dependency on this
   /// package — transcribed from the template, like [dependencies].
@@ -164,10 +169,10 @@ enum PackageKind {
 
   /// Is this package already a resolved member of [repo]?
   ///
-  /// Keyed on the pubspec, not on the directory: `add-model` in a workspace
-  /// without `models` used to createPackage `models/lib/user.dart` and stop,
-  /// leaving a directory that is not a package and a file that compiles into
-  /// nothing. Existence of the folder is exactly the thing that was not enough.
+  /// Keyed on the pubspec, not on the directory: a `models/` holding only
+  /// `lib/user.dart` is a directory that is not a package, and a file written
+  /// into it compiles into nothing. Existence of the folder is exactly the
+  /// thing that is not enough.
   bool existsIn(FrxWorkspace repo) =>
       File(p.join(repo.root.path, dir, 'pubspec.yaml')).existsSync();
 
@@ -196,7 +201,7 @@ enum PackageKind {
       ..writeln('version: 1.0.0')
       ..writeln()
       ..writeln('environment:')
-      ..writeln('  sdk: ^3.12.0')
+      ..writeln('  sdk: ^3.14.0')
       ..writeln()
       // The line that makes it a member rather than a package that happens to
       // sit in the tree. Without it `pub get` from the root ignores this

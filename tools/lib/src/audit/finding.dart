@@ -9,6 +9,8 @@
 /// and those names are a contract: the editor reads them to offer a quick-fix.
 library;
 
+import '../ast/positions.dart';
+
 /// How bad a finding is.
 ///
 /// The name is the wire value the `--json` consumer reads, so the two cannot
@@ -82,8 +84,7 @@ class Finding {
     this.file,
     this.fix,
     this.rule,
-    this.line,
-    this.column,
+    this.at,
   });
 
   const Finding.error(
@@ -91,34 +92,16 @@ class Finding {
     String? file,
     Fix? fix,
     String? rule,
-    int? line,
-    int? column,
-  }) : this(
-         Severity.error,
-         message,
-         file: file,
-         fix: fix,
-         rule: rule,
-         line: line,
-         column: column,
-       );
+    Position? at,
+  }) : this(Severity.error, message, file: file, fix: fix, rule: rule, at: at);
 
   const Finding.warn(
     String message, {
     String? file,
     Fix? fix,
     String? rule,
-    int? line,
-    int? column,
-  }) : this(
-         Severity.warn,
-         message,
-         file: file,
-         fix: fix,
-         rule: rule,
-         line: line,
-         column: column,
-       );
+    Position? at,
+  }) : this(Severity.warn, message, file: file, fix: fix, rule: rule, at: at);
 
   final Severity severity;
   final String message;
@@ -136,14 +119,19 @@ class Finding {
   /// What `--fix` would do, or null for a report-only finding.
   final Fix? fix;
 
-  /// Where in [file] the finding is about, 1-based, when it is about a
-  /// declaration rather than the file — a route entry, a getter, a `with`
-  /// clause. Null for a finding about a file's absence or its whole.
+  /// Where in [file] the finding is about, when it is about a declaration
+  /// rather than the file — a route entry, a getter, a `with` clause. Null for
+  /// a finding about a file's absence or its whole.
   ///
-  /// Every finding used to reach the editor on line 1, because the file was
-  /// all it carried; the trees the checks read had the offsets all along.
-  final int? line;
-  final int? column;
+  /// A [Position] rather than a line and a column apiece, so a check hands
+  /// over what `positionIn` gave it and cannot pass one without the other.
+  final Position? at;
+
+  /// [at]'s line, 1-based.
+  int? get line => at?.line;
+
+  /// [at]'s column, 1-based.
+  int? get column => at?.column;
 
   Map<String, Object?> toJson() => {
     'severity': severity.name,

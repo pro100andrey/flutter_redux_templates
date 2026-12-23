@@ -1,9 +1,9 @@
 import 'package:path/path.dart' as p;
 
 import '../../flow/flow_docs.dart';
-import '../../refusal.dart';
 import '../../skills/skill_gen.dart';
 import '../../upgrade/version_order.dart';
+import '../../util/refusal.dart';
 import '../../workspace/frx_workspace.dart';
 import '../finding.dart';
 
@@ -79,7 +79,10 @@ String _remedy({required String writtenBy, required String running}) {
 /// Opt-in on the manifest: without `.frx-owned` this tree predates
 /// `update-skills` or is somebody's own, and which of those it is cannot be
 /// told from the directory names — the guess the manifest exists to stop.
-void checkSkills(FrxWorkspace repo, List<Finding> into) {
+///
+/// [skills] is what this frx generates, rendered by the caller from its
+/// commands; the audit sits below them and cannot build them.
+void checkSkills(FrxWorkspace repo, SkillGen skills, List<Finding> into) {
   final dir = repo.claudeSkills;
   if (!dir.existsSync()) {
     return;
@@ -95,7 +98,7 @@ void checkSkills(FrxWorkspace repo, List<Finding> into) {
   // Reporting that would say "an agent is reading a description of a CLI that
   // is not here" about a tree that describes it exactly, and would contradict
   // this check's own rule two paragraphs up. Only the skills count.
-  final stale = SkillGen()
+  final stale = skills
       .changesIn(repo)
       .any((c) => !c.path.endsWith(SkillGen.manifestName));
   if (!stale) {

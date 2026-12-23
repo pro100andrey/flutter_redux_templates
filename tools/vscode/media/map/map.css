@@ -1,4 +1,4 @@
-/* FRX Map — the page's stylesheet. Loaded by URI from map.ts; the CSP allows
+/* FRX Map — the page's stylesheet. Loaded by URI from map/panel.ts; the CSP allows
    the webview's own resource origin and nothing else, so nothing here is
    inline. The colour variables come from the editor's chart palette, so the
    picture follows the theme. */
@@ -14,66 +14,211 @@
   --persistor: var(--vscode-charts-orange, #d18616);
   --substate: var(--vscode-charts-green, #89d185);
 }
-body { font-family: var(--vscode-font-family); color: var(--vscode-foreground);
-  background: var(--vscode-editor-background); margin: 0; padding: 16px; }
-h2 { font-size: 12px; text-transform: uppercase; letter-spacing: .06em;
-  opacity: .7; margin: 0 0 8px; font-weight: 600; }
-.toolbar { margin-bottom: 12px; display: flex; align-items: center; gap: 16px;
-  flex-wrap: wrap; }
-.legend { font-size: 12px; opacity: .75; display: flex; gap: 14px; flex-wrap: wrap; }
-.legend .line { display: inline-block; width: 22px; vertical-align: middle;
-  border-top: 2px solid var(--reads); margin: 0 4px 3px 0; }
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body { font-family: var(--vscode-font-family); font-size: var(--vscode-font-size, 13px);
+  color: var(--vscode-foreground); background: var(--vscode-editor-background);
+  margin: 0; padding: 0; min-height: 100vh; display: flex; flex-direction: column; }
+h1 { font-size: 15px; font-weight: 600; margin: 0; }
+h2 { font-size: 11px; text-transform: uppercase; letter-spacing: .06em;
+  color: var(--vscode-descriptionForeground); margin: 0 0 8px; font-weight: 600; }
+h2 .n { font-weight: 400; margin-left: 6px; opacity: .8; }
+h2.changes { color: var(--changes); }
+/* A heading that is a name of the source keeps its own capitals. */
+h2.own { text-transform: none; letter-spacing: 0; font-size: 13px; color: inherit; }
+code { font-family: var(--vscode-editor-font-family); font-size: .95em; }
+ul, ol { list-style: none; margin: 0; padding: 0; }
+.sub { color: var(--vscode-descriptionForeground); font-size: 12px; }
+.hint, .empty { color: var(--vscode-descriptionForeground); }
+.empty { padding: 32px 0; text-align: center; }
+/* Buttons that are rows, names and tabs: only the ones that look like buttons
+   carry a button's colours. */
+button { font: inherit; color: inherit; background: none; border: 0; padding: 0;
+  margin: 0; text-align: left; cursor: pointer; }
+button:focus-visible, input:focus-visible { outline: 1px solid var(--vscode-focusBorder);
+  outline-offset: 1px; }
+button.quiet { padding: 3px 8px; border-radius: 4px; flex: none; }
+button.quiet:hover:not(:disabled) { background: var(--vscode-toolbar-hoverBackground); }
+button.quiet:disabled { opacity: .35; cursor: default; }
+button.quiet[aria-pressed=true] { background: var(--vscode-toolbar-activeBackground, var(--vscode-toolbar-hoverBackground)); }
+button.link, button.more { color: var(--vscode-textLink-foreground); }
+button.link:hover, button.more:hover { text-decoration: underline; }
+button.more { font-size: 12px; padding: 4px 0; }
+
+/* A name of the source, wherever it stands. It breaks where its words meet (the
+   <wbr>s of named()), takes two lines at most, and past that ends in an ellipsis
+   with the whole of it in the tooltip. `anywhere` is for a name with no hump to
+   break at: it still may not leave its box. */
+.name, h1, .crumb, .path { overflow-wrap: anywhere; min-width: 0; }
+.near .name, .near .sub, .item .name, .item .note, .stop .name, .stop .path, h1,
+#found .name, #found .note, .node .t, .node .s {
+  display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; }
+h1 { -webkit-line-clamp: 4; }
+.k-page { --kind: var(--page); }
+.k-consumer { --kind: var(--consumer); }
+.k-service { --kind: var(--service); }
+.k-persistor { --kind: var(--persistor); }
+.k-substate { --kind: var(--substate); }
+.k-action { --kind: var(--changes); }
+.k-selector { --kind: var(--reads); }
+.dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--kind); }
+
+/* The bar, the way here and the line at the foot stay while the middle scrolls. */
+body > header, body > nav { background: var(--vscode-editor-background); z-index: 3; position: sticky; }
+body > header { top: 0; z-index: 4; display: flex; align-items: center; gap: 8px; height: 44px; padding: 0 16px; }
+body > nav { top: 44px; display: flex; align-items: center; gap: 8px; min-height: 32px;
+  padding: 0 16px 6px; border-bottom: 1px solid var(--vscode-panel-border); }
+main { flex: 1; padding: 20px 16px 28px; min-width: 0; }
+body > footer { position: sticky; bottom: 0; z-index: 3; display: flex; align-items: flex-start;
+  gap: 16px; padding: 8px 16px; border-top: 1px solid var(--vscode-panel-border);
+  background: var(--vscode-editorWidget-background); }
+/* Two lines of it are always there, so the picture does not jump as the pointer
+   moves from something short to something long; four at most. */
+#says { flex: 1; margin: 0; min-width: 0; line-height: 18px; min-height: 36px; max-height: 72px; overflow: auto;
+  overflow-wrap: anywhere; }
+#source { flex: none; line-height: 18px; }
+.tabs { display: flex; flex: none; border: 1px solid var(--vscode-panel-border); border-radius: 5px; overflow: hidden; }
+.tabs button { padding: 4px 12px; }
+.tabs button + button { border-left: 1px solid var(--vscode-panel-border); }
+.tabs button:hover { background: var(--vscode-toolbar-hoverBackground); }
+.tabs button[aria-selected=true] { background: var(--vscode-button-background); color: var(--vscode-button-foreground); }
+.find { position: relative; flex: 1 1 200px; max-width: 460px; margin: 0 auto 0 8px; min-width: 0; }
+#find { width: 100%; font: inherit; padding: 4px 8px; border-radius: 4px; text-overflow: ellipsis;
+  color: var(--vscode-input-foreground); background: var(--vscode-input-background);
+  border: 1px solid var(--vscode-input-border, var(--vscode-panel-border)); }
+#find::placeholder { color: var(--vscode-input-placeholderForeground); }
+#found { position: absolute; top: calc(100% + 4px); left: 0; right: 0; min-width: min(300px, 80vw);
+  max-height: 60vh; overflow: auto; padding: 4px; border-radius: 5px; z-index: 4;
+  background: var(--vscode-editorSuggestWidget-background, var(--vscode-editorWidget-background));
+  border: 1px solid var(--vscode-editorSuggestWidget-border, var(--vscode-panel-border));
+  box-shadow: 0 4px 14px var(--vscode-widget-shadow, transparent); }
+#found li { display: grid; grid-template-columns: 14px minmax(0, 1fr) fit-content(45%); align-items: baseline; column-gap: 8px; padding: 4px 8px; border-radius: 3px; cursor: pointer; }
+#found li.hint { display: block; cursor: default; font-size: 12px; }
+#found .dot { justify-self: center; align-self: center; }
+#found li:not(.hint):hover { background: var(--vscode-list-hoverBackground); }
+#found li[aria-selected=true] { background: var(--vscode-editorSuggestWidget-selectedBackground, var(--vscode-list-activeSelectionBackground));
+  color: var(--vscode-editorSuggestWidget-selectedForeground, var(--vscode-list-activeSelectionForeground)); }
+#found .note { font-size: 12px; opacity: .75; text-align: right; }
+/* The way here gives way from its oldest end: where the reader is stays whole
+   the longest. */
+#trail { display: flex; align-items: center; min-width: 0; flex: 1 1 auto; }
+#trail li { display: flex; min-width: 28px; flex: 0 4 auto; }
+#trail li:last-child { flex-shrink: 1; min-width: 0; }
+#trail li + li::before { content: '›'; margin: 0 6px; opacity: .5; }
+.crumb { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: var(--vscode-textLink-foreground); }
+.crumb[aria-current] { color: inherit; font-weight: 600; cursor: default; }
+.legend { flex: none; margin-left: auto; font-size: 12px; color: var(--vscode-descriptionForeground);
+  display: flex; gap: 14px; }
+.legend .line { display: inline-block; width: 20px; vertical-align: middle;
+  border-top: 2px solid var(--reads); margin: 0 5px 3px 0; }
 .legend .line.changes { border-top-color: var(--changes); }
-.legend .line.navigates { border-top-style: dashed; border-top-width: 1.5px; }
+.legend .line.navigates, .legend .line.other { border-top-style: dashed; border-top-width: 1.5px; }
 .legend .line.builds { border-top-style: dotted; border-top-width: 1.5px; }
-button { font: inherit; color: var(--vscode-button-foreground);
-  background: var(--vscode-button-background); border: none; padding: 4px 10px;
-  border-radius: 4px; cursor: pointer; }
-/* The picture and, beside it, the pane. The pane keeps to the top of the
-   viewport while the picture scrolls under it: what it describes is whatever
-   is focused, which is on screen by definition. On a panel too narrow for
-   both it becomes a sheet along the bottom, shown only while something is
-   focused, so it never covers a picture nobody asked about. */
-#wrap { display: flex; gap: 24px; align-items: flex-start; }
-#board { flex: 0 0 auto; }
-#pane { position: sticky; top: 16px; flex: 0 0 auto; width: 300px;
-  box-sizing: border-box; font-size: 12px; max-height: calc(100vh - 32px);
-  overflow: auto; border: 1px solid var(--vscode-panel-border); border-radius: 6px;
-  padding: 10px 12px; background: var(--vscode-editorWidget-background); }
-@media (max-width: 1000px) {
-  #pane { position: fixed; left: 16px; right: 16px; bottom: 0; top: auto; width: auto;
-    max-height: 40vh; border-radius: 6px 6px 0 0; z-index: 2; }
-  #pane.idle { display: none; }
+
+/* *State*: one row in the middle and its neighbours either side. The sides share
+   what the card leaves, so a long name in one takes nothing from the other.
+   The card keeps to the top: choosing a thing on it changes what is around it, and
+   a card centred on that would move out from under the pointer. */
+.around { position: relative; display: grid; align-items: center; max-width: 1180px; margin: 0 auto;
+  grid-template-columns: minmax(0, 1fr) minmax(230px, 1.15fr) minmax(0, 1fr);
+  column-gap: clamp(40px, 7vw, 96px); }
+.around.tall { align-items: start; }
+.side { display: flex; flex-direction: column; position: relative; z-index: 1; }
+.side h2:not(:first-child) { margin-top: 18px; }
+.side .rows > li + li { margin-top: 6px; }
+.near, .middle, .stop { border: 1px solid var(--vscode-panel-border); border-radius: 6px;
+  background: var(--vscode-editorWidget-background); }
+.near { width: 100%; display: grid; grid-template-columns: 8px minmax(0, 1fr); column-gap: 9px;
+  align-items: center; padding: 6px 10px; }
+.near .name { font-weight: 600; }
+.near .sub { grid-column: 2; }
+.near:hover, .stop:hover { border-color: var(--kind); }
+.middle { align-self: start; position: relative; z-index: 1; border-color: var(--kind); padding: 12px 14px; min-width: 0; }
+.middle .head:not(:last-child) { margin-bottom: 12px; }
+.middle .head header { display: flex; align-items: center; gap: 9px; }
+.middle .head h1 { flex: 1; }
+.middle .head .sub { margin: 2px 0 0 17px; overflow-wrap: anywhere; }
+.middle h2:not(:first-child) { margin-top: 14px; margin-bottom: 4px; }
+.item { width: 100%; display: grid; grid-template-columns: 14px minmax(0, 1fr) fit-content(45%);
+  align-items: baseline; column-gap: 8px; padding: 3px 6px; border-radius: 4px; }
+.item:hover { background: var(--vscode-list-hoverBackground); }
+/* In a list of names, one goes to the next line whole while it fits a line. */
+.whole { display: inline-block; max-width: 100%; }
+svg.icon { position: static; flex: none; width: 14px; height: 14px; vertical-align: -2px; fill: none;
+  stroke: var(--reads); stroke-width: 1.3; stroke-linejoin: round; stroke-linecap: round; }
+svg.icon.action { stroke: var(--changes); }
+.item .icon { align-self: start; margin-top: 2px; }
+.item .note { font-size: 12px; text-align: right;
+  color: var(--vscode-descriptionForeground); }
+.item[aria-pressed=true] { background: var(--vscode-list-inactiveSelectionBackground);
+  box-shadow: inset 2px 0 0 var(--kind); }
+.around .near, .around .item, .strand, .stop, .hop { transition: opacity .12s ease; }
+.around.focusing .near:not(.lit), .around.focusing .item:not(.lit) { opacity: .4; }
+.strand { fill: none; stroke: var(--reads); stroke-width: 1.5; }
+.strand.changes { stroke: var(--changes); }
+.strand.restores { stroke: var(--persistor); }
+.strand.other { stroke-dasharray: 4 3; }
+.around.focusing .strand:not(.lit) { opacity: .15; }
+.strand.lit { stroke-width: 2.5; }
+/* Too narrow for three columns: the row first, then what is around it, and no
+   lines, which would have nowhere to run. */
+@media (max-width: 680px) {
+  .around, .around.tall { grid-template-columns: minmax(0, 1fr); row-gap: 20px; }
+  .around .middle { order: -1; }
+  .around > .lines { display: none; }
+  .legend { display: none; }
+  .tabs button { padding: 4px 8px; }
 }
-#pane .hint { opacity: .5; font-style: italic; }
-#pane h3 { margin: 0 0 2px; font-size: 13px; cursor: pointer; }
-#pane h3:hover { text-decoration: underline; }
-#pane .kind { opacity: .7; margin-bottom: 6px; }
-#pane h4 { margin: 10px 0 4px; font-size: 11px; text-transform: uppercase;
-  letter-spacing: .05em; opacity: .7; }
-#pane h4.changes { color: var(--changes); opacity: 1; }
-#pane ul { list-style: none; margin: 0; padding: 0; }
-#pane li { padding: 2px 0; }
-/* The row across, and under it what the line carries: each name opens its
-   own thing, so each is its own hover. */
-#pane li .far { cursor: pointer; }
-/* Each item wraps as one while it fits the pane, and breaks inside itself
-   only when it is wider than the pane. It carries its own separator, so a
-   line breaks after a dot and never opens with one. */
-#pane li .whats { padding-left: 10px; opacity: .85; line-height: 1.5;
-  display: flex; flex-wrap: wrap; column-gap: .35em; }
-#pane li .item { min-width: 0; overflow-wrap: anywhere; }
-#pane li .item:not(:last-child)::after { content: ' ·'; opacity: .5; }
-#pane li .what { cursor: pointer; }
-#pane li .far:hover, #pane li .what:hover { text-decoration: underline; }
-#pane li .via { opacity: .6; font-family: var(--vscode-editor-font-family); }
+
+/* *Navigation*: screens in columns, a hop further each. A wide app scrolls here,
+   not the page. */
+#navigation .scroll { overflow-x: auto; padding: 4px 0 12px; }
+.stops { position: relative; display: flex; align-items: center; gap: 72px; width: max-content;
+  min-width: 100%; justify-content: safe center; padding: 0 60px; }
+.layer { display: flex; flex-direction: column; gap: 14px; position: relative; z-index: 1; }
+.stop { display: grid; grid-template-columns: 8px minmax(0, 1fr); column-gap: 9px; align-items: center; align-content: start;
+  width: 220px; padding: 8px 10px; }
+.stop .name { font-weight: 600; }
+.stop .path, .stop > .sub { grid-column: 2; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.stop .path { font-family: var(--vscode-editor-font-family); }
+.stop.at { border-color: var(--kind); box-shadow: 0 0 0 1px var(--kind); }
+.focusing .stops .stop:not(.lit) { opacity: .45; }
+.hop { fill: none; stroke: var(--vscode-foreground); stroke-width: 1.5; opacity: .5; }
+.hop.back { stroke-dasharray: 4 3; }
+.focusing .hop:not(.lit) { opacity: .12; }
+.hop.lit { opacity: 1; stroke: var(--page); }
+#navigation > h2 { margin-top: 20px; margin-bottom: 2px; }
+#navigation > .hint, #flow > .hint { margin: 0 0 10px; }
+.loose { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 10px; max-width: 1180px; margin-bottom: 20px; }
+.loose .stop { width: 100%; }
+
+/* *Flow*: what a user does on the left, what comes of it on the right. */
+#flow { max-width: 1000px; margin: 0 auto; }
+#flow .head { margin-bottom: 18px; }
+#flow .head .sub { margin: 2px 0 0; }
+#flow > h2 { margin: 22px 0 6px; }
+.case { display: grid; grid-template-columns: minmax(120px, 240px) minmax(0, 1fr); gap: 4px 20px;
+  padding: 8px 0; border-top: 1px solid var(--vscode-panel-border); }
+.trigger { font-weight: 600; overflow-wrap: anywhere; }
+.step { overflow-wrap: anywhere; line-height: 1.5; }
+.step + .step { margin-top: 4px; }
+.step > .icon { margin-right: 6px; }
+.step > .name { font-weight: 600; }
+.step > .sub { margin-left: 8px; }
+.step > .when { display: block; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.step > .writes { display: block; margin-left: 20px; font-size: 12px; color: var(--vscode-descriptionForeground); }
+.step .steps { margin: 4px 0 4px 6px; padding-left: 14px; border-left: 1px solid var(--vscode-panel-border); }
+#flow > .link { margin-top: 16px; }
+@media (max-width: 560px) { .case { grid-template-columns: minmax(0, 1fr); } }
+
+/* *All*: the two columns with every row. */
+#every { overflow-x: auto; }
 /* The side padding is the channel: an edge joining two nodes of one column
    leaves and re-enters on that column's outer side, and needs room to do it.
    Both it and the gap give way on a narrow panel — the columns do not, they
    are sized to their content and hold it; what is left over is what the
-   lines get, and past that the page scrolls sideways rather than squeezing a
-   name onto two lines. */
-#board { position: relative; display: flex; align-items: flex-start;
+   lines get, and past that the picture scrolls sideways. */
+#board { position: relative; width: max-content; margin: 0 auto; display: flex; align-items: flex-start;
   gap: clamp(48px, 9vw, 120px); padding: 0 clamp(28px, 5vw, 70px); }
 /* The lines sit under the rows and take no pointer, except along their own
    stroke: a line in the gap can be hovered for what it carries, and a line
@@ -88,26 +233,22 @@ path.wire { pointer-events: stroke; }
 .rows.placed > .node { position: absolute; left: 0; right: 0; margin: 0; }
 .node { box-sizing: border-box; border-radius: 6px; padding: 6px 10px;
   margin-bottom: 10px; border: 1px solid var(--vscode-panel-border);
-  border-left-width: 3px; background: var(--vscode-editorWidget-background); }
+  border-left: 3px solid var(--kind); background: var(--vscode-editorWidget-background); }
 /* The kind, as a coloured edge: the column mixes screens, regions, services
    and the persistor, and the subtitle says which — this lets the eye sort
    them without reading. */
-.node.k-page { border-left-color: var(--page); }
-.node.k-consumer { border-left-color: var(--consumer); }
-.node.k-service { border-left-color: var(--service); }
-.node.k-persistor { border-left-color: var(--persistor); }
-.node.k-substate { border-left-color: var(--substate); }
-/* One line each, and the column is measured to hold them (see fit()): a
-   class name broken across two lines reads as two names. */
-.node .t { font-weight: 600; cursor: pointer; white-space: nowrap; }
+/* One line each while the column is measured to hold them (see fit()); a name
+   past the widest it goes takes a second. */
+.node { cursor: pointer; }
+.node .t { font-weight: 600; }
 .node .t:hover { text-decoration: underline; }
-.node .s { opacity: .7; font-size: 12px; white-space: nowrap; }
+.node .s { opacity: .7; font-size: 12px; }
 .owned, .regions { margin-top: 4px; font-size: 12px; }
 .owned .count, .regions { cursor: pointer; opacity: .8; user-select: none;
   white-space: nowrap; }
 .owned ul { list-style: none; margin: 4px 0 0; padding: 0 0 0 10px;
   border-left: 1px solid var(--vscode-panel-border); }
-.owned li { padding: 1px 0; cursor: pointer; white-space: nowrap; }
+.owned li { padding: 1px 0; overflow-wrap: anywhere; }
 .owned li:hover { text-decoration: underline; }
 /* What a row builds sits inside it, indented: the composition reads as
    containment, which is what it is. The last built row keeps no bottom margin,
@@ -116,7 +257,6 @@ path.wire { pointer-events: stroke; }
 .built { margin: 8px 0 0 14px; }
 .built > .node:last-child { margin-bottom: 0; }
 .node.folded > .built { display: none; }
-.empty { opacity: .6; font-style: italic; }
 /* Focus and context: hovering a row dims everything not attached to it. The
    crossings that remain stop mattering when one row's relations can be read on
    their own. A transition, so the picture settles rather than flickering as the
@@ -127,9 +267,6 @@ path.wire { pointer-events: stroke; }
 #board.focusing .node:not(.lit) > .head,
 #board.focusing path.wire:not(.lit) { opacity: .12; }
 #board.focusing path.wire.lit { stroke-width: 2; }
-/* A pinned row holds the focus after the pointer leaves, and says so. */
-.node.pinned > .head { outline: 1px solid var(--changes); outline-offset: 3px;
-  border-radius: 3px; }
 .gaps { margin-top: 20px; border: 1px solid var(--vscode-panel-border);
   border-radius: 6px; padding: 8px 12px; max-width: min(960px, 100%);
   box-sizing: border-box; }

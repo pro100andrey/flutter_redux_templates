@@ -5,7 +5,10 @@ library;
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
+import '../ast/member_access.dart';
+import 'dispatch_expression.dart';
 import 'flow_model.dart';
+import 'scope.dart';
 
 /// Every function-like declaration in a unit that a callback could be built by,
 /// keyed by name: the members of every class, and the top-level functions.
@@ -30,23 +33,6 @@ Map<String, AstNode> localFunctionBodies(CompilationUnit unit) {
     }
   }
   return out;
-}
-
-/// Reports every variable a destructuring pattern declares.
-///
-/// `for (final (i, t) in rows.indexed)` is the shape that made this necessary:
-/// both `i` and `t` are bindings, and either could shadow a method the walk
-/// would otherwise follow into.
-class _PatternVariables extends RecursiveAstVisitor<void> {
-  _PatternVariables(this.onName);
-
-  final void Function(String) onName;
-
-  @override
-  void visitDeclaredVariablePattern(DeclaredVariablePattern node) {
-    onName(node.name.lexeme);
-    super.visitDeclaredVariablePattern(node);
-  }
 }
 
 /// Collects every `dispatch*(...)` inside whatever it is pointed at, **and
@@ -99,7 +85,7 @@ class _PatternVariables extends RecursiveAstVisitor<void> {
 /// was written to close: a missing region is a map that is short, and an
 /// invented one is a map that is wrong, and only the second survives being
 /// checked against the code. So a name is followed only when nothing between it
-/// and the unit root binds it — [_boundNearby].
+/// and the unit root binds it — [boundNearby].
 class DispatchVisitor extends RecursiveAstVisitor<void> {
   DispatchVisitor([this._root, this._locals = const {}, Set<String>? visited])
     : _visited = visited ?? <String>{};
@@ -129,7 +115,7 @@ class DispatchVisitor extends RecursiveAstVisitor<void> {
   /// call site.
   void _follow(String name, AstNode at) {
     final body = _locals[name];
-    if (body == null || _boundNearby(name, at)) {
+    if (body == null || boundNearby(name, at)) {
       return;
     }
 
@@ -143,124 +129,6 @@ class DispatchVisitor extends RecursiveAstVisitor<void> {
     callSites.addAll(v.callSites);
   }
 
-  /// Whether [name] is bound by something between [at] and the unit root.
-  ///
-  /// Parameters, local variables, pattern variables, catch clauses, loop
-  /// variables — every binder Dart lets shadow a member with. Walking outwards
-  /// is enough because a binding that is not on this ancestor chain is not in
-  /// scope here, and a member the chain does not shadow is the one the name
-  /// means.
-  static bool _boundNearby(String name, AstNode at) {
-    for (AstNode? n = at; n != null; n = n.parent) {
-      if (_bindsIn(n, name)) {
-        return true;
-      }
-    }
-    return false;
-  }
-
-  static bool _bindsIn(AstNode node, String name) {
-    if (node is FunctionExpression) {
-      return _inParams(node.parameters, name);
-    }
-
-    if (node is MethodDeclaration) {
-      return _inParams(node.parameters, name);
-    }
-
-    if (node is FunctionDeclaration) {
-      return _inParams(node.functionExpression.parameters, name);
-    }
-
-    if (node is CatchClause) {
-      return node.exceptionParameter?.name.lexeme == name ||
-          node.stackTraceParameter?.name.lexeme == name;
-    }
-
-    if (node is Block) {
-      // A `var`/`final` anywhere in the enclosing block, not only before this
-      // point: Dart hoists local declarations over their whole block, so a name
-      // declared later still shadows the member here (and referring to it early
-      // is a compile error, not a call to the member).
-      for (final statement in node.statements) {
-        if (statement is VariableDeclarationStatement &&
-            statement.variables.variables.any((v) => v.name.lexeme == name)) {
-          return true;
-        }
-
-        if (statement is FunctionDeclarationStatement &&
-            statement.functionDeclaration.name.lexeme == name) {
-          return true;
-        }
-        // `final (reset, _) = pair;` — a destructuring declaration binds every
-        // variable in its pattern, and reads exactly like the `final reset = …`
-        // one statement up. Missing it left the walk following `reset` into a
-        // method of that name and inventing a use case for the field it was
-        // handed to, which is the failure this whole guard exists to prevent.
-        if (statement is PatternVariableDeclarationStatement &&
-            _patternBinds(statement.declaration.pattern, name)) {
-          return true;
-        }
-      }
-    }
-    // `if (label case final reset?)` and the `case` arms of a switch: the
-    // pattern's variables are in scope for the branch, and the branch is where
-    // the reference sits.
-    if (node is IfStatement) {
-      final caseClause = node.caseClause;
-      if (caseClause != null &&
-          _patternBinds(caseClause.guardedPattern.pattern, name)) {
-        return true;
-      }
-    }
-    if (node is SwitchPatternCase) {
-      return _patternBinds(node.guardedPattern.pattern, name);
-    }
-
-    if (node is SwitchExpressionCase) {
-      return _patternBinds(node.guardedPattern.pattern, name);
-    }
-
-    if (node is ForStatement) {
-      return _loopBinds(node.forLoopParts, name);
-    }
-
-    if (node is ForElement) {
-      return _loopBinds(node.forLoopParts, name);
-    }
-
-    return false;
-  }
-
-  /// Whether a `for` — statement or collection element, the two carry the same
-  /// loop parts — declares [name].
-  static bool _loopBinds(ForLoopParts parts, String name) {
-    if (parts is ForPartsWithDeclarations) {
-      return parts.variables.variables.any((v) => v.name.lexeme == name);
-    }
-
-    if (parts is ForEachPartsWithDeclaration) {
-      return parts.loopVariable.name.lexeme == name;
-    }
-
-    if (parts is ForEachPartsWithPattern) {
-      return _patternBinds(parts.pattern, name);
-    }
-
-    return false;
-  }
-
-  static bool _inParams(FormalParameterList? params, String name) =>
-      params?.parameters.any((p) => p.name?.lexeme == name) ?? false;
-
-  /// Any variable a destructuring pattern introduces —
-  /// `for (final (i, t) in …)` binds both `i` and `t`.
-  static bool _patternBinds(AstNode pattern, String name) {
-    var found = false;
-    pattern.accept(_PatternVariables((n) => found |= n == name));
-    return found;
-  }
-
   @override
   void visitMethodInvocation(MethodInvocation node) {
     final kind = DispatchKind.parse(node.methodName.name);
@@ -269,8 +137,8 @@ class DispatchVisitor extends RecursiveAstVisitor<void> {
     // a plain reference so that only something *named* like a store qualifies —
     // it keeps `whatever().dispatch(...)` out without needing to resolve types.
     final target = node.target;
-    if (kind != null && (target == null || target is SimpleIdentifier)) {
-      steps.add(_stepFrom(node, kind));
+    if (kind != null && (target == null || _isPlainReference(target))) {
+      steps.addAll(_stepsFrom(node, kind));
       callSites.add(node.offset);
     } else if (target == null) {
       // `_item(task)` — a helper on the factory, or a top-level one. Also the
@@ -291,18 +159,15 @@ class DispatchVisitor extends RecursiveAstVisitor<void> {
     // of an invocation is handled above; either side of a `.` belongs to
     // something else — the right-hand side is a member of another object, and
     // the left-hand side is that object, so `session.userName` beside a
-    // `session()` method used to be read as a call to it.
+    // `session()` method is not a call to it.
     //
     // An argument *label* needs no guard: `onTap:` is a token on the
     // [NamedArgument], not an identifier node, so it never arrives here.
     final parent = node.parent;
-    final isInvocationName =
-        parent is MethodInvocation && parent.methodName == node;
-    final isPartOfDotted =
-        (parent is PropertyAccess && parent.propertyName == node) ||
-        parent is PrefixedIdentifier ||
+    final isReceiver =
+        (parent is PrefixedIdentifier && parent.prefix == node) ||
         (parent is MethodInvocation && parent.target == node);
-    if (!isInvocationName && !isPartOfDotted) {
+    if (!isMemberName(node) && !isReceiver) {
       _follow(node.name, node);
     }
 
@@ -330,46 +195,94 @@ class DispatchVisitor extends RecursiveAstVisitor<void> {
     return at < args.length ? args[at] : null;
   }
 
-  DispatchStep _stepFrom(MethodInvocation node, DispatchKind kind) {
+  /// Whether [e] names something rather than computing it — `store`,
+  /// `widget.store`, `this`, `this.store`. What a dispatch may be called on.
+  ///
+  /// Only a bare name used to qualify, so `widget.store.dispatch(…)` in a
+  /// `State` and `this.dispatch(…)` in a factory were not dispatches at all,
+  /// and what they dispatched read as reached by nobody. A chain of names is
+  /// still a reference; a call anywhere in it is not.
+  static bool _isPlainReference(Expression e) => switch (e) {
+    SimpleIdentifier() || PrefixedIdentifier() || ThisExpression() => true,
+    PropertyAccess(target: final t?) => _isPlainReference(t),
+    _ => false,
+  };
+
+  /// One step per action the call can dispatch.
+  ///
+  /// Usually one. `dispatchAll([A(), B()])` dispatches each element, and was
+  /// read as one dispatch of a class spelled `[A(), B()]`; `dispatch(x ? D()
+  /// : E())` dispatches either, and neither was seen; `final a = F();
+  /// dispatch(a);` dispatches what the local was built from. Each of those
+  /// left real actions on the orphan list — see [actionsIn].
+  List<DispatchStep> _stepsFrom(MethodInvocation node, DispatchKind kind) {
     final arg = _actionArgumentOf(node);
-    var target = arg?.toSource() ?? '?';
+    if (arg == null) {
+      return [_stepFor(node, kind, null, null)];
+    }
+    return [
+      for (final (e, condition) in actionsIn(arg, kind, null, {}))
+        _stepFor(node, kind, e, condition),
+    ];
+  }
+
+  DispatchStep _stepFor(
+    MethodInvocation node,
+    DispatchKind kind,
+    Expression? arg,
+    String? branch,
+  ) {
+    final built = arg == null ? null : constructionOf(arg);
     String? route;
     String? routeArgs;
-
-    if (arg is MethodInvocation) {
-      if (arg.target != null) {
-        // A factory such as `GoAction.push(const LogInRoute())`.
-        target = '${arg.target!.toSource()}.${arg.methodName.name}';
-        final inner = arg.argumentList.arguments
-            .whereType<Expression>()
-            .firstOrNull;
-        if (inner != null) {
-          route = _routeTypeOf(inner);
-          if (route != null) {
-            routeArgs = _routeArgsOf(inner);
-          }
+    // A factory such as `GoAction.push(const LogInRoute())` says where it goes
+    // in its first argument.
+    if (arg is MethodInvocation && arg.target != null) {
+      final inner = arg.argumentList.arguments
+          .whereType<Expression>()
+          .firstOrNull;
+      if (inner != null) {
+        route = routeTypeOf(inner);
+        if (route != null) {
+          routeArgs = routeArgsOf(inner);
         }
-      } else {
-        // `RegistrationAction(...)` — a constructor, as far as we can tell.
-        target = arg.methodName.name;
       }
-    } else if (arg is InstanceCreationExpression) {
-      // `const ResetAction()` — the one spelling the parser *knows* is a
-      // constructor. Read as source it carried the keyword, and
-      // `const ResetAction()` is not the name of anything.
-      final type = arg.constructorName.type.name.lexeme;
-      final named = arg.constructorName.name?.name;
-      target = named == null ? type : '$type.$named';
     }
+    // A value rather than something built where it is dispatched — see
+    // [DispatchStep.opaque]. A navigation is not one: its route says where it
+    // goes, whatever built it.
+    final opaque = built == null && route == null;
 
     return DispatchStep(
       kind: kind,
-      target: target,
+      target: switch (arg) {
+        null => '?',
+        _ when opaque => arg.toSource(),
+        // Spelled off what it constructs rather than its source: `const
+        // ResetAction()` is not the name of anything, and a prefix stands in
+        // front of the class however the parser filed it.
+        _ when built != null => [
+          ?built.prefix,
+          built.className,
+          ?built.constructor,
+        ].join('.'),
+        MethodInvocation(target: final receiver?, :final methodName) =>
+          '${receiver.toSource()}.${methodName.name}',
+        MethodInvocation(:final methodName) => methodName.name,
+        _ => arg.toSource(),
+      },
+      className: built?.className,
+      constructor: built?.constructor,
+      prefix: built?.prefix,
       route: route,
       routeArgs: routeArgs,
       awaited: node.parent is AwaitExpression,
-      condition: _enclosingCondition(node),
+      condition: switch ((_enclosingCondition(node), branch)) {
+        (final outer?, final inner?) => '$outer && $inner',
+        (final outer, final inner) => outer ?? inner,
+      },
       trigger: _enclosingTrigger(node),
+      opaque: opaque,
     );
   }
 
@@ -383,35 +296,6 @@ class DispatchVisitor extends RecursiveAstVisitor<void> {
       }
     }
     return null;
-  }
-
-  /// What a route constructor was handed, source-verbatim and without the
-  /// `key:` auto_route adds to every generated route — `id: id`. Null when it
-  /// takes nothing, so a plain route reads no differently than before.
-  static String? _routeArgsOf(Expression e) {
-    final NodeList<Argument> args;
-    if (e is InstanceCreationExpression) {
-      args = e.argumentList.arguments;
-    } else if (e is MethodInvocation) {
-      args = e.argumentList.arguments;
-    } else {
-      return null;
-    }
-
-    final kept = [
-      for (final a in args)
-        if (!(a is NamedArgument && a.name.lexeme == 'key')) a.toSource(),
-    ];
-
-    return kept.isEmpty ? null : kept.join(', ');
-  }
-
-  /// `const LogInRoute()` → `LogInRoute`; anything unrecognised → null.
-  static String? _routeTypeOf(Expression e) {
-    final src = e.toSource().replaceAll('const ', '').trim();
-    final open = src.indexOf('(');
-    final name = open < 0 ? src : src.substring(0, open);
-    return name.endsWith('Route') ? name : null;
   }
 
   /// The condition of the nearest enclosing `if`, so a guarded dispatch can be

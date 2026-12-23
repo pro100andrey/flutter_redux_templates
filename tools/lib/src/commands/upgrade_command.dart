@@ -5,7 +5,8 @@ import 'package:args/command_runner.dart';
 
 import '../upgrade/upgrade.dart';
 import '../util/console.dart';
-import '../version.dart';
+import '../util/exit_codes.dart';
+import '../util/version.dart';
 
 /// Replaces the installed `frx` with the newest release.
 ///
@@ -76,9 +77,9 @@ class UpgradeCommand extends Command<int> {
           jsonEncode({'status': 'failed', 'message': e.message}),
         );
       } else {
-        console.err.writeln('frx: ${e.message}');
+        console.err.writeln('✗ ${e.message}');
       }
-      return 1;
+      return exitFailure;
     }
 
     if (json) {
@@ -88,13 +89,15 @@ class UpgradeCommand extends Command<int> {
     }
 
     // `--check` reports through the exit code as well as the text, so it can
-    // gate a command without being parsed: 0 when there is nothing to do, 1
-    // when there is. Without `--check` an upgrade is the work, not the news,
-    // and a successful one exits 0.
+    // gate a command without being parsed: 0 when there is nothing to do,
+    // [exitFound] when there is. Without `--check` an upgrade is the work, not
+    // the news, and a successful one exits 0. A refusal or a failure is
+    // [exitFailure] either way, so "an update is available" is never confused
+    // with "could not find out".
     if (check && result.status == .available) {
-      return 1;
+      return exitFound;
     }
-    return result.status == .refused ? 1 : 0;
+    return result.status == .refused ? exitFailure : 0;
   }
 
   void _report(UpgradeResult result) {
@@ -112,7 +115,9 @@ class UpgradeCommand extends Command<int> {
       case .upgraded:
         console.out.writeln('frx ${result.from} → ${result.to}');
       case .refused:
-        console.err.writeln('frx: ${result.message}');
+        // The mark the central handler gives every other refusal, with the
+        // exit code that goes with it.
+        console.err.writeln('✗ ${result.message}');
     }
   }
 }

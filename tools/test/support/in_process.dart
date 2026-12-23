@@ -23,35 +23,29 @@ typedef Ran = ({int exitCode, String stdout, String stderr});
 ///  * anything a command shells out for — `dart format`, `build_runner`,
 ///    `dart fix` — writes to the real streams from another process, so a plan
 ///    that ends in one is asserted up to the point it spawns;
-///  * `Directory.current`, which a zone cannot redirect. Commands that resolve
-///    by cwd rather than `--root` (`__complete`) still need `runFrxIn`.
-///
-/// [input] stands in for standard input: what `frx batch -` reads whole, and
-/// what `frx new` reads a line at a time.
+///  * `Directory.current`, which a zone cannot redirect.
 Future<Ran> runInProcess(
   Fixture fixture,
-  List<String> args, {
-  String? input,
-}) async {
-  final captured = CapturedConsole(input: input);
-  final full = [
-    ...args,
-    if (!args.contains('--root')) ...['--root', fixture.root.path],
-  ];
-  // `withConsole` is synchronous in its return; the body's future is awaited
-  // outside it, but the zone the future was *created* in is the one its
-  // continuations run in, so the capture survives every await inside.
-  final code = await withConsole(captured, () => FrxRunner().runFrx(full));
-  return (exitCode: code, stdout: captured.output, stderr: captured.errors);
-}
+  List<String> args,
+) => runInProcessBare([
+  ...args,
+  if (!args.contains('--root')) ...['--root', fixture.root.path],
+]);
 
 /// Runs `frx <args>` in-process against a root that is not a [Fixture] — the
 /// real monorepo, for the read-only commands.
-Future<Ran> runInProcessAt(String root, List<String> args) async {
+Future<Ran> runInProcessAt(String root, List<String> args) =>
+    runInProcessBare([...args, '--root', root]);
+
+/// Runs `frx <args>` in-process exactly as given, with no `--root` added.
+///
+/// For the commands that take none: `create`, which makes the repository the
+/// others act on.
+Future<Ran> runInProcessBare(List<String> args) async {
   final captured = CapturedConsole();
-  final code = await withConsole(
-    captured,
-    () => FrxRunner().runFrx([...args, '--root', root]),
-  );
+  // `withConsole` is synchronous in its return; the body's future is awaited
+  // outside it, but the zone the future was *created* in is the one its
+  // continuations run in, so the capture survives every await inside.
+  final code = await withConsole(captured, () => FrxRunner().runFrx(args));
   return (exitCode: code, stdout: captured.output, stderr: captured.errors);
 }

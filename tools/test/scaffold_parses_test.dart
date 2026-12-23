@@ -1,4 +1,8 @@
+import 'dart:io';
+
 import 'package:test/test.dart';
+import 'package:tools/src/model/page_artifact.dart';
+import 'package:tools/src/model/substate_artifact.dart';
 import 'package:tools/src/scaffold/page_scaffold.dart';
 import 'package:tools/src/scaffold/substate_scaffold.dart';
 import 'package:tools/src/scaffold/tabs_scaffold.dart';
@@ -14,19 +18,24 @@ import 'support/parses.dart';
 /// path returning before the format step.
 void main() {
   final name = Casing.parse('user_profile');
+  final page = PageArtifact(name);
+  final redux = Directory('/repo/business/lib/redux');
+  PageArtifact tab(String n) => PageArtifact(Casing.parse(n));
+  SubstateScaffold substate(String n, SubstateKind kind) =>
+      SubstateScaffold(SubstateArtifact.parse(n), kind: kind);
 
   group('PageScaffold', () {
     test('emits a page that parses', () {
-      expectParses(PageScaffold(name).page());
+      expectParses(PageScaffold(page).page());
     });
 
     test('emits a connector that parses', () {
-      expectParses(PageScaffold(name).connector());
+      expectParses(PageScaffold(page).connector());
     });
 
     test('route params reach both halves and still parse', () {
       final scaffold = PageScaffold(
-        name,
+        page,
         params: [(name: 'id', type: 'int'), (name: 'tab', type: 'String?')],
       );
       expectParses(scaffold.page());
@@ -37,24 +46,21 @@ void main() {
 
   group('TabsScaffold', () {
     test('emits a shell that parses', () {
-      final out = TabsScaffold(name, [
-        Casing.parse('feed'),
-        Casing.parse('settings'),
-      ]).shell();
+      final out = TabsScaffold(page, [tab('feed'), tab('settings')]).source();
       expectParses(out);
       expect(out, contains('FeedRoute()'));
     });
 
     test('a single tab parses too', () {
       // A one-element list is where the comma-safe class of bug shows up.
-      expectParses(TabsScaffold(name, [Casing.parse('feed')]).shell());
+      expectParses(TabsScaffold(page, [tab('feed')]).source());
     });
   });
 
   group('SubstateScaffold', () {
     for (final kind in SubstateKind.values) {
       test('every file of a ${kind.name} substate parses', () {
-        final files = SubstateScaffold(name, kind: kind).files();
+        final files = substate('user_profile', kind).files(redux);
         expect(files, isNotEmpty);
         files.forEach((path, source) => expectParses(source, reason: path));
       });
@@ -63,20 +69,20 @@ void main() {
         // `Action` mixes in `Selectors`, so a public `items` field on
         // `AddItemsAction` overrode `Selectors.items` and the analyzer refused
         // it. A leading underscore is not a name a substate can have.
-        final source = SubstateScaffold(
-          Casing.parse('items'),
-          kind: SubstateKind.table,
-        ).files().entries.firstWhere((e) => e.key.contains('add_')).value;
+        final source = substate(
+          'items',
+          SubstateKind.table,
+        ).files(redux).entries.firstWhere((e) => e.key.contains('add_')).value;
 
         expect(source, contains('final IList<Object> _items;'));
         expect(source, isNot(contains('this.items')));
       });
 
       test('a table reducer reads through the facade', () {
-        final source = SubstateScaffold(
-          Casing.parse('tasks'),
-          kind: SubstateKind.table,
-        ).files().entries.firstWhere((e) => e.key.contains('add_')).value;
+        final source = substate(
+          'tasks',
+          SubstateKind.table,
+        ).files(redux).entries.firstWhere((e) => e.key.contains('add_')).value;
 
         expect(source, contains('tasks.table.addAll(byId)'));
         expect(
@@ -87,14 +93,17 @@ void main() {
       });
 
       test('unless the substate name is one the reducer already binds', () {
-        // `byId` is the reducer's own local and `state` comes from the base
-        // class; a substate named for either shadows the facade getter, and
-        // `byId.table` would resolve to the local `IMap` rather than the slice.
-        for (final taken in const ['byId', 'state']) {
-          final source = SubstateScaffold(
-            Casing.parse(taken),
-            kind: SubstateKind.table,
-          ).files().entries.firstWhere((e) => e.key.contains('add_')).value;
+        // `byId` and `updated` are the reducer's own locals and `state` comes
+        // from the base class; a substate named for any of them shadows the
+        // facade getter, and `byId.table` would resolve to the local `IMap`
+        // rather than the slice — `final updated = updated.table…` reads the
+        // local before it is declared.
+        for (final taken in const ['byId', 'updated', 'state']) {
+          final source = substate(taken, SubstateKind.table)
+              .files(redux)
+              .entries
+              .firstWhere((e) => e.key.contains('add_'))
+              .value;
 
           expect(
             source,
@@ -107,10 +116,10 @@ void main() {
       });
 
       test('the ${kind.name} selector block parses once wrapped', () {
-        // `selectorBlock()` is the one raw string inside the code_builder
-        // scaffolder — `dart_style` never sees it, so nothing else would catch
-        // a malformed getter here until `selectors.dart` failed to compile.
-        final block = SubstateScaffold(name, kind: kind).selectorBlock().block;
+        // `selectorBlock()` is spliced into `selectors.dart` rather than
+        // written as a file of its own, so nothing else would catch a
+        // malformed getter here until `selectors.dart` failed to compile.
+        final block = substate('user_profile', kind).selectorBlock().block;
         expectParses(block, reason: '${kind.name} selector block');
       });
     }

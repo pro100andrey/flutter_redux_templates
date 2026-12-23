@@ -1,4 +1,8 @@
+// `Wait`; why it stays is in business/lib/redux/common/action.dart.
+// ignore_for_file: deprecated_member_use
+
 import 'package:async_redux/async_redux.dart';
+import 'package:flutter/widgets.dart';
 import 'package:logging/logging.dart';
 import 'package:storage/storage.dart';
 
@@ -52,7 +56,7 @@ Future<Store<AppState>> createStore(
   await settings.setupStorage(dbFile: 'settings.db');
 
   final persistor = AppPersistor(settings);
-  final initialState = await persistor.readState() ?? AppState.initial();
+  final initialState = await restoreState(persistor);
 
   return newStore(
     environment: environment,
@@ -62,6 +66,62 @@ Future<Store<AppState>> createStore(
     userErrorWrapper: onError,
   );
 }
+
+/// The state the store starts from: what [persistor] saved, or
+/// `AppState.initial()` when nothing was saved — or when reading it failed.
+///
+/// The failure branch is the reason this is a function of its own. The read
+/// runs before `runApp`, so an exception from it escaped `runEnv` and the user
+/// got a blank window, on this launch and on every one after it, with nothing
+/// to tap. [AppPersistor.readState] already falls back key by key on a value it
+/// does not accept; this is the net under whatever it cannot anticipate — a
+/// corrupt database file, a storage that throws. What was saved is deleted,
+/// because a state that failed to load once fails the same way next time.
+///
+/// Losing the saved theme, language and session is the price, and it is the
+/// right one: the alternative is an app that cannot be opened.
+Future<AppState> restoreState(Persistor<AppState> persistor) async {
+  try {
+    return await persistor.readState() ?? AppState.initial();
+  } on Object catch (error, stackTrace) {
+    _bootLogger.severe(
+      'Persisted state unreadable; starting from AppState.initial()',
+      error,
+      stackTrace,
+    );
+    try {
+      await persistor.deleteState();
+    } on Object catch (error) {
+      _bootLogger.severe('Could not delete the unreadable state', error);
+    }
+    return AppState.initial();
+  }
+}
+
+final _bootLogger = Logger('Boot');
+
+/// Saves the state as the app leaves the screen, and holds further saves until
+/// it is back.
+///
+/// The persistor writes at most once a second, and a process that is killed in
+/// the background — swiped away, reclaimed by the OS — never runs the write it
+/// was waiting to make: whatever changed in the last second before the app was
+/// hidden was lost. `onHide` is the callback every platform reaches on the way
+/// out (`paused` and `detached` come after it on mobile; a minimised desktop
+/// window stops at it), so that is where the store flushes.
+/// [Store.persistAndPausePersistor] writes at once, ignoring the throttle, and
+/// then holds; `onShow` hands back to [Store.resumePersistor], which saves
+/// whatever changed in between. `onDetach` flushes again for an engine torn
+/// down without being hidden first — a second call with nothing new is a no-op.
+///
+/// Returns the listener so its owner can [AppLifecycleListener.dispose] it;
+/// `run_env` keeps it for the life of the process.
+AppLifecycleListener persistAcrossLifecycle(Store<AppState> store) =>
+    AppLifecycleListener(
+      onHide: store.persistAndPausePersistor,
+      onDetach: store.persistAndPausePersistor,
+      onShow: store.resumePersistor,
+    );
 
 void _waitReducer(
   dynamic state,

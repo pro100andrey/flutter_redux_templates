@@ -1,4 +1,5 @@
 import 'package:test/test.dart';
+import 'package:tools/src/model/widget_artifact.dart';
 import 'package:tools/src/scaffold/widget_scaffold.dart';
 import 'package:tools/src/util/casing.dart';
 
@@ -9,7 +10,7 @@ import 'support/parses.dart';
 /// both files are valid Dart.
 void main() {
   WidgetScaffold make(String name, WidgetKind kind, {String dir = 'inputs'}) =>
-      WidgetScaffold(name: Casing.parse(name), kind: kind, dir: dir);
+      WidgetScaffold(WidgetArtifact(Casing.parse(name), kind), dir: dir);
 
   group('naming', () {
     test('a kind adds its own suffix', () {
@@ -44,6 +45,25 @@ void main() {
       expect(
         make('pin_field', WidgetKind.field).fileName,
         'pin_form_field.dart',
+      );
+    });
+
+    test('class and file keep every word the name has', () {
+      // Built as a Pascal string and parsed back, a one-letter or a digit word
+      // fused with its neighbour: `XAxisLabel` read back as `xaxis_label`,
+      // `Step2Form` as `step2_form` — neither the file `add-model` writes for
+      // the same name, and a basename `remove` turned into a class that does
+      // not exist.
+      expect(make('x_axis_label', WidgetKind.view).className, 'XAxisLabel');
+      expect(
+        make('x_axis_label', WidgetKind.view).fileName,
+        'x_axis_label.dart',
+      );
+      expect(make('step_2_form', WidgetKind.view).className, 'Step2Form');
+      expect(make('step_2_form', WidgetKind.view).fileName, 'step_2_form.dart');
+      expect(
+        make('x_axis_field', WidgetKind.field).fileName,
+        'x_axis_form_field.dart',
       );
     });
   });

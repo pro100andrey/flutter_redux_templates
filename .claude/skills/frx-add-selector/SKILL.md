@@ -28,10 +28,8 @@ one is a field access, and all of them live in a single file,
 
 ```dart
 extension type SelectLogin(AppState _state) {
-  /// Returns email value
   String? get email => _state.login.email;
 
-  /// Returns password value
   String? get password => _state.login.password;
 }
 ```
@@ -58,8 +56,8 @@ extension SelectComposites on Selectors {
 
 That works because `Selectors` has every slice in scope. A `SelectX` does not
 reach its siblings, and in the whole template not one of them tried to. Write
-one only for a reader that exists: `frx graph` lists a selector nothing reads
-under "nothing reaches", and the template shipped one there for months.
+one only for a reader that exists: a selector nothing reads compiles, passes the
+audit, and the template shipped one for months.
 
 `doctor` reports a selector declared anywhere but the facade
 (`selector-outside-facade`), so the file is the convention, not a habit.
@@ -67,10 +65,11 @@ under "nothing reaches", and the template shipped one there for months.
 ## Before you run it
 
 - `--expr` is the getter body and defaults to reading the state field of
-  the same name; `--type` tightens the return type from `Object?`. No
-  codegen — selectors are hand code.
-- A selector nothing reads is reported by the graph as a fact, not a
-  defect: in a template it can be API for whoever builds on it.
+  the same name; `--type` tightens the return type from `Object?`; `--doc`
+  puts a comment above it. No codegen — selectors are hand code.
+- A selector the graph found no reader of is not a defect: the graph misses
+  some readers, and in a template a selector can be API for whoever builds
+  on it.
 
 ## Flags
 
@@ -85,13 +84,15 @@ under "nothing reaches", and the template shipped one there for months.
 -t, --type           The getter return type. Tighten it from the default.
                      (defaults to "Object?")
 -e, --expr           The getter body expression. Defaults to reading the state field of the same name (`_state.<substate>.<name>`).
+    --doc            What the getter answers, in words: written as a `///` comment above it. None is written without it.
 ```
 
-Every writing command takes `--dry-run` (plan only), `--json` (the changeset as
-data), and `--force`. A non-zero exit means none of it landed.
+`--dry-run` prints the plan and keeps nothing; `--json` prints the
+changeset as data, its `warnings` being what the human report marks ⚠. A
+non-zero exit means none of it landed.
 
 ## After
 
 `frx doctor`, then `dart analyze`. When the feature is finished and before the
-next one starts, `frx graph` — it is the only one that names code nothing
-reaches.
+next one starts, `frx graph` — it lists what it found no use of. Search for a
+name before removing it: the list includes live code.

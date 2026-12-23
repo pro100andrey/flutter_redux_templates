@@ -2,6 +2,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:tools/src/engine/apply.dart';
 import 'package:tools/src/engine/changeset.dart';
 
 /// The planned-edits value every mutating command hands to [apply], and the
@@ -16,67 +17,6 @@ void main() {
   File file(String rel) => File(at(rel));
   Changeset applied(Changeset plan) => plan;
 
-  group('describe', () {
-    test('tells create from overwrite by looking at the disk', () {
-      file('there.dart').writeAsStringSync('old');
-      final plan = Changeset([
-        WriteFile(at('fresh.dart'), 'a'),
-        WriteFile(at('there.dart'), 'b'),
-      ]);
-      final out = plan.describe(from: dir.path);
-      expect(out, contains('create  fresh.dart'));
-      expect(out, contains('overwrite  there.dart'));
-    });
-
-    test('names every kind of change', () {
-      final plan = Changeset([
-        WriteFile(at('a.dart'), 'a'),
-        EditFile(at('b.dart'), before: 'x', after: 'y'),
-        DeleteFile(at('c.dart')),
-        DeleteDirectory(at('sub')),
-        MoveFile(from: at('d.dart'), path: at('e.dart')),
-      ]);
-      final out = plan.describe(from: dir.path);
-      expect(out, contains('create  a.dart'));
-      expect(out, contains('edit  b.dart'));
-      expect(out, contains('delete  c.dart'));
-      expect(out, contains('delete  sub${p.separator}'));
-      expect(out, contains('move  d.dart → e.dart'));
-    });
-  });
-
-  group('diff', () {
-    test('a new file diffs against nothing', () {
-      final plan = Changeset([WriteFile(at('a.dart'), 'hello\n')]);
-      final out = plan.diff(from: dir.path);
-      expect(out, contains('+++ b/a.dart'));
-      expect(out, contains('+hello'));
-    });
-
-    test('an edit diffs against the before it carries, not the disk', () {
-      // The file on disk is deliberately a third value: a command computes the
-      // edit up front, and a later change in the same set may already have
-      // rewritten the file by the time the diff is printed.
-      file('a.dart').writeAsStringSync('on disk\n');
-      final plan = Changeset([
-        EditFile(at('a.dart'), before: 'was\n', after: 'now\n'),
-      ]);
-      final out = plan.diff(from: dir.path);
-      expect(out, contains('-was'));
-      expect(out, contains('+now'));
-      expect(out, isNot(contains('on disk')));
-    });
-
-    test('deletes and moves contribute no text', () {
-      final plan = Changeset([
-        DeleteFile(at('a.dart')),
-        DeleteDirectory(at('sub')),
-        MoveFile(from: at('b.dart'), path: at('c.dart')),
-      ]);
-      expect(plan.diff(from: dir.path), isEmpty);
-    });
-  });
-
   group('collisions', () {
     test('an existing write target collides', () {
       file('there.dart').writeAsStringSync('old');
@@ -84,7 +24,33 @@ void main() {
         WriteFile(at('there.dart'), 'new'),
         WriteFile(at('fresh.dart'), 'new'),
       ]);
-      expect(plan.collisions, [at('there.dart')]);
+      expect(plan.collisions, [(path: at('there.dart'), missing: false)]);
+    });
+
+    test('a move onto a file that exists collides', () {
+      // `renameSync` replaces its destination without a word, so a move onto
+      // an unwired file of the same name would have deleted it.
+      file('from.dart').writeAsStringSync('mine');
+      file('to.dart').writeAsStringSync('theirs');
+      final plan = Changeset([
+        MoveFile(from: at('from.dart'), path: at('to.dart')),
+      ]);
+      expect(plan.collisions, [(path: at('to.dart'), missing: false)]);
+    });
+
+    test('a move of a file that is not there collides', () {
+      final plan = Changeset([
+        MoveFile(from: at('gone.dart'), path: at('to.dart')),
+      ]);
+      expect(plan.collisions, [(path: at('gone.dart'), missing: true)]);
+    });
+
+    test('a move into free space does not', () {
+      file('from.dart').writeAsStringSync('mine');
+      final plan = Changeset([
+        MoveFile(from: at('from.dart'), path: at('deep/to.dart')),
+      ]);
+      expect(plan.collisions, isEmpty);
     });
 
     test('an edit of an existing file does not', () {
@@ -121,6 +87,27 @@ void main() {
       expect(file('sub/stale.dart').existsSync(), isFalse);
     });
 
+    test('an edit keeps the line endings of the file it edits', () async {
+      // Every editor splices with `\n`; into a CRLF file, with `--no-format`,
+      // that wrote mixed endings.
+      const before = "import 'a.dart';\r\n\r\nclass A {}\r\n";
+      const after = "import 'a.dart';\nimport 'b.dart';\r\n\r\nclass A {}\r\n";
+      file('crlf.dart').writeAsStringSync(before);
+      file('lf.dart').writeAsStringSync('x\n');
+      await apply(
+        Changeset([
+          EditFile(at('crlf.dart'), before: before, after: after),
+          EditFile(at('lf.dart'), before: 'x\n', after: 'x\ny\n'),
+        ]),
+        format: false,
+      );
+      expect(
+        file('crlf.dart').readAsStringSync(),
+        "import 'a.dart';\r\nimport 'b.dart';\r\n\r\nclass A {}\r\n",
+      );
+      expect(file('lf.dart').readAsStringSync(), 'x\ny\n');
+    });
+
     test('an edit replaces contents in place', () async {
       file('a.dart').writeAsStringSync('was');
       await apply(
@@ -139,6 +126,23 @@ void main() {
       expect(file('a.dart').existsSync(), isFalse);
       expect(file('deep/b.dart').readAsStringSync(), 'body');
       expect(out.written, [at('deep/b.dart')]);
+    });
+
+    test('a file edited and then moved is reported where it is', () {
+      // `rename` does both to one file. Still listed under the old path, it
+      // was read there by the formatter: on Windows, where the edit and the
+      // move spelled that path differently, the run crashed over files it had
+      // already written.
+      file('a.dart').writeAsStringSync('was');
+      final transaction = commit(
+        Changeset([
+          EditFile(at('a.dart'), before: 'was', after: 'now'),
+          MoveFile(from: '${dir.path}//a.dart', path: at('b.dart')),
+        ]),
+      );
+      expect(transaction.written, [at('b.dart')]);
+      expect(transaction.edited, {at('b.dart'): 'was'});
+      expect(file('b.dart').readAsStringSync(), 'now');
     });
 
     test('deleting what is not there is not an error', () async {

@@ -3,22 +3,24 @@
 // Every `--json` read and every parse of frx's create/overwrite plan lives here,
 // so the CLI's contract (command names, JSON shapes, plan format) is encoded in
 // exactly one place. The tree, the map, the doctor diagnostics, the F2 rename
-// and the substate pickers all read through these helpers instead of each
-// re-spawning frx and re-parsing its output.
-import * as path from 'path';
-
-import type { FixId } from './generated/contract';
+// and the pickers all read through these helpers instead of each re-spawning
+// frx and re-parsing its output.
+import type { ChangeOp, EdgeKind, FixId, NodeKind } from './generated/contract';
 import * as frx from './frx';
 import type { Invocation } from './frx';
+import type { Flow, Routes } from './page/picture';
 
 /**
  * One change of a writing command's `--json` changeset.
  *
  * An open shape on purpose: the format's compatibility rule is additive-only with
  * no version number, and a consumer must ignore fields it does not recognise.
+ * `op` is typed by the operations this build was generated against; a newer CLI
+ * may name one it has not heard of, which is why every reader of it falls back
+ * to the name.
  */
 export interface PlanChange {
-  op: 'create' | 'overwrite' | 'edit' | 'delete' | 'delete-directory' | 'move';
+  op: ChangeOp;
   /** Absolute path the operation is about — a move's destination. */
   path: string;
   /** A move's source. */
@@ -31,20 +33,30 @@ export interface PlanChange {
  * A writing command's machine result: the changeset, plus whether it happened.
  *
  * One shape in two states — `applied: false` is a plan, `true` is what was done.
- * The extension only ever reads the planned state, since it previews before
- * applying.
+ * A rename or a removal reads the plan first and shows it; a scaffolder reads
+ * only what was done, for the file to open.
  */
 export interface WritePlan {
   command: string;
   applied: boolean;
   changes: PlanChange[];
+  /**
+   * The build_runner step, on a command that has one — whether it ran here,
+   * or was handed to a running watch (see `write_report.dart`).
+   */
+  build?: { package: string; command: string; ran: boolean; handedToWatch: boolean };
+  /**
+   * What the CLI warned about — a field already present and skipped, a tab
+   * shell's children left in place. In machine mode its narration is not
+   * printed, so this is the only place a warning arrives.
+   */
+  warnings?: string[];
 }
 
 /**
  * Parse a writing command's `--json` output.
  *
- * Null when the output is not a changeset — a failed run, or an frx too old to
- * emit one. The caller falls back to reporting the CLI's own message.
+ * Null when the output is not a changeset — a failed run. The caller falls back to reporting the CLI's own message.
  */
 export function parseWritePlan(stdout: string): WritePlan | null {
   // The changeset is the last line. An apply prints what it did on the way —
@@ -61,18 +73,18 @@ export function parseWritePlan(stdout: string): WritePlan | null {
   }
 }
 
-/** A row of `frx list-substates --json`. */
-export interface SubstateRow {
-  field: string;
-  type: string;
-  file: string | null;
-}
-
-/** A row of `frx list-routes --json`. */
-export interface RouteRow {
-  route: string;
-  path: string | null;
-  connector: string | null;
+/**
+ * The first file [plan] created or overwrote whose path ends with `suffix`, or
+ * null — absolute, as the format states every path.
+ *
+ * What a scaffolder opens afterwards — off the changeset's absolute paths, so
+ * it does not depend on how the human report prints them.
+ */
+export function writtenFile(plan: WritePlan, suffix: string): string | null {
+  const hit = plan.changes.find(
+    (c) => (c.op === 'create' || c.op === 'overwrite') && c.path.endsWith(suffix),
+  );
+  return hit?.path ?? null;
 }
 
 /**
@@ -83,7 +95,7 @@ export interface RouteRow {
 export interface GraphNode {
   /** `substate:session`, `action:logIn.SetEmailAction`, `page:home`. */
   id: string;
-  kind: 'substate' | 'action' | 'page' | 'selector' | 'service' | 'persistor' | 'consumer';
+  kind: NodeKind;
   /** The bare name — qualified ids keep `SetEmailAction` distinguishable. */
   name: string;
   /** Set on actions and selectors: the substate they belong to. */
@@ -120,15 +132,7 @@ export interface GraphGap {
 export interface GraphEdge {
   from: string;
   to: string;
-  kind:
-    | 'writes'
-    | 'dispatches'
-    | 'navigates'
-    | 'reads'
-    | 'restores'
-    | 'builds'
-    | 'waitsFor'
-    | 'uses';
+  kind: EdgeKind;
   /**
    * What triggers it — a callback, or for an edge into a substate the place
    * touched: `session.token`, or `session` for the whole slice.
@@ -188,67 +192,103 @@ export interface WhichMatch {
 }
 
 /**
+ * How long a read may take before it is stopped.
+ *
+ * Generous, because the `dart run` fallback compiles the CLI before every call
+ * — seconds, more on a cold machine — and the graph of a large app takes its
+ * own time on top. What matters is that it is finite: a refresh asked for while
+ * one runs waits for that one to end, so a child that never exits would hold
+ * every later refresh of the tree and the audit for the rest of the session.
+ */
+export const READ_TIMEOUT_MS = 120_000;
+
+/**
  * Run a `<command> --json --root <root>` invocation and return the parsed
- * object, or null on any failure (frx unavailable / non-JSON output).
+ * object, or null on any failure (frx unavailable / non-JSON output / stopped
+ * by `signal` or the read timeout).
  *
  * The return is deliberately `any`: this is the untyped boundary where another
  * process's JSON enters. Every exported helper below narrows it to a declared
  * shape, so the `any` never escapes this module.
  *
- * @param ignoreCode parse even on a non-zero exit — `doctor` exits 1 when it
- *   finds issues but still prints valid JSON.
+ * `ignoreCode` parses even on a non-zero exit — `doctor` exits 1 when it
+ * finds issues but still prints valid JSON.
  */
 async function _json(
   inv: Invocation,
   args: string[],
   root: string,
-  ignoreCode = false,
+  options: ReadOptions = {},
 ): Promise<any> {
-  const res = await frx.run(inv, [...args, '--json', '--root', root], root, { quiet: true });
-  if (!ignoreCode && res.code !== 0) return null;
+  return parse(await _stdout(inv, args, root, options));
+}
+
+interface ReadOptions {
+  ignoreCode?: boolean;
+  signal?: AbortSignal;
+}
+
+/** What [_json] parses: the command's stdout, or null when it is no answer. */
+async function _stdout(
+  inv: Invocation,
+  args: string[],
+  root: string,
+  { ignoreCode = false, signal }: ReadOptions = {},
+): Promise<string | null> {
+  const res = await frx.run(inv, [...args, '--json', '--root', root], root, {
+    quiet: true,
+    signal,
+    timeoutMs: READ_TIMEOUT_MS,
+  });
+  // A stopped read printed part of its JSON at best: not an answer either way.
+  if (res.code === -1 || (!ignoreCode && res.code !== 0)) return null;
+  return res.stdout;
+}
+
+function parse(stdout: string | null): any {
+  if (stdout === null) return null;
   try {
-    return JSON.parse(res.stdout);
+    return JSON.parse(stdout);
   } catch {
     return null;
   }
 }
 
-/**
- * All AppState substates, or null when frx couldn't be read. An empty array
- * means "read fine, no substates" — callers that need to distinguish
- * "unavailable" from "none" check for null.
- */
-export async function listSubstates(inv: Invocation, root: string): Promise<SubstateRow[] | null> {
-  const data = await _json(inv, ['list-substates'], root);
-  return Array.isArray(data?.substates) ? data.substates : null;
-}
-
-/**
- * All routes, or null when frx couldn't be read (empty array = read fine, no
- * routes).
- */
-export async function listRoutes(inv: Invocation, root: string): Promise<RouteRow[] | null> {
-  const data = await _json(inv, ['list-routes'], root);
-  return Array.isArray(data?.routes) ? data.routes : null;
+/** The last graph read through it, and the text it was parsed from — see [graph]. */
+export interface GraphMemo {
+  last?: { stdout: string; graph: AppGraph };
 }
 
 /**
  * The whole app as one graph, or null when frx couldn't be read.
  *
- * Subsumes `listSubstates` + `listRoutes` — the same rows plus what belongs to
- * each substate (its actions and selectors) and the facts the two list commands
- * don't carry (a route's `initial`/`public`, an action nothing dispatches). One
- * read instead of two, and the tree can go a level deeper.
+ * Every substate with what belongs to it (its actions and selectors), every
+ * route, and the facts about them (a route's `initial`/`public`, an action
+ * nothing dispatches). The tree, the Map and the pickers all read it, once per
+ * change, through the session's `GraphStore`.
+ *
+ * With a [memo], stdout equal to the last one read through it is answered with
+ * that read's object, unparsed — so an unchanged app costs one string
+ * comparison, and a caller can tell by identity that nothing changed.
  */
-export async function graph(inv: Invocation, root: string): Promise<AppGraph | null> {
-  const data = await _json(inv, ['graph'], root);
+export async function graph(
+  inv: Invocation,
+  root: string,
+  signal?: AbortSignal,
+  memo?: GraphMemo,
+): Promise<AppGraph | null> {
+  const stdout = await _stdout(inv, ['graph'], root, { signal });
+  if (memo?.last && memo.last.stdout === stdout) return memo.last.graph;
+  const data = parse(stdout);
   if (!Array.isArray(data?.nodes)) return null;
-  return {
+  const graph: AppGraph = {
     nodes: data.nodes,
     edges: Array.isArray(data.edges) ? data.edges : [],
     unresolved: Array.isArray(data.unresolved) ? data.unresolved : [],
     orphans: Array.isArray(data.orphans) ? data.orphans : [],
   };
+  if (memo) memo.last = { stdout: stdout!, graph };
+  return graph;
 }
 
 /**
@@ -258,8 +298,9 @@ export async function graph(inv: Invocation, root: string): Promise<AppGraph | n
 export function doctor(
   inv: Invocation,
   root: string,
+  signal?: AbortSignal,
 ): Promise<{ findings: DoctorFinding[] } | null> {
-  return _json(inv, ['doctor'], root, true);
+  return _json(inv, ['doctor'], root, { ignoreCode: true, signal });
 }
 
 /**
@@ -275,35 +316,22 @@ export async function which(
   // `which` exits 1 when nothing is wired under that name — a no-match status,
   // like grep's — and still prints `{kind: null}`, so the code is not an error
   // here: null is the answer, not a failure to get one.
-  const m = await _json(inv, ['which', word], root, true);
+  const m = await _json(inv, ['which', word], root, { ignoreCode: true });
   return m && m.kind ? m : null;
-}
-
-/**
- * The mermaid `sequenceDiagram` for a page's use cases (`frx flow <page>`),
- * read from the AST. Null when the page has no connector or frx failed — the
- * caller surfaces the CLI's own message from the output channel.
- */
-export async function flow(inv: Invocation, page: string, root: string): Promise<string | null> {
-  const res = await frx.run(inv, ['flow', page, '--root', root], root);
-  return res.code === 0 ? res.stdout.trim() : null;
 }
 
 /**
  * The page's flow as the markdown document `frx flow --md` exports for it
  * (`frx flow <page> --doc`): the diagram — in one piece, or one per
  * interaction once a page has more lanes than a picture can hold — and the
- * interaction table. Undefined when this frx has no `--doc` (it exits 64 on a
- * flag it does not know), so the caller can fall back to the bare diagram;
- * null when the page could not be read at all.
+ * interaction table, read from the AST. Null when the page could not be read —
+ * the caller surfaces the CLI's own message from the output channel.
  */
-export async function flowDoc(
-  inv: Invocation,
-  page: string,
-  root: string,
-): Promise<string | null | undefined> {
-  const res = await frx.run(inv, ['flow', page, '--doc', '--root', root], root, { quiet: true });
-  if (res.code === 64) return undefined;
+export async function flowDoc(inv: Invocation, page: string, root: string): Promise<string | null> {
+  const res = await frx.run(inv, ['flow', page, '--doc', '--root', root], root, {
+    quiet: true,
+    timeoutMs: READ_TIMEOUT_MS,
+  });
   return res.code === 0 ? res.stdout.trim() : null;
 }
 
@@ -312,8 +340,20 @@ export async function flowDoc(
  * navigation between them (`frx flow --routes`). Null when frx failed.
  */
 export async function routeMap(inv: Invocation, root: string): Promise<string | null> {
-  const res = await frx.run(inv, ['flow', '--routes', '--root', root], root);
+  const res = await frx.run(inv, ['flow', '--routes', '--root', root], root, { timeoutMs: READ_TIMEOUT_MS });
   return res.code === 0 ? res.stdout.trim() : null;
+}
+
+/** Every screen and the hops between them, for the Map to draw; null when frx failed. */
+export async function routes(inv: Invocation, root: string): Promise<Routes | null> {
+  const data = await _json(inv, ['flow', '--routes'], root);
+  return Array.isArray(data?.pages) && Array.isArray(data.edges) ? data : null;
+}
+
+/** What happens on one screen, for the Map to draw; null when frx failed. */
+export async function flow(inv: Invocation, page: string, root: string): Promise<Flow | null> {
+  const data = await _json(inv, ['flow', page], root);
+  return Array.isArray(data?.useCases) ? { ...data, actions: data.actions ?? {} } : null;
 }
 
 /** One async_redux behaviour mixin, from `frx list-mixins --json`. */
@@ -364,20 +404,4 @@ export async function listWidgetDirs(inv: Invocation, root: string): Promise<Wid
   const data = await _json(inv, ['list-widget-dirs'], root);
   if (!Array.isArray(data?.dirs)) return null;
   return { dirs: data.dirs, home: data.home ?? {} };
-}
-
-/**
- * A file frx reported creating/overwriting whose path ends with `suffix`,
- * parsed from its plan and resolved against `baseDir` (the run's cwd). Returns
- * null if the plan mentions no such file.
- */
-export function createdFile(stdout: string, baseDir: string, suffix: string): string | null {
-  const esc = suffix.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const m = stdout.match(new RegExp(`^\\s*(?:create|overwrite)\\s+(\\S.*${esc})\\s*$`, 'm'));
-  return m ? path.resolve(baseDir, m[1].trim()) : null;
-}
-
-/** The `_state.dart` file frx just wrote (the substate file you edit next). */
-export function createdStateFile(stdout: string, baseDir: string): string | null {
-  return createdFile(stdout, baseDir, '_state.dart');
 }

@@ -4,6 +4,7 @@ import 'package:test/test.dart';
 import 'package:tools/src/redux/selectors_source.dart';
 
 import 'support/parses.dart';
+import 'support/temp_tree.dart';
 
 const _selectors = '''
 import 'app_state.dart';
@@ -25,20 +26,16 @@ extension type SelectLogIn(AppState _state) {
 ''';
 
 void main() {
-  late Directory dir;
+  late TempTree tree;
   late SelectorsSource source;
 
   setUp(() {
-    dir = Directory.systemTemp.createTempSync('frx_selectors_');
-    final file = File('${dir.path}/selectors.dart')
-      ..writeAsStringSync(_selectors);
-    source = SelectorsSource(file);
+    tree = TempTree('frx_selectors_');
+    source = SelectorsSource(tree.put('selectors.dart', _selectors));
   });
-  tearDown(() => dir.deleteSync(recursive: true));
 
   /// A `selectors.dart` of some other shape, for the compatibility case.
-  File tmp(String content) =>
-      File('${dir.path}/other.dart')..writeAsStringSync(content);
+  File tmp(String content) => tree.put('other.dart', content);
 
   test('wire adds the facade getter and appends the extension type', () {
     final r = source.wire(
@@ -164,6 +161,31 @@ extension type SelectLogIn(AppState _state) implements Selector {
     expect(unwired.source, contains('SelectLogIn'));
     expect(unwired.source, contains('SelectConnectivity'));
     expectParses(unwired.source);
+  });
+
+  test('a getter added to an empty facade type opens a line of its own', () {
+    // The type's `}` shares a line with its `{`, and inserting before the `}`
+    // as if it opened a line wrote `{  String get x…;\n}` under `--no-format`.
+    final empty = tmp('''
+import 'app_state.dart';
+
+extension type SelectCart(AppState _state) {}
+''');
+    final r = SelectorsSource(empty).addSelector(
+      selectorType: 'SelectCart',
+      getterName: 'total',
+      returnType: 'int',
+      expr: '_state.cart.total',
+    );
+    expect(
+      r.source,
+      contains(
+        'extension type SelectCart(AppState _state) {\n'
+        '  int get total => _state.cart.total;\n'
+        '}\n',
+      ),
+    );
+    expectParses(r.source);
   });
 
   test('unwire reports not-found for an absent selector', () {

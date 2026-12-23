@@ -1,7 +1,7 @@
 /// Finding a declaration by name in an unresolved parse tree.
 ///
 /// Small, but it is the second thing every reader in frx re-implements after
-/// [Construction] — six files spelled the same two-step by hand:
+/// `Construction` — six files spelled the same two-step by hand:
 ///
 ///     unit.declarations
 ///         .whereType<ClassDeclaration>()
@@ -24,7 +24,7 @@ library;
 
 import 'package:analyzer/dart/ast/ast.dart';
 
-import 'construction.dart' show Construction;
+import 'field_parameters.dart';
 
 /// Every class declared at the top level of [unit].
 Iterable<ClassDeclaration> classesIn(CompilationUnit unit) =>
@@ -39,13 +39,6 @@ ClassDeclaration? classNamed(CompilationUnit unit, String name) {
   }
   return null;
 }
-
-/// The name of the first top-level class, or null for a unit with none.
-///
-/// Used where a file is known to hold one artifact and the question is only
-/// what it is called.
-String? firstClassNameIn(CompilationUnit unit) =>
-    classesIn(unit).firstOrNull?.namePart.typeName.lexeme;
 
 /// The top-level extension type called [name], or null.
 ExtensionTypeDeclaration? extensionTypeNamed(
@@ -109,9 +102,14 @@ ConstructorDeclaration? redirectingFactoryOf(ClassDeclaration cls) {
 ///
 /// `this.x` is almost never written with a type — the type sits on the field
 /// declaration — so a reader that wants a constructor parameter's type looks
-/// here. A field written without one (`final x = 0;`) is absent.
+/// here. One declared in the class header has it there. A field written without
+/// one (`final x = 0;`) is absent.
 Map<String, String> fieldTypesOf(ClassDeclaration cls) {
-  final types = <String, String>{};
+  final types = <String, String>{
+    for (final param in _headerFieldsOf(cls))
+      if ((param.name, param.type) case (final name?, final type?))
+        name.lexeme: type.toSource(),
+  };
   for (final member in cls.body.members.whereType<FieldDeclaration>()) {
     if (member.isStatic) {
       continue;
@@ -130,7 +128,56 @@ Map<String, String> fieldTypesOf(ClassDeclaration cls) {
   return types;
 }
 
+/// The getter called [name] among [body]'s members, or null.
+///
+/// [body] rather than the declaration, because a class, a mixin and an
+/// extension type each hold one and nothing else in common: `routes` on the
+/// router, `props` on a view-model, a selector on its facade type.
+MethodDeclaration? getterNamed(ClassBody body, String name) =>
+    _methodNamed(body, name, (m) => m.isGetter);
+
+/// The method called [name] among [body]'s members — neither a getter nor a
+/// setter — or null. An operator counts: `==` finds `operator ==`.
+MethodDeclaration? methodNamed(ClassBody body, String name) =>
+    _methodNamed(body, name, (m) => !m.isGetter && !m.isSetter);
+
+MethodDeclaration? _methodNamed(
+  ClassBody body,
+  String name,
+  bool Function(MethodDeclaration) kind,
+) {
+  for (final m in body.members.whereType<MethodDeclaration>()) {
+    if (m.name.lexeme == name && kind(m)) {
+      return m;
+    }
+  }
+
+  return null;
+}
+
+/// The named constructor [name] among [body]'s members — `initial` for
+/// `AppState.initial()` — or null.
+ConstructorDeclaration? constructorNamed(ClassBody body, String name) {
+  for (final c in body.members.whereType<ConstructorDeclaration>()) {
+    if (c.name?.lexeme == name) {
+      return c;
+    }
+  }
+
+  return null;
+}
+
 /// Whether [cls] declares an instance or static field called [name].
-bool declaresField(ClassDeclaration cls, String name) => cls.body.members
-    .whereType<FieldDeclaration>()
-    .any((f) => f.fields.variables.any((v) => v.name.lexeme == name));
+bool declaresField(ClassDeclaration cls, String name) =>
+    _headerFieldsOf(cls).any((param) => param.name?.lexeme == name) ||
+    cls.body.members.whereType<FieldDeclaration>().any(
+      (f) => f.fields.variables.any((v) => v.name.lexeme == name),
+    );
+
+/// The parameters of [cls]'s header that declare a field.
+Iterable<FormalParameter> _headerFieldsOf(ClassDeclaration cls) =>
+    switch (cls.namePart) {
+      PrimaryConstructorDeclaration(:final formalParameters) =>
+        formalParameters.parameters.where(declaresFieldIn),
+      _ => const [],
+    };

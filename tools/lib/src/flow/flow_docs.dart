@@ -1,4 +1,5 @@
 import 'dart:io';
+import 'dart:math';
 
 import 'package:path/path.dart' as p;
 
@@ -69,7 +70,7 @@ class FlowDocs {
       'README.md': _index(routeMap),
       for (final node in routeMap.pages)
         if (routeMap.flows[node.page] case final flow?)
-          '${node.page}.md': _page(node, flow),
+          '${node.page}.md': _page(flow),
     };
   }
 
@@ -189,8 +190,8 @@ class FlowDocs {
           ? '—'
           : '[${n.page}](${n.page}.md)';
       b.writeln(
-        '| `${n.pageClass}`${n.initial ? ' _(initial)_' : ''} '
-        '| `${n.path ?? '—'}` '
+        '| ${_code(n.pageClass)}${n.initial ? ' _(initial)_' : ''} '
+        '| ${_code(n.path ?? '—')} '
         '| ${n.public ? 'yes' : 'no'} '
         '| ${n.useCases} '
         '| $flow |',
@@ -202,10 +203,12 @@ class FlowDocs {
 
   /// The page's document as the editor shows it: no export marker, and no
   /// link to an index that is not there.
-  String pageDocument(PageNode node, PageFlow flow) =>
-      _page(node, flow, standalone: true);
+  ///
+  /// The page's own flow is all it reads — its page class and connector file
+  /// are on it — so one page's document costs one page's read, not the map's.
+  String pageDocument(PageFlow flow) => _page(flow, standalone: true);
 
-  String _page(PageNode node, PageFlow flow, {bool standalone = false}) {
+  String _page(PageFlow flow, {bool standalone = false}) {
     final b = StringBuffer();
     if (!standalone) {
       b
@@ -213,9 +216,9 @@ class FlowDocs {
         ..writeln();
     }
     b
-      ..writeln('# ${node.pageClass}')
+      ..writeln('# ${flow.pageClass}')
       ..writeln()
-      ..writeln('`${_rel(node.connectorFile ?? '')}`')
+      ..writeln('`${_rel(flow.connectorFile ?? '')}`')
       ..writeln();
     final index = standalone ? '' : '\n[← all flows](README.md)\n';
 
@@ -283,18 +286,25 @@ class FlowDocs {
       ..writeln('| Interaction | Dispatches | Writes |')
       ..writeln('| --- | --- | --- |');
 
+    var byName = false;
     for (final useCase in flow.useCases) {
       final targets = <String>[];
       final writes = <String>{};
       for (final step in useCase.steps) {
-        targets.add('`${step.target}`${step.condition == null ? '' : ' ?'}');
-        final w = flow.actions[step.target]?.writesLabel;
+        final key = flow.actionKeyOf(useCase, step);
+        final guessed = flow.inferred.contains(key);
+        byName |= guessed;
+        targets.add(
+          '${_code(step.target)}${step.condition == null ? '' : ' ?'}'
+          '${guessed ? ' ≈' : ''}',
+        );
+        final w = flow.actions[key]?.writesLabel;
         if (w != null) {
-          writes.add('`$w`');
+          writes.add(_code(w));
         }
       }
       b.writeln(
-        '| `${useCase.qualifiedLabel}` '
+        '| ${_code(useCase.qualifiedLabel)} '
         '| ${targets.join(', ')} '
         '| ${writes.isEmpty ? '—' : writes.join(', ')} |',
       );
@@ -302,14 +312,44 @@ class FlowDocs {
 
     b
       ..writeln()
-      ..writeln('`?` marks a dispatch that only runs under a condition.')
-      ..write(index);
+      ..writeln('`?` marks a dispatch that only runs under a condition.');
+    // Said only where it applies: the committed doc is read later by someone
+    // who cannot tell a guess from a reading unless the page says which.
+    if (byName) {
+      b.writeln(
+        '`≈` marks an action matched by its class name alone — no import frx '
+        'follows says which file it is, and one substate declares that name.',
+      );
+    }
+    b.write(index);
     return b.toString();
   }
 
+  /// [text] as an inline code span that holds inside a table cell.
+  ///
+  /// An opaque dispatch's target is its whole source, and source has what a
+  /// table does not survive: GFM ends a cell at any unescaped `|`, inside a
+  /// code span or not, so each is escaped; a backtick would close a
+  /// one-backtick span, so the fence is one longer than the longest run
+  /// inside; and a line break would end the row, so it is kept on one line.
+  static String _code(String text) {
+    final flat = text.replaceAll(_lineBreak, ' ').replaceAll('|', r'\|');
+    var longest = 0;
+    for (final run in _backticks.allMatches(flat)) {
+      longest = max(longest, run[0]!.length);
+    }
+    if (longest == 0) {
+      return '`$flat`';
+    }
+    final fence = '`' * (longest + 1);
+    return '$fence $flat $fence';
+  }
+
+  static final _lineBreak = RegExp(r'\s*\n\s*');
+  static final _backticks = RegExp('`+');
+
   /// Repo-relative, with forward slashes — the export must read the same on
   /// every machine, or `check()` would report drift after a clone.
-  String _rel(String absolute) => absolute.isEmpty
-      ? ''
-      : p.split(p.relative(absolute, from: workspace.root.path)).join('/');
+  String _rel(String absolute) =>
+      absolute.isEmpty ? '' : workspace.rel(absolute, posix: true);
 }

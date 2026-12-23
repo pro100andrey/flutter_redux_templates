@@ -3,9 +3,10 @@ import 'dart:convert';
 import 'package:args/command_runner.dart';
 
 import '../model/naming_convention.dart';
-import '../model/target_resolver.dart';
 import '../util/console.dart';
+import 'frx_command.dart';
 import 'options.dart';
+import 'target_resolver.dart';
 
 /// Resolves an identifier (a generated class, route, field or folder name) back
 /// to the frx artifact it belongs to — the authoritative token → artifact map.
@@ -15,7 +16,7 @@ import 'options.dart';
 /// page, the canonical base name to hand `frx rename`, and which suffix/prefix
 /// was stripped (so it can strip the same one from the new name). Keeping the
 /// convention knowledge here means the extension stays a thin shell.
-class WhichCommand extends Command<int> {
+class WhichCommand extends Command<int> with NameArg {
   WhichCommand() {
     argParser
       ..addFlag(
@@ -51,17 +52,24 @@ class WhichCommand extends Command<int> {
   String get invocation => 'frx which <identifier>';
 
   @override
+  List<String> get positionals => const ['identifier'];
+
+  @override
   List<String> get aliases => ['w'];
 
   @override
   Future<int> run() async {
     final results = argResults!;
-    if (results.rest.length != 1) {
-      usageException('Expected exactly one <identifier> argument.');
-    }
-    final token = results.rest.single;
+    final token = requireArgs(results).single;
     final resolver = TargetResolver.locate(results['root'] as String?);
-    final match = _resolve(token, resolver);
+    // A known suffix or prefix stripped for a candidate base name, confirmed
+    // against the wiring — the most specific forms first, the bare token (a
+    // field or folder name) last. Null when nothing wired matches.
+    final match = NamingConvention.resolve(
+      token,
+      isSubstate: resolver.isSubstate,
+      isPage: resolver.isPage,
+    );
 
     if (results.flag('json')) {
       console.out.writeln(
@@ -91,15 +99,4 @@ class WhichCommand extends Command<int> {
     console.out.writeln('${match.kind.name}  ${match.name}$via');
     return 0;
   }
-
-  /// Strips a known frx suffix/prefix off [token] to get a candidate base name,
-  /// then confirms it against the wiring. Tries the most specific forms first;
-  /// the bare token (a field or folder name) is the fallback. Returns null when
-  /// nothing wired matches.
-  ResolvedName? _resolve(String token, TargetResolver resolver) =>
-      NamingConvention.resolve(
-        token,
-        isSubstate: resolver.isSubstate,
-        isPage: resolver.isPage,
-      );
 }

@@ -45,7 +45,7 @@ String renderSequence(PageFlow flow, {Iterable<UseCase>? only}) {
       ..writeln()
       ..writeln('    User->>UI: ${_esc(useCase.qualifiedLabel)}')
       ..writeln('    UI->>$from: ${_esc(useCase.name)}()');
-    _writeSteps(b, useCase.steps, flow, ids, from: from, indent: '    ');
+    _writeSteps(b, useCase, flow, ids, from: from, indent: '    ');
   }
 
   // The gap, drawn. A connector whose dispatches no use case accounts for has
@@ -108,7 +108,7 @@ List<({String title, String diagram})> renderSequences(PageFlow flow) {
 
 void _writeSteps(
   StringBuffer b,
-  List<DispatchStep> steps,
+  UseCase useCase,
   PageFlow flow,
   _ParticipantIds ids, {
   required String from,
@@ -116,7 +116,7 @@ void _writeSteps(
 }) {
   String? openAlt;
 
-  for (final step in steps) {
+  for (final step in useCase.steps) {
     // Guarded dispatches become an `alt` block; consecutive steps under the
     // same condition share one block.
     if (step.condition != openAlt) {
@@ -140,7 +140,8 @@ void _writeSteps(
       continue;
     }
 
-    final id = ids.actions[step.target];
+    final key = flow.actionKeyOf(useCase, step);
+    final id = ids.actions[key];
     if (id == null) {
       b.writeln(
         '$pad$from->>$from: ${_esc(step.kind.name)}(${_esc(step.target)})',
@@ -148,12 +149,15 @@ void _writeSteps(
       continue;
     }
 
-    final action = flow.actions[step.target];
+    final action = flow.actions[key];
     // A round trip gets activation bars so the wait is visible.
     final open = step.kind.isRoundTrip ? '+' : '';
     b.writeln('$pad$from->>$open$id: ${_esc(step.kind.name)}');
 
-    final notes = _notesFor(action);
+    final notes = _notesFor(
+      action,
+      byName: flow.inferred.contains(key),
+    );
     if (notes != null) {
       b.writeln('${pad}Note over $id: ${_esc(notes)}');
     }
@@ -185,13 +189,19 @@ void _writeSteps(
   }
 }
 
-/// The one-line note under an action: its mixins and whether it's async.
-String? _notesFor(ActionInfo? action) {
+/// The one-line note under an action: its mixins, whether it's async, and
+/// whether it was matched [byName] alone — in which case what the lane
+/// shows it doing is that action's, and the dispatch may mean another.
+String? _notesFor(ActionInfo? action, {bool byName = false}) {
   if (action == null) {
     return null;
   }
 
-  final parts = <String>[...action.mixins, if (action.isAsync) 'async'];
+  final parts = <String>[
+    ...action.mixins,
+    if (action.isAsync) 'async',
+    if (byName) 'matched by name',
+  ];
   return parts.isEmpty ? null : parts.join(' · ');
 }
 
@@ -227,12 +237,13 @@ class _ParticipantIds {
           continue;
         }
 
-        final action = flow.actions[step.target];
+        final key = flow.actionKeyOf(useCase, step);
+        final action = flow.actions[key];
         if (action == null) {
           continue;
         }
 
-        actions.putIfAbsent(step.target, () => 'A${++n}');
+        actions.putIfAbsent(key, () => 'A${++n}');
         // `writes.isNotEmpty`, not `writesLabel != null`: the label is a
         // rendering of the writes, and joining every one of them into a string
         // to compare it against null is the shape this was all changed to stop.

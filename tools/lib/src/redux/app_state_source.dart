@@ -3,13 +3,16 @@ import 'dart:io';
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:path/path.dart' as p;
 
+import '../ast/ast_edit.dart';
 import '../ast/construction.dart';
 import '../ast/declarations.dart';
 import '../ast/directives.dart';
 import '../ast/file_source.dart';
-import '../refusal.dart';
+import '../ast/import_edits.dart';
+import '../ast/workspace_uri.dart';
+import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
-import 'ast_edit.dart';
+import '../workspace/locate_file.dart';
 
 /// One substate composed into the root `AppState`.
 class Substate {
@@ -56,7 +59,8 @@ class AppStateSource extends FileSource {
   /// repo whose `AppState` is missing sends it climbing past the root it was
   /// just handed, to report the absence against some ancestor directory.
   factory AppStateSource.of(FrxWorkspace repo) {
-    final file = File(p.join(repo.root.path, _relativePath));
+    // Normalised for the reason `locateFile` gives: the constant holds `/`.
+    final file = File(p.normalize(p.join(repo.root.path, _relativePath)));
     if (!file.existsSync()) {
       // Not [locate]'s advice. "Run this from inside the monorepo, or pass
       // --root" is what you say to someone who is somewhere else; the root here
@@ -77,10 +81,9 @@ class AppStateSource extends FileSource {
   /// directory) until a `business/lib/redux/app_state.dart` is found. This lets
   /// the CLI run from anywhere inside the monorepo, or after a global install.
   ///
-  /// For a caller with **no** workspace yet — `list-substates` resolving from
-  /// the user's `--root`, and `TargetResolver` asking whether there is a
-  /// project of either kind above. A caller that already holds one uses
-  /// [AppStateSource.of]:
+  /// For a caller with **no** workspace yet — `TargetResolver` asking whether
+  /// there is a project of either kind above. A caller that already holds one
+  /// uses [AppStateSource.of]:
   /// walking up from a root already found can only return the same file, or one
   /// outside the repo, and the second is what it did.
   factory AppStateSource.locate({String? startDir}) =>
@@ -92,9 +95,6 @@ class AppStateSource extends FileSource {
   /// The `business/lib/redux` directory that holds `app_state.dart` and every
   /// substate folder.
   Directory get reduxDir => file.parent;
-
-  /// The monorepo root — `redux` → `lib` → `business` → root.
-  Directory get repoRoot => reduxDir.parent.parent.parent;
 
   /// Returns the substates currently composed into `AppState`, in source order.
   List<Substate> readSubstates() {
@@ -118,7 +118,7 @@ class AppStateSource extends FileSource {
     required String type,
     required String importPath,
   }) {
-    final (source: content, :unit) = snapshot;
+    final (source: content, :unit) = snapshotToEdit;
     final appState = _appStateClass(unit);
     final params = _redirectingFactory(appState).parameters;
     final initial = _initialFactory(appState);
@@ -130,28 +130,18 @@ class AppStateSource extends FileSource {
     final edits = <Edit>[];
     final changes = <String>[];
 
-    // 1) import, inserted in sorted position among the relative imports.
-    final imports = importsOf(unit);
-    if (importNamed(imports, importPath) == null) {
-      edits.add(importInsertion(imports, importPath));
-      changes.add("import '$importPath';");
-    }
-
-    // 2) factory parameter, before `wait` (kept last) or appended.
-    // Named params live inside `{ }`, whose `}` (rightDelimiter) sits *before*
-    // the `)` — an empty list must close against the `}`, or the parameter
-    // lands outside the group.
-    edits.add(
-      insertIntoList(
-        elements: params.parameters,
-        closer: params.rightDelimiter ?? params.rightParenthesis,
-        element: 'required $type $field',
+    // 1) factory parameter, before `wait` (kept last) or appended — opening
+    // the named group when an empty `AppState()` has none.
+    edits.addAll(
+      insertNamedParameter(
+        params,
+        'required $type $field',
         before: parameterNamed(params, 'wait'),
       ),
     );
     changes.add('factory field: required $type $field');
 
-    // 3) `initial()` argument, before `wait:` or appended.
+    // 2) `initial()` argument, before `wait:` or appended.
     final args = _initialArguments(initial);
     edits.add(
       insertIntoList(
@@ -163,7 +153,12 @@ class AppStateSource extends FileSource {
     );
     changes.add('initial(): $field: $type()');
 
-    return Edited(source: applyEdits(content, edits), changes: changes);
+    // 3) the model import, in sorted position among the relative imports.
+    final added = addImports(applyEdits(content, edits), [importPath]);
+    return Edited(
+      source: added.source,
+      changes: [...added.changes, ...changes],
+    );
   }
 
   /// Removes a substate from `AppState`: drops the `required <type> <field>`
@@ -171,18 +166,16 @@ class AppStateSource extends FileSource {
   /// model import [importPath] (when present). The inverse of [wireSubstate];
   /// returns the edited source, or `found: false` when no such field exists.
   Unwired unwireSubstate({required String field, String? importPath}) {
-    final (source: content, :unit) = snapshot;
+    final (source: content, :unit) = snapshotToEdit;
     final appState = _appStateClass(unit);
 
-    final param = parameterNamed(
-      _redirectingFactory(appState).parameters,
-      field,
-    );
+    final params = _redirectingFactory(appState).parameters;
+    final param = parameterNamed(params, field);
     if (param == null) {
       return Unwired.absent(content);
     }
 
-    final edits = <Edit>[removeListItem(content, param)];
+    final edits = <Edit>[removeParameter(content, params, param)];
     final changes = <String>['factory field: $field'];
 
     // The `<field>: <type>()` entry in `initial()`.
@@ -195,12 +188,12 @@ class AppStateSource extends FileSource {
       changes.add('initial(): $field');
     }
 
-    // The model import, matched exactly against the path add-substate used.
+    // The model import, by the file it names rather than by its text.
     if (importPath != null) {
-      final imp = importNamed(importsOf(unit), importPath);
+      final imp = _importNaming(unit, importPath);
       if (imp != null) {
         edits.add(removeDirective(content, imp));
-        changes.add("import '$importPath'");
+        changes.add("import '${imp.uri.stringValue}'");
       }
     }
 
@@ -208,6 +201,33 @@ class AppStateSource extends FileSource {
   }
 
   // --- AST helpers ----------------------------------------------------------
+
+  /// The import of [unit] naming the file [importPath] names, relative as
+  /// `add-substate` writes it or through `package:business/` alike.
+  ///
+  /// Matched on text, the package spelling of the same file stayed behind
+  /// while the substate's folder was deleted, and `business` stopped
+  /// compiling on an import of nothing.
+  ImportDirective? _importNaming(CompilationUnit unit, String importPath) {
+    final from = p.normalize(file.absolute.path);
+    final lib = reduxDir.absolute.parent;
+    final packages = {
+      FrxWorkspace.packageNameIn(lib.parent) ?? 'business': p.normalize(
+        lib.path,
+      ),
+    };
+    final wanted = workspaceTarget(importPath, from: from, packages: packages);
+    if (wanted == null) {
+      return importNamed(importsOf(unit), importPath);
+    }
+    for (final d in importsOf(unit)) {
+      if (d.uri.stringValue case final uri?
+          when workspaceTarget(uri, from: from, packages: packages) == wanted) {
+        return d;
+      }
+    }
+    return null;
+  }
 
   ClassDeclaration _appStateClass(CompilationUnit unit) =>
       classIn(unit, 'AppState');
@@ -219,14 +239,11 @@ class AppStateSource extends FileSource {
         'AppState redirecting factory constructor not found in "${file.path}".',
       ));
 
-  ConstructorDeclaration _initialFactory(ClassDeclaration cls) {
-    for (final c in cls.body.members.whereType<ConstructorDeclaration>()) {
-      if (c.name?.lexeme == 'initial') {
-        return c;
-      }
-    }
-    throw FrxRefusal('AppState.initial() factory not found in "${file.path}".');
-  }
+  ConstructorDeclaration _initialFactory(ClassDeclaration cls) =>
+      constructorNamed(cls.body, 'initial') ??
+      (throw FrxRefusal(
+        'AppState.initial() factory not found in "${file.path}".',
+      ));
 
   /// The argument list of the `AppState(...)` call inside `initial()`, whether
   /// or not it is `const`. An unresolved parse renders `const AppState(...)` as

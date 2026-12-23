@@ -1,7 +1,7 @@
 /// Reading an artifact back out of a name.
 ///
-/// The inverse of the forward direction in [PageArtifact] and
-/// [SubstateArtifact], which turn a name into `LogInRoute`,
+/// The inverse of the forward direction in `PageArtifact` and
+/// `SubstateArtifact`, which turn a name into `LogInRoute`,
 /// `LogInPageConnector`, `LogInState`, `SelectLogIn`. This turns those back.
 ///
 /// It lived inside `which_command.dart` — as a candidate list in a private
@@ -11,10 +11,8 @@
 library;
 
 import '../util/casing.dart';
-import 'page_artifact.dart' show PageArtifact;
+import 'artifact_kind.dart';
 import 'selector_shape.dart';
-import 'substate_artifact.dart' show SubstateArtifact;
-import 'target_resolver.dart';
 
 /// One way a token might decompose: the base name, the artifact kind it would
 /// imply, and the affix that was stripped to get there.

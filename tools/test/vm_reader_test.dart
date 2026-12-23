@@ -1,12 +1,22 @@
 import 'package:test/test.dart';
 import 'package:tools/src/ast/vm_reader.dart';
 
+import 'support/temp_tree.dart';
+
 /// Reading a render model out of source is what the view-model equality check
 /// from: the fields decide the sample values and which variants are worth
 /// showing, and `props` decides whether the model tells the truth in `==`.
 void main() {
+  /// Every view-model in [source], read as the audit reads one: from a file.
+  List<ViewModel> models(String source) =>
+      viewModelsOfFile(TempTree('frx_vm_').put('card.dart', source));
+
+  /// The view-model [className] in [source], or null.
+  ViewModel? find(String source, String className) =>
+      models(source).where((vm) => vm.className == className).firstOrNull;
+
   ViewModel read(String source, String className) {
-    final vm = readViewModelClass(source, className);
+    final vm = find(source, className);
     expect(vm, isNotNull, reason: 'expected to find $className');
     return vm!;
   }
@@ -56,6 +66,34 @@ final class ExerciseCardVm extends Equatable {
     expect(field(vm, 'muscles').type, 'List<String>');
   });
 
+  test('a class that declares its fields in the header reads the same', () {
+    final vm = read('''
+class _Vm({
+  required final String id,
+  final List<String> tags = const [],
+  required final VoidCallback onTap,
+}) extends Vm {
+  this : super(equals: [id]);
+}
+''', '_Vm');
+    expect(vm.fields.map((f) => '${f.type} ${f.name}'), [
+      'String id',
+      'List<String> tags',
+      'VoidCallback onTap',
+    ]);
+    expect(field(vm, 'id').required, isTrue);
+    expect(field(vm, 'tags').defaultValue, 'const []');
+    expect(vm.equality, ['id']);
+  });
+
+  test('a header that only passes its parameters on is not a model', () {
+    expect(
+      find('class _Factory(super._connector) extends F;', '_Factory'),
+      isNull,
+    );
+    expect(find('class _Row(String label) { this; }', '_Row'), isNull);
+  });
+
   test('required, optional and defaulted are told apart', () {
     final vm = read(card, 'ExerciseCardVm');
     expect(field(vm, 'title').required, isTrue);
@@ -64,13 +102,11 @@ final class ExerciseCardVm extends Equatable {
     expect(field(vm, 'title').defaultValue, isNull);
   });
 
-  test('nullability and element type are derived from the written type', () {
+  test('nullability is derived from the written type', () {
     final vm = read(card, 'ExerciseCardVm');
     expect(field(vm, 'badge').nullable, isTrue);
     expect(field(vm, 'badge').bareType, 'String');
     expect(field(vm, 'title').nullable, isFalse);
-    expect(field(vm, 'muscles').elementType, 'String');
-    expect(field(vm, 'title').elementType, isNull);
   });
 
   test('a static field is not a constructor parameter', () {
@@ -202,8 +238,8 @@ final class RowVm extends Equatable {
   });
 
   test('a widget class is not mistaken for a model', () {
-    // A widget's constructor is also all-`this.x`, which is why callers name
-    // the class they want instead of taking the first that parses.
+    // A widget's constructor takes `this.x` too; its `super.key`, which
+    // initialises no field of its own, is what keeps it out.
     const file = '''
 final class CardVm extends Equatable {
   const CardVm({required this.title});
@@ -217,8 +253,8 @@ class Card extends StatelessWidget {
   final CardVm vm;
 }
 ''';
-    expect(readViewModelClass(file, 'CardVm'), isNotNull);
-    expect(readViewModels(file).map((v) => v.className), contains('CardVm'));
+    expect(find(file, 'CardVm'), isNotNull);
+    expect(models(file).map((v) => v.className), isNot(contains('Card')));
   });
 
   test('a class with no generative constructor is skipped', () {
@@ -227,11 +263,11 @@ abstract class LogInState with _$LogInState {
   const factory LogInState({String? email}) = _LogInState;
 }
 ''';
-    expect(readViewModelClass(freezed, 'LogInState'), isNull);
+    expect(find(freezed, 'LogInState'), isNull);
   });
 
   test('an absent class reads as null, not as an error', () {
-    expect(readViewModelClass(card, 'NoSuchVm'), isNull);
+    expect(find(card, 'NoSuchVm'), isNull);
   });
 
   test('a class with a no-argument constructor is not a view-model', () {
@@ -248,7 +284,7 @@ class Sentinel {
   const Sentinel();
 }
 ''';
-    expect(readViewModels(markers), isEmpty);
+    expect(models(markers), isEmpty);
   });
 
   test('generic fields keep their type argument', () {

@@ -15,16 +15,11 @@ import 'support/in_process.dart';
 /// answers confidently, and nothing said which answers came from a file that
 /// does not compile.
 void main() {
-  late Fixture fx;
-
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
 
   /// An action whose reducer is missing its closing brace.
   void breakAnAction() {
-    fx.file('business/lib/redux/log_in/actions/broken_action.dart')
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync('''
+    fx.put('business/lib/redux/log_in/actions/broken_action.dart', '''
 class BrokenAction extends Action {
   @override
   AppState reduce() {
@@ -86,13 +81,49 @@ class BrokenAction extends Action {
     );
   });
 
+  group('a doc-directive warning is not a file that does not parse', () {
+    // `{@template}` closed on another declaration draws a parser warning, not
+    // an error: the file compiles and its tree is exact.
+    void templateAppState() {
+      const path = 'business/lib/redux/app_state.dart';
+      fx.put(
+        path,
+        fx
+            .read(path)
+            .replaceFirst(
+              '@freezed\n',
+              '/// {@template app_state}\n/// The whole state.\n@freezed\n',
+            ),
+      );
+    }
+
+    test('an editor still edits it', () async {
+      templateAppState();
+      final r = await runInProcess(fx, ['add-substate', 'foo', '--dry-run']);
+      expect(r.exitCode, 0, reason: '${r.stdout}${r.stderr}');
+    });
+
+    test('the audit does not list it', () async {
+      templateAppState();
+      final r = await runInProcess(fx, ['doctor', '--json']);
+      expect(
+        ((jsonDecode(r.stdout) as Map)['findings'] as List)
+            .cast<Map<String, Object?>>()
+            .where((f) => '${f['message']}'.contains('does not parse')),
+        isEmpty,
+        reason: r.stdout,
+      );
+    });
+  });
+
   test('the audit warns about one it read, and never errors', () async {
     // A file the placement sweep's text pre-filter selects, so the audit really
     // does parse it. An action file it never parses is the graph's to report —
     // the bound this finding is deliberately scoped to.
-    fx.file('ui/lib/stray.dart')
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync('extension type SelectStray(AppState _state) {\n');
+    fx.put(
+      'ui/lib/stray.dart',
+      'extension type SelectStray(AppState _state) {\n',
+    );
 
     final r = await runInProcess(fx, ['doctor', '--json']);
     final about = ((jsonDecode(r.stdout) as Map)['findings'] as List)

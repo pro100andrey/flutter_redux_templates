@@ -3,7 +3,7 @@ import 'package:auto_route/auto_route.dart';
 import 'package:business/redux/app_state.dart';
 import 'package:business/redux/forgot_password/actions/forgot_password_action.dart';
 import 'package:business/redux/forgot_password/actions/set_email_action.dart';
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:ui/models/value_changed.dart';
 import 'package:ui/pages/forgot_password_page.dart';
 

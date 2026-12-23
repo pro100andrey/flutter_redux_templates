@@ -1,4 +1,4 @@
-// The FRX action overlay (status-bar click / Ctrl+Alt+F).
+// The FRX action overlay (status-bar click), and its creating half (the panel's `+`).
 //
 // **One inventory, two renderings.** [INVENTORY] is the list of capabilities; the
 // palette renders it from `package.json` and this file renders it as a grouped
@@ -58,12 +58,14 @@ interface Capability {
  * ui package", which is an imperative for a terminal, where a QuickPick row
  * wants a noun phrase. Generating them would put terminal prose in a menu.
  *
- * Two commands are deliberately absent, both for the same reason: the rule's
+ * Some commands are deliberately absent, all for the same reason: the rule's
  * subject is capabilities of the *tooling* — things that change the code or
  * reveal something about it — and a control that acts on the tooling's own UI is
  * not one. `frx.refreshTree` refreshes a view, the way a scrollbar does, and stays
- * on the tree's own title bar. `frx.menu` *is* this overlay; a row that reopened
- * it would be a mirror facing itself. Written down here and pinned by the
+ * on the panel. `frx.menu` *is* this overlay and `frx.add` a part of it; a row
+ * that reopened either would be a mirror facing itself. `frx.watchStart` and
+ * `frx.watchStop` are the two buttons of one Health row, and the toggle below is
+ * their one entry here. Written down here and pinned by the
  * contract test, because an unstated exception is how a rule rots — and this rule
  * exists because the previous arrangement rotted exactly that way.
  */
@@ -176,13 +178,13 @@ const INVENTORY: Capability[] = [
   {
     command: 'frx.map',
     label: '$(type-hierarchy) Map',
-    description: 'The structure — substates, pages, and what connects them',
+    description: 'A slice or a screen, and everything connected to it',
     family: 'Inspect',
   },
   {
     command: 'frx.flow',
-    label: '$(git-merge) Flow…',
-    description: 'Diagram a page\'s use cases (sequence)',
+    label: '$(git-merge) Flow',
+    description: 'What happens on a screen, step by step',
     family: 'Inspect',
   },
   {
@@ -216,6 +218,12 @@ const INVENTORY: Capability[] = [
     description: 'The watch process\'s log',
     family: 'Workflow',
   },
+  {
+    command: 'frx.codegen',
+    label: '$(gear) Generate code after a change…',
+    description: 'Always, never, or ask — kept for this project',
+    family: 'Workflow',
+  },
 ];
 
 /** The order the families appear in — the CLI's own. */
@@ -233,10 +241,19 @@ interface MenuRow extends vscode.QuickPickItem {
  * The watch rows keep their live state — the one thing a searchable palette
  * cannot show, and the reason the overlay is worth having beside it.
  */
-export async function showMenu(app: App): Promise<void> {
+export function showMenu(app: App): Promise<void> {
+  return offer(app, INVENTORY, 'FRX');
+}
+
+/** What the panel's `+` offers: everything that adds something, and nothing else. */
+export function showAdd(app: App): Promise<void> {
+  return offer(app, INVENTORY.filter((c) => c.command.startsWith('frx.add')), 'FRX — Add');
+}
+
+async function offer(app: App, capabilities: readonly Capability[], title: string): Promise<void> {
   const rows: MenuRow[] = [];
   for (const family of FAMILIES) {
-    const of = INVENTORY.filter((c) => c.family === family);
+    const of = capabilities.filter((c) => c.family === family);
     if (!of.length) continue;
     rows.push({ label: family, kind: vscode.QuickPickItemKind.Separator });
     for (const c of of) {
@@ -249,7 +266,7 @@ export async function showMenu(app: App): Promise<void> {
   }
 
   const pick = await vscode.window.showQuickPick(rows, {
-    title: 'FRX',
+    title,
     placeHolder: 'Choose an action',
     matchOnDescription: true,
   });

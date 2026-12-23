@@ -15,10 +15,7 @@ import 'support/in_process.dart';
 /// the template, where four of six computed selectors are this idiom by hand,
 /// one per waiting action.
 void main() {
-  late Fixture fx;
-
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
 
   String selectors() => fx.read('business/lib/redux/selectors.dart');
 
@@ -126,15 +123,38 @@ void main() {
   test('a substate outside the facade still gets its action', () async {
     // The action is what was asked for; refusing the whole command over the
     // half it volunteered would be the worse trade.
-    Directory(
-      fx.path('business/lib/redux/stray/actions'),
-    ).createSync(recursive: true);
+    // A slice with its state file, which is what makes it one, and no block in
+    // the facade.
+    fx.file('business/lib/redux/stray/models/stray_state.dart')
+      ..createSync(recursive: true)
+      ..writeAsStringSync('class StrayState {}\n');
     final r = await addAction(['save', '-s', 'stray', '-k', 'waiting']);
     expect(r.stderr, contains('SelectStray is not wired'));
     expect(
       fx.file('business/lib/redux/stray/actions/save_action.dart').existsSync(),
       isTrue,
     );
+  });
+
+  test('a facade that does not parse is reported as that, not as unwired', () {
+    // The slice is wired; selectors.dart has lost a `;`. Calling that "not
+    // wired" sent the author to run add-substate over a slice that exists.
+    fx.put(
+      'business/lib/redux/selectors.dart',
+      fx
+          .read('business/lib/redux/selectors.dart')
+          .replaceFirst('_state.logIn.email;', '_state.logIn.email'),
+    );
+    return addAction(['refresh', '-s', 'log_in', '-k', 'waiting']).then((r) {
+      expect(r.stderr, isNot(contains('is not wired')));
+      expect(r.stderr, contains('does not parse'));
+      expect(
+        fx
+            .file('business/lib/redux/log_in/actions/refresh_action.dart')
+            .existsSync(),
+        isTrue,
+      );
+    });
   });
 
   test('the live template carries no per-slice isWaiting', () {

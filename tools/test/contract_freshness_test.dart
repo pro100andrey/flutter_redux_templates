@@ -5,6 +5,8 @@ import 'package:test/test.dart';
 import 'package:tools/src/command_runner.dart';
 import 'package:tools/src/contract/contract_gen.dart';
 
+import 'support/paths.dart';
+
 /// The extension's generated constants match the CLI they came from.
 ///
 /// The same shape as `skills_freshness_test` and `template_freshness_test`, and
@@ -16,7 +18,6 @@ import 'package:tools/src/contract/contract_gen.dart';
 /// extraction of `ARTIFACT_KINDS` from `ui.ts` — a test standing in for a seam.
 /// Four more `--kind` sets had no test at all.
 void main() {
-  final repoRoot = p.dirname(Directory.current.absolute.path);
   const regen = 'Regenerate it: cd tools && dart run :xtask contract';
 
   test('the generated contract is not stale', () {

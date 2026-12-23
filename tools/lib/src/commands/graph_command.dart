@@ -1,19 +1,19 @@
 import 'dart:convert';
 
-import 'package:args/args.dart';
 import 'package:args/command_runner.dart';
 
 import '../graph/graph_model.dart';
 import '../graph/graph_reader.dart';
 import '../model/naming_convention.dart';
-import '../model/target_resolver.dart';
-import '../refusal.dart';
+import '../model/page_artifact.dart';
+import '../model/substate_artifact.dart';
 import '../util/casing.dart';
 import '../util/console.dart';
+import '../util/exit_codes.dart';
+import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 import 'graph_report.dart';
 import 'options.dart';
-import 'reading.dart';
 
 /// Emits the whole app as one graph.
 ///
@@ -24,7 +24,7 @@ import 'reading.dart';
 /// knows.
 ///
 /// The output names its own blind spots. `unresolved` lists what frx saw but
-/// could not follow, `orphans` lists actions nothing dispatches: without them,
+/// could not follow, `orphans` lists what it found no use of: without them,
 /// a connection frx failed to parse looks exactly like a connection that is not
 /// there, which is the one mistake a reader cannot detect on its own.
 class GraphCommand extends Command<int> {
@@ -68,11 +68,9 @@ class GraphCommand extends Command<int> {
         'fail-on-orphans',
         negatable: false,
         help:
-            'Exit 1 when the "nothing reaches" list is not empty — a gate for '
-            'CI. Advice rather than drift, which is why doctor does not report '
-            'it: `add-action -k waiting` writes an isWaiting getter nothing '
-            "reads yet, and a check that fired on frx's own output would be "
-            'noise.',
+            'Exit 1 when the "no use found" list is not empty. It can name '
+            'live code — frx reads text, not types — so gate on it only where '
+            'the list is known to be empty.',
       )
       ..addOption('root', help: kRootHelp);
   }
@@ -125,32 +123,19 @@ class GraphCommand extends Command<int> {
       depth = parsed;
     }
 
-    final FrxWorkspace workspace;
-    try {
-      workspace = FrxWorkspace.locate(startDir: results['root'] as String?);
-    } on FrxRefusal catch (e) {
-      return refused(e);
-    }
-
-    final AppGraph whole;
-    try {
-      whole = GraphReader(workspace).read();
-    } on FrxRefusal catch (e) {
-      return refused(e);
-    }
+    final workspace = FrxWorkspace.locate(
+      startDir: results['root'] as String?,
+    );
+    final whole = GraphReader(workspace).read();
 
     var graph = whole;
     if (focusArg != null) {
-      final resolved = _resolveFocus(focusArg, whole, results);
-      if (resolved.error != null) {
-        console.err.writeln('frx: ${resolved.error}');
-        return 70;
-      }
+      final (:id, :field) = _resolveFocus(focusArg, whole);
       graph = whole.focusOn(
-        resolved.id!,
+        id,
         depth: depth,
         direction: direction,
-        field: resolved.field,
+        field: field,
       );
     }
 
@@ -161,28 +146,26 @@ class GraphCommand extends Command<int> {
     }
 
     // The gate reads the graph that was printed, so with `--focus` it answers
-    // for the subgraph on screen — what a reader would check by eye.
+    // for the subgraph on screen — what a reader would check by eye. Each
+    // verdict on it is still the whole app's: see `AppGraph.orphans`.
     if (results.flag('fail-on-orphans') && graph.orphans.isNotEmpty) {
-      return 1;
+      return exitFound;
     }
 
     return 0;
   }
 
-  /// The node id [token] names, or the reason it names none.
+  /// The node id [token] names, and the one field of it when the token names
+  /// a field — or a refusal saying why it names none.
   ///
   /// Four spellings, most specific first: a node id, then a substate's field
   /// (`session.token`), then whatever the identifier resolver makes of a
   /// substate/page symbol, then a bare node name. The resolver is the one
   /// `frx which` and the editor's F2 already use — a second implementation of
   /// "what does `LogInRoute` mean" is how the conventions fork.
-  ({String? id, String? field, String? error}) _resolveFocus(
-    String token,
-    AppGraph graph,
-    ArgResults results,
-  ) {
+  ({String id, String? field}) _resolveFocus(String token, AppGraph graph) {
     if (graph.node(token) != null) {
-      return (id: token, field: null, error: null);
+      return (id: token, field: null);
     }
 
     // `session.token` — two lower-case identifiers, the first a substate.
@@ -191,46 +174,43 @@ class GraphCommand extends Command<int> {
     // reads as "only the persistor" about a typo.
     final field = _fieldSpelling.firstMatch(token);
     if (field != null) {
-      final id = 'substate:${Casing.parse(field[1]!).camel}';
+      final id = NodeId.substate(Casing.parse(field[1]!).camel);
       final node = graph.node(id);
       if (node != null) {
-        final fields = node.fields['fields'];
-        if (fields is! List) {
-          return (
-            id: null,
-            field: null,
-            error:
-                '${field[1]} is not a slice of ours — it has no state class '
-                'to list the fields of.',
+        final fields = node.stateFields;
+        if (fields == null) {
+          throw FrxRefusal(
+            '${field[1]} is not a slice of ours — it has no state class to '
+            'list the fields of.',
           );
         }
         if (!fields.contains(field[2])) {
-          return (
-            id: null,
-            field: null,
-            error:
-                '${field[1]} has no field `${field[2]}`. It has: '
-                '${fields.join(', ')}.',
+          throw FrxRefusal(
+            '${field[1]} has no field `${field[2]}`. It has: '
+            '${fields.join(', ')}.',
           );
         }
-        return (id: id, field: field[2], error: null);
+        return (id: id, field: field[2]);
       }
     }
 
-    final resolver = TargetResolver.locate(results['root'] as String?);
+    // "Is this a substate, is this a page" asked of the graph's own nodes: it
+    // was read from the same AppState and router the resolver would locate
+    // again, and a match is then a node by construction.
+    String substateId(Casing name) =>
+        NodeId.substate(SubstateArtifact(name).field);
+    String pageId(Casing name) => NodeId.page(PageArtifact(name).name.camel);
     final match = NamingConvention.resolve(
       token,
-      isSubstate: resolver.isSubstate,
-      isPage: resolver.isPage,
+      isSubstate: (name) => graph.node(substateId(name)) != null,
+      isPage: (name) => graph.node(pageId(name)) != null,
     );
     if (match != null) {
-      final camel = Casing.parse(match.name).camel;
-      final id = match.kind == ArtifactKind.substate
-          ? 'substate:$camel'
-          : 'page:$camel';
-      if (graph.node(id) != null) {
-        return (id: id, field: null, error: null);
-      }
+      final name = Casing.parse(match.name);
+      return (
+        id: match.kind == .substate ? substateId(name) : pageId(name),
+        field: null,
+      );
     }
 
     // Actions, selectors and services are not the resolver's business — it
@@ -241,28 +221,22 @@ class GraphCommand extends Command<int> {
         if (n.name == token) n,
     ];
     if (byName.length == 1) {
-      return (id: byName.single.id, field: null, error: null);
+      return (id: byName.single.id, field: null);
     }
 
     if (byName.length > 1) {
-      return (
-        id: null,
-        field: null,
-        error:
-            '"$token" names ${byName.length} nodes — '
-            '${byName.map((n) => n.id).join(', ')}. Pass one of those ids.',
+      throw FrxRefusal(
+        '"$token" names ${byName.length} nodes — '
+        '${byName.map((n) => n.id).join(', ')}. Pass one of those ids.',
       );
     }
 
-    return (
-      id: null,
-      field: null,
-      error:
-          'nothing in the graph is called "$token".\n'
-          'Takes a node id (page:logIn, substate:session, '
-          'action:logIn.SetEmailAction), a symbol (LogInRoute, LogInState), '
-          'a bare name (log_in) or a field (session.token). Run `frx graph` '
-          'to list them.',
+    throw FrxRefusal(
+      'nothing in the graph is called "$token".\n'
+      'Takes a node id (page:logIn, substate:session, '
+      'action:logIn.SetEmailAction), a symbol (LogInRoute, LogInState), '
+      'a bare name (log_in) or a field (session.token). Run `frx graph` '
+      'to list them.',
     );
   }
 

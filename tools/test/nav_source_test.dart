@@ -1,12 +1,12 @@
 import 'dart:io';
 
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:tools/src/redux/ast_edit.dart';
-import 'package:tools/src/refusal.dart';
+import 'package:tools/src/ast/ast_edit.dart';
 import 'package:tools/src/routing/nav_source.dart';
+import 'package:tools/src/util/refusal.dart';
 
 import 'support/parses.dart';
+import 'support/temp_tree.dart';
 
 /// A connector exactly as `frx add-page` writes one — the shape every hop
 /// starts from, and the one the wiring has to handle without help.
@@ -63,13 +63,16 @@ class ItemPageConnector extends StatelessWidget {
 }
 ''';
 
-File _tmp(String name, String content) {
-  final dir = Directory.systemTemp.createTempSync('frx_nav_');
-  addTearDown(() => dir.deleteSync(recursive: true));
-  return File(p.join(dir.path, name))..writeAsStringSync(content);
-}
+File _tmp(String name, String content) =>
+    TempTree('frx_nav_').put(name, content);
 
-const _nav = NavSource();
+/// A hop from `CatalogPage`, over [connector] and [page] written to disk —
+/// the editor reads both through the index, as the command has it do.
+NavSource _nav({String connector = _connector, String page = _page}) =>
+    NavSource(
+      connector: _tmp('catalog_page_connector.dart', connector),
+      page: _tmp('catalog_page.dart', page),
+    );
 
 void main() {
   group('reading the destination', () {
@@ -78,6 +81,22 @@ void main() {
         _tmp('item_page_connector.dart', _itemConnector),
       );
       // The path says `:id` exists; only the field says it is an int.
+      expect(params.map((p) => '${p.type} ${p.name}'), [
+        'int id',
+        'String slug',
+      ]);
+    });
+
+    test('and one declared in the class header the same way', () {
+      final params = NavSource.paramsOf(
+        _tmp('item_page_connector.dart', '''
+class const ItemPageConnector({
+  required final int id,
+  required final String slug,
+  super.key,
+}) extends StatelessWidget {}
+'''),
+      );
       expect(params.map((p) => '${p.type} ${p.name}'), [
         'int id',
         'String slug',
@@ -113,16 +132,16 @@ class ItemPageConnector extends StatelessWidget {
   });
 
   group('wiring the connector', () {
-    Edited wire({List<NavParam> params = const [NavParam('id', 'int')]}) =>
-        _nav.wireConnector(
-          original: _connector,
-          callback: 'onTapItem',
-          routeType: 'ItemRoute',
-          method: 'push',
-          args: params.map((p) => '${p.name}: ${p.name}').join(', '),
-          params: params,
-          pageClass: 'CatalogPage',
-        );
+    Edited wire({
+      List<NavParam> params = const [NavParam('id', 'int')],
+      String connector = _connector,
+    }) => _nav(connector: connector).wireConnector(
+      callback: 'onTapItem',
+      routeType: 'ItemRoute',
+      method: 'push',
+      params: params,
+      pageClass: 'CatalogPage',
+    );
 
     test('the result parses', () {
       expectParses(wire().source, reason: 'the wired connector');
@@ -183,29 +202,53 @@ class ItemPageConnector extends StatelessWidget {
       expect(source, contains('final void Function(int, String) onTapItem;'));
     });
 
+    test('a parameter that would shadow `dispatch` is renamed', () {
+      // `(dispatch) => dispatch(…)` calls the parameter.
+      final source = wire(params: const [NavParam('dispatch', 'int')]).source;
+      expect(
+        source,
+        contains(
+          'onTapItem: (dispatchArg) => '
+          'dispatch(GoAction.push(ItemRoute(dispatch: dispatchArg)))',
+        ),
+      );
+      expectParses(source);
+    });
+
+    test('a `_Vm` with a header declares the callback there, once', () {
+      final connector = _connector.replaceFirst(
+        'class _Vm extends Vm {\n  _Vm() : super(equals: const []);\n}',
+        'class _Vm({required final int total}) extends Vm {\n'
+            '  this : super(equals: [total]);\n}',
+      );
+      final wired = wire(connector: connector);
+      expectParses(wired.source);
+      expect(
+        wired.source,
+        contains(
+          RegExp(
+            r'class _Vm\(\{\s*required final int total,\s*'
+            r'required final void Function\(int\) onTapItem,?\s*\}\)',
+          ),
+        ),
+      );
+      expect('onTapItem;'.allMatches(wired.source), isEmpty);
+      expect(wire(connector: wired.source).changes, isEmpty);
+    });
+
     test('wiring the same hop twice changes nothing', () {
       final once = wire().source;
-      final twice = _nav.wireConnector(
-        original: once,
-        callback: 'onTapItem',
-        routeType: 'ItemRoute',
-        method: 'push',
-        args: 'id: id',
-        params: const [NavParam('id', 'int')],
-        pageClass: 'CatalogPage',
-      );
+      final twice = wire(connector: once);
       expect(twice.unchanged, isTrue);
       expect(twice.source, once);
     });
 
     test('--kind picks the GoAction factory', () {
-      final source = _nav
+      final source = _nav()
           .wireConnector(
-            original: _connector,
             callback: 'onTapItem',
             routeType: 'ItemRoute',
             method: 'replace',
-            args: '',
             params: const [],
             pageClass: 'CatalogPage',
           )
@@ -218,23 +261,99 @@ class ItemPageConnector extends StatelessWidget {
 
     test('a connector frx did not write is refused, not mangled', () {
       expect(
-        () => _nav.wireConnector(
-          original: 'class Whatever {}',
-          callback: 'onTapItem',
-          routeType: 'ItemRoute',
-          method: 'push',
-          args: '',
-          params: const [],
-          pageClass: 'CatalogPage',
-        ),
+        () => wire(connector: 'class Whatever {}'),
         throwsA(isA<FrxRefusal>()),
+      );
+    });
+
+    test(
+      'a page built in a form it cannot find is refused, not half-wired',
+      () {
+        // A prefixed construction is not `CatalogPage(...)` by name, so the
+        // argument was skipped while the page still gained a required callback
+        // — and the connector stopped compiling, with the command reporting
+        // success.
+        final prefixed = _connector
+            .replaceFirst(
+              "import 'package:ui/pages/catalog_page.dart';",
+              "import 'package:ui/pages/catalog_page.dart' as ui;",
+            )
+            .replaceFirst('const CatalogPage()', 'const ui.CatalogPage()');
+        expect(
+          () => wire(connector: prefixed),
+          throwsA(
+            isA<FrxRefusal>().having(
+              (r) => r.message,
+              'message',
+              allOf(
+                contains('catalog_page_connector.dart'),
+                contains('CatalogPage('),
+              ),
+            ),
+          ),
+        );
+      },
+    );
+
+    test('a page it builds but whose file is not there is refused', () {
+      // The connector would pass `onTapItem: vm.onTapItem` to a page that
+      // never gains the parameter — wirePage has no file to edit.
+      expect(
+        () =>
+            NavSource(
+              connector: _tmp('catalog_page_connector.dart', _connector),
+              page: TempTree('frx_nav_').file('catalog_page.dart'),
+            ).wireConnector(
+              callback: 'onTapItem',
+              routeType: 'ItemRoute',
+              method: 'push',
+              params: const [],
+              pageClass: 'CatalogPage',
+            ),
+        throwsA(
+          isA<FrxRefusal>().having(
+            (r) => r.message,
+            'message',
+            contains('builds `CatalogPage(...)`'),
+          ),
+        ),
+      );
+    });
+
+    test('with no page file there is nothing to half-wire', () {
+      // The command skips the page when it is not there, so the connector
+      // needs no argument for it either.
+      final wired =
+          NavSource(
+            connector: _tmp('catalog_page_connector.dart', _connector),
+            page: TempTree('frx_nav_').file('catalog_page.dart'),
+          ).wireConnector(
+            callback: 'onTapItem',
+            routeType: 'ItemRoute',
+            method: 'push',
+            params: const [],
+            pageClass: 'OtherPage',
+          );
+      expect(wired.source, contains('final void Function() onTapItem;'));
+    });
+
+    test('a connector that does not parse is refused, naming it', () {
+      // Offsets read off a recovered tree describe some other file.
+      expect(
+        () => wire(connector: _connector.replaceFirst('_Vm();', '_Vm(;')),
+        throwsA(
+          isA<FrxRefusal>().having(
+            (r) => r.message,
+            'message',
+            contains('catalog_page_connector.dart does not parse'),
+          ),
+        ),
       );
     });
   });
 
   group('wiring the page', () {
-    Edited wire() => _nav.wirePage(
-      content: _page,
+    Edited wire({String page = _page}) => _nav(page: page).wirePage(
       callback: 'onTapItem',
       pageClass: 'CatalogPage',
       params: const [NavParam('id', 'int')],
@@ -256,14 +375,11 @@ class ItemPageConnector extends StatelessWidget {
       // place to put the callback — splicing it after the last parameter
       // lands it inside the brackets and the file stops parsing.
       expect(
-        () => _nav.wirePage(
-          content:
+        () => _nav(
+          page:
               'class P extends StatelessWidget {\n'
               '  const P([this.a]);\n  final int? a;\n}\n',
-          callback: 'onTap',
-          pageClass: 'P',
-          params: const [],
-        ),
+        ).wirePage(callback: 'onTap', pageClass: 'P', params: const []),
         throwsA(isA<FrxRefusal>()),
       );
     });
@@ -274,12 +390,7 @@ class ItemPageConnector extends StatelessWidget {
 
     test('doing it twice changes nothing', () {
       final once = wire().source;
-      final twice = _nav.wirePage(
-        content: once,
-        callback: 'onTapItem',
-        pageClass: 'CatalogPage',
-        params: const [NavParam('id', 'int')],
-      );
+      final twice = wire(page: once);
       expect(twice.unchanged, isTrue);
       expect(twice.source, once);
     });

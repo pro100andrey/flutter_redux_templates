@@ -1,28 +1,14 @@
-// The extension's shared user-interaction helpers: the prompts, confirmations,
-// error surfacing, and "which folder / which frx" resolution that every command
-// repeats. Command code composes these instead of re-writing the same input
-// boxes and error dialogs. Depends on the CLI adapter (frx); knows nothing about
-// the settings or the extension's mutable state (watch, tree) — the two settings
-// it used to read went with the confirmation helper and the open-after-create
-// gate.
+// What the extension asks the user: the prompts, pickers and confirmations every
+// command repeats. Command code composes these instead of re-writing the same
+// input boxes. What it tells them afterwards is feedback.ts; which project and
+// which frx a command acts with is project.ts. Knows nothing about the settings
+// or the extension's mutable state (watch, tree).
 import * as vscode from 'vscode';
 
-import { KINDS } from './generated/contract';
-import * as frx from './frx';
-import type { Invocation, RunResult } from './frx';
-import * as naming from './naming';
-import * as paths from './paths';
+import { KINDS, LAYOUT } from './generated/contract';
+import type { Invocation } from './frx';
 import * as queries from './queries';
-
-/**
- * Where "Install frx" sends someone who has the extension and no CLI.
- *
- * The repository's install section rather than the latest release page: it
- * carries the one-line installer for all three platforms, and it keeps working
- * when the release the user would have landed on is superseded.
- */
-const INSTALL_DOCS_URL =
-  'https://github.com/pro100andrey/flutter_redux_templates#install-the-frx-cli';
+import type { AppGraph, GraphNode } from './queries';
 
 /**
  * The kinds `frx remove --kind` accepts, in its order.
@@ -34,8 +20,8 @@ const INSTALL_DOCS_URL =
  *
  * The first two are *wired* artifacts, resolved from what the project declares;
  * the rest are file sets resolved from disk. Only the first two can be picked
- * from a list, because only they have a `list-*` command that enumerates them —
- * the rest are reached by name, which is why `remove` auto-detects the kind.
+ * from a list, because only they are nodes of the graph the pickers read — the
+ * rest are reached by name, which is why `remove` auto-detects the kind.
  */
 export const ARTIFACT_KINDS = KINDS.remove;
 
@@ -66,83 +52,34 @@ interface PickRow extends vscode.QuickPickItem {
   frxKind?: ListedKind;
 }
 
-/** The folder a command was invoked on: the clicked one, else the first workspace folder. */
-export function folderOf(uri: vscode.Uri | undefined): string | undefined {
-  const dir = uri?.fsPath ?? vscode.workspace.workspaceFolders?.[0]?.uri.fsPath;
-  if (!dir) {
-    vscode.window.showErrorMessage('FRX: open a folder (or right-click a target folder) first.');
-  }
-  return dir;
+/**
+ * Why a typed name for something to create cannot be used, or undefined.
+ *
+ * Every name typed into a prompt is handed to the CLI as a positional, so the
+ * rule is also what keeps one from being read as an option: a name that
+ * started with `-` was parsed as a flag — `-b` asked for a build — and the
+ * command then complained about a missing name that had been typed.
+ */
+export function nameError(v: string, what = 'Name'): string | undefined {
+  const t = v.trim();
+  if (!t) return `${what} is required.`;
+  return /^[A-Za-z][A-Za-z0-9 _-]*$/.test(t)
+    ? undefined
+    : 'Start with a letter; use only letters, digits, spaces, _ or -.';
 }
 
 /**
- * The command preamble every scaffolder repeats: resolve the target *project*,
- * then resolve frx (explaining the failure). Returns `{ inv, targetDir }` ready
- * to run, or null when there's no project or frx is unavailable (a message was
- * already shown).
- *
- * `targetDir` is the project root, not the folder the command was invoked on.
- * The CLI's `--root` only walks *up*, so the palette — which has no clicked
- * folder and falls back to the first workspace folder — handed it a directory
- * above the project in any repository where the template was unpacked into a
- * subdirectory, and every command failed with "not inside a frx project".
+ * Why a typed reference to something that already exists cannot be used, or
+ * undefined — the wider shape `remove` resolves: a class (`_Private`,
+ * `SetValueAction`), a field (`profile.email`). Still never a leading `-`, for
+ * the reason [nameError] gives.
  */
-export async function resolveTarget(
-  context: vscode.ExtensionContext,
-  uri: vscode.Uri | undefined,
-): Promise<{ inv: Invocation; targetDir: string } | null> {
-  const invokedOn = folderOf(uri);
-  if (!invokedOn) return null;
-  const targetDir = paths.projectRootFor(invokedOn);
-  if (!targetDir) {
-    // Either nothing of ours is here, or several are and picking one would mean
-    // scaffolding into an app the user never named.
-    const roots = paths.findProjectRoots();
-    vscode.window.showErrorMessage(
-      roots.length > 1
-        ? `FRX: ${roots.length} frx projects are open — right-click inside the one you mean.`
-        : 'FRX: no frx project here (looked for app/lib/navigation/app_router.dart).',
-    );
-    return null;
-  }
-  const inv = await resolveOrExplain(context, targetDir);
-  if (!inv) return null;
-  return { inv, targetDir };
-}
-
-/** Resolve frx, or show an actionable error and return null. */
-export async function resolveOrExplain(
-  context: vscode.ExtensionContext,
-  targetDir: string,
-): Promise<Invocation | null> {
-  const inv = await frx.resolveFrx(context, targetDir);
-  if (inv) return inv;
-  // The install instruction leads with the download, not `dart install .`:
-  // someone who got here from the Marketplace has the extension and no checkout,
-  // and being told to run a command inside a directory they do not have is a
-  // dead end. Contributors already know the other way.
-  //
-  // Said, not awaited. A notification that offers buttons stays up until it is
-  // answered, and the promise behind it stays pending for as long as it does;
-  // the answer here is null either way, so there is nothing to wait for.
-  // Awaiting it held every command's promise open until a click — invisible in
-  // the editor, and how `frx.doctor` ran out the integration test's 60s on a
-  // runner with neither a binary nor a dart to `dart run` with.
-  void vscode.window
-    .showErrorMessage(
-      'FRX: could not find the `frx` CLI. Install it, set `frx.path`, or open the ' +
-        'monorepo so its tools/ package is reachable.',
-      'Install frx',
-      'Open Settings',
-    )
-    .then((pick) => {
-      if (pick === 'Install frx') {
-        vscode.env.openExternal(vscode.Uri.parse(INSTALL_DOCS_URL));
-      } else if (pick === 'Open Settings') {
-        vscode.commands.executeCommand('workbench.action.openSettings', 'frx.path');
-      }
-    });
-  return null;
+function referenceError(v: string): string | undefined {
+  const t = v.trim();
+  if (!t) return 'Name is required.';
+  return /^[A-Za-z_$][\w$. -]*$/.test(t)
+    ? undefined
+    : 'Start with a letter or _; use only letters, digits, _, $, . or spaces.';
 }
 
 /** Prompt for a name with the shared validation. Returns the trimmed name, or undefined if cancelled. */
@@ -152,35 +89,111 @@ export async function askName(title: string, placeHolder: string): Promise<strin
     prompt: 'Name — any casing (myProfile, my_profile, MyProfile)',
     placeHolder,
     ignoreFocusOut: true,
-    validateInput: (v) => {
-      const t = v.trim();
-      if (!t) return 'Name is required.';
-      return /^[A-Za-z][A-Za-z0-9 _-]*$/.test(t)
-        ? undefined
-        : 'Start with a letter; use only letters, digits, spaces, _ or -.';
-    },
+    validateInput: (v) => nameError(v),
   });
   return value === undefined ? undefined : value.trim();
 }
 
+/** What [askNameAndKind] asks. */
+export interface NameAndKind<K extends vscode.QuickPickItem> {
+  title: string;
+  /** An example name, shown while nothing is typed. */
+  placeHolder: string;
+  /** What Enter makes of the name — the first of them, unless another is chosen. */
+  kinds: readonly K[];
+  /** Rows that change the question instead of answering it, so they need no name. */
+  more?: readonly K[];
+  /** The name typed so far, when the question is asked again after one of [more]. */
+  name?: string;
+}
+
 /**
- * Pick an EXISTING substate by name, with type-to-filter over the live list
- * (`frx list-substates`). Each row shows the AppState field + its state type;
- * `showQuickPick` filters by both as you type. Falls back to a free-text input
- * box when the list can't be built (frx unavailable / no substates) so nothing
- * is lost. Returns the chosen field (camelCase), the typed text, or undefined
- * if cancelled.
+ * A name and what to make under it, in one window: type, press Enter.
+ *
+ * Asked apart — a box for the name, then a list for the kind — the commonest
+ * answer cost a window it added nothing to. The kinds stand under the name as
+ * it is typed, so the first is one Enter away and another one arrow more.
+ *
+ * Returns the trimmed name and the row chosen, or undefined when cancelled. The
+ * name is valid by [nameError] unless the row is one of [NameAndKind.more].
+ */
+export function askNameAndKind<K extends vscode.QuickPickItem>(
+  ask: NameAndKind<K>,
+): Promise<{ name: string; row: K } | undefined> {
+  // Whatever is typed is the name, not a filter over the rows.
+  const shown = (rows: readonly K[]): K[] => rows.map((r) => ({ ...r, alwaysShow: true }));
+  const kinds = shown(ask.kinds);
+  const more = shown(ask.more ?? []);
+  const line = { label: '', kind: vscode.QuickPickItemKind.Separator } as K;
+  const rows = more.length ? [...kinds, line, ...more] : kinds;
+
+  return new Promise((resolve) => {
+    const qp = vscode.window.createQuickPick<K>();
+    qp.title = `FRX — ${ask.title}`;
+    qp.placeholder = `Name, any casing — ${ask.placeHolder}`;
+    qp.ignoreFocusOut = true;
+    qp.items = rows;
+
+    // A name that cannot be used says so in place of the rows it could make.
+    // Assigned only when that changes: new items put the choice back on the
+    // first row, and would do it on every letter.
+    let refused: string | undefined;
+    const check = (value: string): void => {
+      const error = value.trim() ? nameError(value) : undefined;
+      if (error === refused) return;
+      refused = error;
+      qp.items = error ? [{ label: `$(error) ${error}`, alwaysShow: true } as K] : rows;
+    };
+    qp.onDidChangeValue(check);
+
+    let answer: { name: string; row: K } | undefined;
+    qp.onDidAccept(() => {
+      const row = qp.selectedItems[0];
+      if (!row || refused !== undefined) return;
+      const name = qp.value.trim();
+      if (!name && !more.includes(row)) {
+        qp.placeholder = `Type a name first — ${ask.placeHolder}`;
+        return;
+      }
+      answer = { name, row };
+      qp.hide();
+    });
+    qp.onDidHide(() => {
+      qp.dispose();
+      resolve(answer);
+    });
+    qp.value = ask.name ?? '';
+    qp.show();
+  });
+}
+
+/** The substates a picker offers: those with a folder, which excludes async_redux's `wait`. */
+function substatesOf(graph: AppGraph | null): GraphNode[] {
+  return graph?.nodes.filter((n) => n.kind === 'substate' && n.file) ?? [];
+}
+
+/** The pages a picker offers, by the name `remove`, `rename` and `add-nav` resolve. */
+function pagesOf(graph: AppGraph | null): GraphNode[] {
+  return graph?.nodes.filter((n) => n.kind === 'page') ?? [];
+}
+
+/**
+ * Pick an EXISTING substate by name, with type-to-filter over the app's graph.
+ * Each row shows the AppState field + its state type; `showQuickPick` filters
+ * by both as you type. Falls back to a free-text input box when there is
+ * nothing to list (frx unavailable / no substates) so nothing is lost. Returns
+ * the chosen field (camelCase), the typed text, or undefined if cancelled.
+ *
+ * @param graph the app's, from the session that holds it (`App.graph`)
  */
 export async function pickSubstate(
-  inv: Invocation,
-  root: string,
+  graph: AppGraph | null,
   title: string,
 ): Promise<string | undefined> {
-  // Skip `wait` and other file-less pseudo-substates — they have no folder.
-  const subs = (await queries.listSubstates(inv, root))?.filter((s) => s.file);
-  if (subs && subs.length) {
+  const subs = substatesOf(graph);
+  if (subs.length) {
     const pick = await vscode.window.showQuickPick(
-      subs.map((s) => ({ label: s.field, description: s.type })),
+      subs.map((s) => ({ label: s.name, description: s.type })),
       {
         title: `FRX — ${title}`,
         placeHolder: 'Type to filter substates',
@@ -190,44 +203,39 @@ export async function pickSubstate(
     );
     return pick === undefined ? undefined : pick.label;
   }
-  return vscode.window.showInputBox({
+  const typed = await vscode.window.showInputBox({
     title: `FRX — ${title}`,
     prompt: 'Substate name (its folder under redux, any casing)',
     placeHolder: 'profile',
     ignoreFocusOut: true,
-    validateInput: (v) => (v.trim() ? undefined : 'Substate is required.'),
+    validateInput: (v) => nameError(v, 'Substate'),
   });
+  return typed?.trim();
 }
 
 /**
  * Pick an EXISTING artifact — a substate OR a page — with type-to-filter over
- * the live lists (`list-substates` + `list-routes`), split into **Substates**
- * and **Pages** groups so the two kinds don't read as one flat list.
+ * the app's graph, split into **Substates** and **Pages** groups so the two
+ * kinds don't read as one flat list.
  *
  * Returns `{ name, kind }` — `kind` lets the caller pass `--kind`, so the CLI
- * never has to re-ask which one you meant. The free-text fallback (no lists
- * readable) returns `{ name, kind: undefined }`. Undefined if cancelled.
+ * never has to re-ask which one you meant. The free-text fallback (nothing to
+ * list) returns `{ name, kind: undefined }`. Undefined if cancelled.
  */
 export async function pickArtifact(
-  inv: Invocation,
-  root: string,
+  graph: AppGraph | null,
   title: string,
 ): Promise<PickedArtifact | undefined> {
-  const [subs, routes] = await Promise.all([
-    queries.listSubstates(inv, root),
-    queries.listRoutes(inv, root),
-  ]);
-  const substates: PickRow[] = (subs ?? [])
-    .filter((s) => s.file) // skip the file-less `wait` pseudo-substate
-    .map((s) => ({ label: s.field, description: s.type, frxKind: 'substate' }));
-  const pages: PickRow[] = (routes ?? [])
-    .filter((r) => r.route && r.route.endsWith('Route'))
-    // Strip the generated `Route` suffix — remove/rename expect the base name.
-    .map((r) => ({
-      label: naming.stripSuffix(r.route, 'Route'),
-      description: r.path || r.route,
-      frxKind: 'page',
-    }));
+  const substates: PickRow[] = substatesOf(graph).map((s) => ({
+    label: s.name,
+    description: s.type,
+    frxKind: 'substate',
+  }));
+  const pages: PickRow[] = pagesOf(graph).map((p) => ({
+    label: p.name,
+    description: p.path || p.route,
+    frxKind: 'page',
+  }));
 
   if (substates.length || pages.length) {
     const items: PickRow[] = [];
@@ -251,30 +259,27 @@ export async function pickArtifact(
     prompt: 'Substate or page name (any casing)',
     placeHolder: 'myProfile',
     ignoreFocusOut: true,
-    validateInput: (v) => (v.trim() ? undefined : 'Name is required.'),
+    validateInput: referenceError,
   });
-  return typed === undefined ? undefined : { name: typed, kind: undefined };
+  return typed === undefined ? undefined : { name: typed.trim(), kind: undefined };
 }
 
 /**
- * Pick an EXISTING page, with type-to-filter over `frx list-routes`. Rows show
- * the base name plus the route's path. Returns the base name (the casing the
- * CLI resolves), or undefined if cancelled / nothing to pick.
+ * Pick an EXISTING page, with type-to-filter over the app's graph. Rows show
+ * the page's name plus its route's path. Returns the name (the casing the CLI
+ * resolves), or undefined if cancelled / nothing to pick.
+ *
+ * @param nothing what an app with no pages leaves the caller unable to do —
+ *   `nothing to diagram` — since the Flow view and `add-nav` both ask
  */
 export async function pickPage(
-  inv: Invocation,
-  root: string,
+  graph: AppGraph | null,
   title: string,
+  nothing: string,
 ): Promise<string | undefined> {
-  const routes = (await queries.listRoutes(inv, root)) ?? [];
-  const items = routes
-    .filter((r) => r.route && r.route.endsWith('Route'))
-    .map((r) => ({
-      label: naming.stripSuffix(r.route, 'Route'),
-      description: r.path || r.route,
-    }));
+  const items = pagesOf(graph).map((p) => ({ label: p.name, description: p.path || p.route }));
   if (!items.length) {
-    vscode.window.showWarningMessage('FRX: no routes found — nothing to diagram.');
+    vscode.window.showWarningMessage(`FRX: no routes found — ${nothing}.`);
     return undefined;
   }
   const pick = await vscode.window.showQuickPick(items, {
@@ -284,6 +289,45 @@ export async function pickPage(
     ignoreFocusOut: true,
   });
   return pick === undefined ? undefined : pick.label;
+}
+
+/** A quick pick among [items], as every step of a command asks one. */
+export function pickOne<T extends vscode.QuickPickItem>(
+  title: string,
+  placeHolder: string,
+  items: readonly T[],
+): Thenable<T | undefined> {
+  return vscode.window.showQuickPick<T>(items, { title: `FRX — ${title}`, placeHolder, ignoreFocusOut: true });
+}
+
+/** What a comma-separated list of names asks, and how it refuses one — see [askList]. */
+export interface ListPrompt {
+  title: string;
+  prompt: string;
+  placeHolder: string;
+  /** The fewest names accepted, and what to say for fewer. */
+  min: number;
+  tooFew: string;
+  /** What one name is called: `Invalid <noun> "x".` */
+  noun: string;
+}
+
+/** Prompt for comma-separated names. Returns them trimmed, or undefined if cancelled. */
+export async function askList(ask: ListPrompt): Promise<string[] | undefined> {
+  const split = (v: string): string[] => v.split(',').map((t) => t.trim()).filter(Boolean);
+  const raw = await vscode.window.showInputBox({
+    title: `FRX — ${ask.title}`,
+    prompt: ask.prompt,
+    placeHolder: ask.placeHolder,
+    ignoreFocusOut: true,
+    validateInput: (v) => {
+      const items = split(v);
+      if (items.length < ask.min) return ask.tooFew;
+      const bad = items.find((t) => nameError(t) !== undefined);
+      return bad ? `Invalid ${ask.noun} "${bad}".` : undefined;
+    },
+  });
+  return raw === undefined ? undefined : split(raw);
 }
 
 export async function confirmOverwrite(message: string): Promise<boolean> {
@@ -312,7 +356,7 @@ export async function pickDir(
   if (!known) {
     return vscode.window.showInputBox({
       title: 'FRX — widget folder',
-      prompt: 'Folder under ui/lib to write into',
+      prompt: `Folder under ${LAYOUT.ui} to write into`,
       placeHolder: 'inputs',
       ignoreFocusOut: true,
       validateInput: dirError,
@@ -368,7 +412,7 @@ export async function pickDir(
  * new-folder rule to everything made the picker stricter than the CLI — it
  * would list a `myWidgets` returned by `list-widget-dirs` and then refuse the
  * pick, silently, by resolving undefined. add_widget_command.dart says so at
- * the point it decides: "otherwise completion and the picker would offer names
+ * the point it decides: "otherwise the editor's picker would offer names
  * (`myWidgets`) that this then refuses".
  */
 function dirError(value: string, existing: readonly string[] = []): string | undefined {
@@ -380,28 +424,8 @@ function dirError(value: string, existing: readonly string[] = []): string | und
     : 'Use a single lower_snake_case folder name.';
 }
 
-/**
- * Open a file frx created.
- *
- * Unconditional: if you scaffolded it, you are about to edit it. The setting
- * that used to gate this described a fork nobody took.
- */
-export async function open(file: string | null | undefined): Promise<void> {
-  if (!file) return;
-  try {
-    const doc = await vscode.workspace.openTextDocument(file);
-    await vscode.window.showTextDocument(doc, { preview: false });
-  } catch {
-    /* non-fatal */
-  }
-}
-
-/** Report a failed run, surfacing the output channel. */
-export function fail(res: RunResult): void {
-  frx.output().show(true);
-  const detail = (res.stderr || res.stdout || '').trim().split('\n').slice(-3).join(' ');
-  vscode.window.showErrorMessage(`FRX failed (exit ${res.code}). ${detail}`.trim());
-}
+/** Order-independent identity of a selection, for recognising an echo. */
+const keyOf = (names: readonly string[]): string => [...names].sort().join(',');
 
 /**
  * Multi-select over the action mixins, resolving conflicts as you pick.
@@ -425,9 +449,6 @@ export function fail(res: RunResult): void {
  * Returns the chosen names, `[]` for none, or undefined when cancelled — the
  * three outcomes a caller has to tell apart.
  */
-/** Order-independent identity of a selection, for recognising an echo. */
-const keyOf = (names: readonly string[]): string => [...names].sort().join(',');
-
 export async function pickMixins(
   inv: Invocation,
   root: string,

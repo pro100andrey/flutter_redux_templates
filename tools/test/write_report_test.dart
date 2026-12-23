@@ -3,10 +3,15 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:tools/src/engine/changeset.dart';
+import 'package:tools/src/engine/dart_process.dart';
+import 'package:tools/src/engine/write_report.dart';
+import 'package:tools/src/util/exit_codes.dart';
 
 import 'support/fixture.dart';
 import 'support/in_process.dart';
 import 'support/shape.dart';
+import 'support/temp_tree.dart';
 
 /// The machine write format: **one shape in two states**.
 ///
@@ -15,6 +20,8 @@ import 'support/shape.dart';
 /// plus a marker, that a change carries a diff rather than file contents, and
 /// that a build handed to a live watch is reported where it happened.
 void main() {
+  _renderingTests();
+
   late Fixture fx;
 
   setUp(() => fx = Fixture.create());
@@ -183,8 +190,8 @@ void main() {
       )..writeAsStringSync('sleep 30\n');
       // Started *inside the fixture*: a watch is only this build's partner
       // when it is watching this tree, and one running anywhere else is
-      // another project's — which is what `frx batch -b` used to hand the
-      // build to, reporting success and generating nothing.
+      // another project's — which a `-b` run used to hand the build to,
+      // reporting success and generating nothing.
       final decoy = await Process.start('sh', [
         script.path,
         'watch',
@@ -224,6 +231,137 @@ void main() {
     test('the command names itself, so a log of results is readable', () async {
       final out = await write(['add-substate', 'cart', '--dry-run', '--json']);
       expect(out['command'], 'add-substate');
+    });
+  });
+
+  group('a build that fails after the write', () {
+    // The changeset has landed by then. A build that threw took the report
+    // with it: files written, empty stdout, exit 70 — and the editor said
+    // "FRX failed" over a write that had happened.
+    const missing = DartTool('/frx-nonexistent/dart');
+
+    Future<Ran> build(List<String> args, {DartTool tool = missing}) =>
+        withDartTool(
+          tool,
+          () => runInProcess(fx, [...args, '-b', '--no-format']),
+        );
+
+    Map<String, Object?> buildOf(Ran r) =>
+        (jsonDecode(r.stdout) as Map<String, Object?>)['build']!
+            as Map<String, Object?>;
+
+    test('still prints the result, the build marked failed', () async {
+      final r = await build(['add-substate', 'cart', '--json']);
+      expect(r.exitCode, exitFailure, reason: 'dart could not start');
+      final out = jsonDecode(r.stdout) as Map<String, Object?>;
+      expect(out['applied'], isTrue);
+      final built = buildOf(r);
+      expect(built['ran'], isFalse);
+      expect(built['failed'], isTrue);
+      expect(built['error'], contains('/frx-nonexistent/dart'));
+      expect(
+        fx.file('business/lib/redux/cart/models/cart_state.dart').existsSync(),
+        isTrue,
+      );
+    });
+
+    test("keeps build_runner's own exit code when it ran", () async {
+      final bin = TempTree('frx_failing_dart_');
+      final dart = bin.put('dart', '#!/bin/sh\n[ "\$1" = run ] && exit 3\n');
+      Process.runSync('chmod', ['+x', dart.path]);
+
+      final r = await build([
+        'add-substate',
+        'cart',
+        '--json',
+      ], tool: DartTool(dart.path));
+      expect(r.exitCode, 3);
+      final built = buildOf(r);
+      expect(built['ran'], isTrue);
+      expect(built['failed'], isTrue);
+      expect(built['error'], contains('exit 3'));
+    }, testOn: 'posix');
+
+    test(
+      'the human report says the files landed and the build did not',
+      () async {
+        final r = await build(['add-substate', 'cart']);
+        expect(r.exitCode, exitFailure);
+        expect(r.stdout, contains('✓ Wrote'));
+        expect(r.stderr, contains('✗ build_runner did not run'));
+        expect(r.stderr, contains('The files are written'));
+        expect(r.stderr, contains('build_runner build'));
+      },
+    );
+
+    test(
+      'a build that worked, or was never asked for, has not failed',
+      () async {
+        final planned = await write([
+          'add-model',
+          'money',
+          '--dry-run',
+          '--json',
+        ]);
+        final applied = await write(['add-model', 'money', '--json']);
+        for (final out in [planned, applied]) {
+          final built = out['build']! as Map<String, Object?>;
+          expect(built['failed'], isFalse);
+          expect(built.containsKey('error'), isTrue);
+          expect(built['error'], isNull);
+        }
+        expectSameShape(planned, applied);
+      },
+    );
+  });
+
+  group('what a command has to warn about travels with the result', () {
+    // The editor runs every writing command with `--json`, which skips the
+    // narration; a warning said only there reached nobody, and a public page
+    // stayed behind the guard with a "created page" toast over it.
+    void renameAuthArea() {
+      const router = 'app/lib/navigation/app_router.dart';
+      fx.put(router, fx.read(router).replaceAll('_authArea', '_openArea'));
+    }
+
+    test('every result carries warnings, empty when there are none', () async {
+      final planned = await write([
+        'add-substate',
+        'cart',
+        '--dry-run',
+        '--json',
+      ]);
+      expect(planned['warnings'], isEmpty);
+      final applied = await write(['add-page', 'settings', '--json']);
+      expect(applied['warnings'], isEmpty);
+    });
+
+    test('a public route the guard could not take is a warning', () async {
+      renameAuthArea();
+      final out = await write(['add-page', 'settings', '--public', '--json']);
+      expect(out['warnings'], [contains('_authArea')]);
+    });
+
+    test('in the human report it is a ⚠ line among the plan', () async {
+      renameAuthArea();
+      final r = await runInProcess(fx, ['add-page', 'settings', '--public']);
+      expect(r.exitCode, 0, reason: r.stderr);
+      expect(r.stdout, contains('⚠ --public: could not find'));
+    });
+
+    test('a field already there is a warning, not a silent success', () async {
+      await write(['add-field', 'log_in', 'nickname:String?', '--json']);
+      final again = await write([
+        'add-field',
+        'log_in',
+        'nickname:String?',
+        '--json',
+      ]);
+      expect(changes(again), isEmpty);
+      expect(again['warnings'], [
+        allOf(contains('"nickname" already present'), contains('--force')),
+        contains('getter "nickname" already present'),
+      ]);
     });
   });
 
@@ -293,3 +431,94 @@ void main() {
     expect(jsonDecode(inProc.stdout), isA<Map<String, Object?>>());
   });
 }
+
+/// The plan a human reads, rendered from the same frozen report the machine
+/// format is.
+void _renderingTests() => group('rendered from the frozen report', () {
+  late Directory dir;
+
+  setUp(() => dir = Directory.systemTemp.createTempSync('frx_report_'));
+  tearDown(() => dir.deleteSync(recursive: true));
+
+  String at(String rel) => p.join(dir.path, rel);
+  WriteReport of(List<Change> changes) => WriteReport.of(
+    Changeset(changes),
+    command: 'probe',
+    relativeTo: dir.path,
+  );
+
+  group('the human plan', () {
+    test('tells create from overwrite by looking at the disk', () {
+      File(at('there.dart')).writeAsStringSync('old');
+      final out = of([
+        WriteFile(at('fresh.dart'), 'a'),
+        WriteFile(at('there.dart'), 'b'),
+      ]).human(from: dir.path);
+      expect(out, contains('create  fresh.dart'));
+      expect(out, contains('overwrite  there.dart'));
+    });
+
+    test('names every kind of change', () {
+      final out = of([
+        WriteFile(at('a.dart'), 'a'),
+        EditFile(at('b.dart'), before: 'x', after: 'y'),
+        DeleteFile(at('c.dart')),
+        DeleteDirectory(at('sub')),
+        MoveFile(from: at('d.dart'), path: at('e.dart')),
+      ]).human(from: dir.path);
+      expect(out, contains('create  a.dart'));
+      expect(out, contains('edit  b.dart'));
+      expect(out, contains('delete  c.dart'));
+      expect(out, contains('delete  sub${p.separator}'));
+      expect(out, contains('move  d.dart → e.dart'));
+    });
+
+    test('is frozen: what it says is what the disk held when asked', () {
+      // Frozen before the apply, so a plan printed afterwards does not call
+      // every creation an overwrite of itself.
+      final report = of([WriteFile(at('a.dart'), 'new\n')]);
+      File(at('a.dart')).writeAsStringSync('new\n');
+      expect(report.human(from: dir.path), contains('create  a.dart'));
+      expect(report.diff(from: dir.path), contains('+new'));
+    });
+  });
+
+  group('the diff', () {
+    test('a new file diffs against nothing', () {
+      final out = of([
+        WriteFile(at('a.dart'), 'hello\n'),
+      ]).diff(from: dir.path);
+      expect(out, contains('+++ b/a.dart'));
+      expect(out, contains('+hello'));
+    });
+
+    test('an overwrite diffs against what it replaces', () {
+      File(at('a.dart')).writeAsStringSync('was\n');
+      final out = of([WriteFile(at('a.dart'), 'now\n')]).diff(from: dir.path);
+      expect(out, contains('-was'));
+      expect(out, contains('+now'));
+    });
+
+    test('an edit diffs against the before it carries, not the disk', () {
+      // The file on disk is deliberately a third value: a command computes the
+      // edit up front, and a later change in the same set may already have
+      // rewritten the file by the time the diff is printed.
+      File(at('a.dart')).writeAsStringSync('on disk\n');
+      final out = of([
+        EditFile(at('a.dart'), before: 'was\n', after: 'now\n'),
+      ]).diff(from: dir.path);
+      expect(out, contains('-was'));
+      expect(out, contains('+now'));
+      expect(out, isNot(contains('on disk')));
+    });
+
+    test('deletes and moves contribute no text', () {
+      final report = of([
+        DeleteFile(at('a.dart')),
+        DeleteDirectory(at('sub')),
+        MoveFile(from: at('b.dart'), path: at('c.dart')),
+      ]);
+      expect(report.diff(from: dir.path), isEmpty);
+    });
+  });
+});

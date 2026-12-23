@@ -9,12 +9,14 @@
 // The question "is this symbol an FRX artifact, and what is its canonical base
 // name" is answered by `frx which` (see queries.ts), so the naming conventions
 // stay in the CLI. This file only decides which word to ask about.
+import * as path from 'path';
 import * as vscode from 'vscode';
 
-import * as frx from './frx';
+import { LAYOUT } from './generated/contract';
+import * as resolve from './resolve';
 import * as paths from './paths';
 import * as queries from './queries';
-import type { WhichMatch } from './queries';
+import type { AppGraph, WhichMatch } from './queries';
 
 /** The artifact under `position`, with the range its symbol occupies. */
 export interface CursorArtifact {
@@ -24,7 +26,9 @@ export interface CursorArtifact {
 
 /**
  * Resolve the identifier under `position` in `document` to an FRX artifact, or
- * null when it is not one (or when frx / the workspace cannot be resolved).
+ * null when it is not one (or when frx / the document's project cannot be
+ * resolved). The project is the document's own, which is the one a rename of
+ * what is found runs in — not necessarily the window's.
  */
 export async function artifactAt(
   context: vscode.ExtensionContext,
@@ -33,9 +37,9 @@ export async function artifactAt(
 ): Promise<CursorArtifact | null> {
   const range = document.getWordRangeAtPosition(position, /[A-Za-z_][A-Za-z0-9_]*/);
   if (!range) return null;
-  const root = paths.findWorkspaceRoot();
+  const root = paths.projectRootFor(document.uri.fsPath);
   if (!root) return null;
-  const inv = await frx.resolveFrx(context, root);
+  const inv = await resolve.resolveFrx(context, root);
   if (!inv) return null;
   const match = await queries.which(inv, document.getText(range), root);
   return match ? { range, match } : null;
@@ -57,4 +61,26 @@ export async function artifactAtActiveCursor(
   if (!editor || editor.document.languageId !== 'dart') return null;
   const found = await artifactAt(context, editor.document, editor.selection.active);
   return found?.match ?? null;
+}
+
+/**
+ * The substate whose folder the active editor's file is in — an action, the
+ * state class — or null. What "add an action" is about when it is asked from
+ * that file, so it does not have to ask which.
+ *
+ * Matched by folder rather than by name: the folder is snake_case and the
+ * field is whatever `AppState` calls it, and the graph holds both.
+ */
+export function substateOfActiveFile(graph: AppGraph | null, root: string): string | null {
+  const editing = vscode.window.activeTextEditor?.document.uri.fsPath;
+  if (!graph || !editing) return null;
+  const redux = path.join(root, ...LAYOUT.redux.split('/'));
+  /** The first folder under `redux/` on the way to [file], or null outside it. */
+  const folderOf = (file: string): string | null => {
+    const steps = path.relative(redux, file).split(path.sep);
+    return steps.length > 1 && steps[0] !== '..' ? steps[0] : null;
+  };
+  const folder = folderOf(editing);
+  if (!folder) return null;
+  return graph.nodes.find((n) => n.kind === 'substate' && n.file && folderOf(n.file) === folder)?.name ?? null;
 }

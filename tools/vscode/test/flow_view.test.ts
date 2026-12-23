@@ -49,28 +49,24 @@ test("nothing is vendored — mermaid is the platform's", () => {
     : [];
   assert.deepStrictEqual(strays, [], 'media/ holds artwork and the map page only');
   const page = path.join(media, 'map');
+  // The stylesheet, and one script per source under src/page — nothing else.
+  const own = new Set([
+    'map.css',
+    ...fs
+      .readdirSync(path.join(ROOT, 'src', 'page'))
+      .filter((f) => f.endsWith('.ts') && !f.endsWith('.d.ts'))
+      .map((f) => f.replace(/\.ts$/, '.js')),
+  ]);
   const vendored = fs.existsSync(page)
-    ? fs.readdirSync(page).filter((f) => /\.min\.|mermaid|vendor/i.test(f) || !/^map\.(css|js)$/.test(f))
+    ? fs.readdirSync(page).filter((f) => /\.min\.|mermaid|vendor/i.test(f) || !own.has(f))
     : [];
-  assert.deepStrictEqual(vendored, [], 'media/map/ is the page itself: map.css and map.js, nothing shipped in');
+  assert.deepStrictEqual(vendored, [], 'media/map/ is the page itself: map.css and its compiled scripts, nothing shipped in');
 
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   // 1.121 is the release that merged `mermaid-markdown-features` in; below it
   // the preview shows our diagram as a plain code block, so this floor is
   // load-bearing rather than incidental.
   assert.strictEqual(pkg.engines.vscode, '^1.121.0');
-});
-
-test('the view-switching buttons live in the preview toolbar', () => {
-  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-  const titles = pkg.contributes.menus['editor/title'] ?? [];
-  for (const command of ['frx.flow', 'frx.routes']) {
-    const entry = titles.find(
-      (e: { command: string; when?: string }) =>
-        e.command === command && e.when?.includes("activeWebviewPanelId == 'markdown.preview'"),
-    );
-    assert.ok(entry, `${command} is contributed to the preview's toolbar`);
-  }
 });
 
 test('the scratch document is named for what it holds, not for one of two views', () => {
@@ -84,7 +80,7 @@ test('the scratch document is named for what it holds, not for one of two views'
 });
 
 test('the scratch document goes to workspace storage, not the shared one', () => {
-  const { scratchDir } = require('../src/flow_view');
+  const { scratchDir } = require('../src/scratch');
   const workspace = { fsPath: '/ws' };
   const global = { fsPath: '/global' };
   // Global storage is one directory for every window: a second monorepo would

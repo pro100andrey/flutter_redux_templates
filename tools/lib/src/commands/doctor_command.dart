@@ -1,13 +1,16 @@
 import 'dart:convert';
 
 import 'package:args/command_runner.dart';
-import 'package:path/path.dart' as p;
 
 import '../audit/checks.dart';
 import '../audit/finding.dart';
+import '../audit/finding_line.dart';
+import '../skills/skill_gen.dart';
 import '../util/console.dart';
+import '../util/exit_codes.dart';
 import '../workspace/frx_workspace.dart';
 import 'doctor_repair.dart';
+import 'frx_command.dart';
 import 'options.dart';
 
 /// Audits the project for common drift: substates not wired into `AppState`,
@@ -61,10 +64,13 @@ class DoctorCommand extends Command<int> {
     final fix = argResults?['fix'] as bool? ?? false;
     final json = argResults?['json'] as bool? ?? false;
     final repo = FrxWorkspace.locate(startDir: root);
+    // One rendering for the audit, the repair and the re-check: the skills are
+    // a function of the commands, which nothing here changes.
+    final skills = SkillGen(runner!.visibleCommands);
 
     // Process-state observations are for a human reading the report; the
     // editor re-audits on file events and would keep a stale one on screen.
-    var findings = audit(repo, processState: !json);
+    var findings = audit(repo, skills: skills, processState: !json);
 
     // Machine-readable mode is read-only (the VSCode Problems integration reads
     // it); emit and exit before any report or repair.
@@ -95,16 +101,39 @@ class DoctorCommand extends Command<int> {
       ..writeln()
       ..writeln('--fix: applying ${fixes.length} remediation(s)…');
 
-    await repair(repo, fixes);
+    final repaired = await repair(repo, fixes, skillGen: skills);
 
     console.out
       ..writeln()
       ..writeln('Re-checking…')
       ..writeln();
-    findings = audit(repo, processState: true);
+    findings = [
+      for (final f in audit(repo, skills: skills, processState: true))
+        _pendingOnWatch(f, repaired.handedToWatch) ?? f,
+    ];
     _report(repo, findings);
     return _exitCode(findings);
   }
+
+  /// [f] as what it is once its build was handed to a live watch: pending
+  /// rather than missing, or null when that is not what happened to it.
+  ///
+  /// The re-check runs the moment the repair returns, and a watch rebuilds
+  /// when it gets to it — so the part it was just handed is still absent, and
+  /// reporting it as the same error, exit 1, told the developer the fix had
+  /// failed when it had only been passed on. Still said, as a warning, since
+  /// frx cannot tell a working watch from a wedged one; not a failure.
+  static Finding? _pendingOnWatch(Finding f, Set<String> handedToWatch) =>
+      switch (f.fix) {
+        BuildRunnerFix(:final package) when handedToWatch.contains(package) =>
+          Finding.warn(
+            '${f.message} — pending: handed to the running build_runner '
+            'watch.',
+            file: f.file,
+            at: f.at,
+          ),
+        _ => null,
+      };
 
   void _report(FrxWorkspace repo, List<Finding> findings) {
     console.out
@@ -116,16 +145,7 @@ class DoctorCommand extends Command<int> {
     }
     final errors = findings.where((f) => f.severity == Severity.error).length;
     for (final f in findings) {
-      // The line, when the finding is about one: the message names the file
-      // already, and a reader with a terminal that links `path:line` gets a
-      // jump instead of a search.
-      final at = f.line == null
-          ? ''
-          : '  (${p.relative(f.file!, from: repo.root.path)}:${f.line}'
-                '${f.column == null ? '' : ':${f.column}'})';
-      console.out.writeln(
-        '  ${f.severity == Severity.error ? '✗' : '⚠'} ${f.message}$at',
-      );
+      console.out.writeln(findingLine(repo, f));
     }
     console.out
       ..writeln()
@@ -133,5 +153,5 @@ class DoctorCommand extends Command<int> {
   }
 
   int _exitCode(List<Finding> findings) =>
-      findings.any((f) => f.severity == Severity.error) ? 1 : 0;
+      findings.any((f) => f.severity == Severity.error) ? exitFound : 0;
 }

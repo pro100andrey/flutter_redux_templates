@@ -3,8 +3,8 @@
 // paths.findWorkspaceRoot). The enabled/disabled choice is persisted per-workspace
 // in workspaceState, so a watch left ON auto-resumes on the next VSCode reload.
 //
-// While the watch is running, codegen regenerates on save, so the callers skip
-// their "run build_runner now?" prompts (see scaffold.maybeRunBuildRunner).
+// While the watch is running, codegen regenerates on save, so the writing
+// commands neither ask for nor pass `-b` (see scaffold.buildFlag).
 import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as path from 'path';
@@ -12,6 +12,10 @@ import * as vscode from 'vscode';
 
 import { BuildLogParser } from './buildlog';
 import * as diag from './diagnostics';
+import * as proc from './proc';
+import type { SpawnFn } from './proc';
+
+export type { SpawnFn } from './proc';
 
 const STATE_KEY = 'frx.watchEnabled';
 
@@ -27,23 +31,15 @@ const DRAIN_MS = 10_000;
  */
 const STOP_MS = 15_000;
 
-/**
- * The `child_process.spawn` seam.
- *
- * Injected so the state machine below can be tested without a real
- * `build_runner` — the transitions it owns (and the one it used to get wrong)
- * are decided by whether a process is alive, which is otherwise only observable
- * by starting one.
- */
-export type SpawnFn = (
-  command: string,
-  args: string[],
-  options: cp.SpawnOptions,
-) => cp.ChildProcess;
-
 export class FrxWatch {
   private _child: cp.ChildProcess | null = null;
+  /** The start in progress, which a concurrent start joins (see `_start`). */
+  private _starting: Promise<void> | null = null;
+  /** The reap in progress, which a start waits out (see `_start`). */
+  private _reaping: Promise<void> | null = null;
   private _channel: vscode.OutputChannel | null = null;
+  /** Set by [dispose]; a start still resolving `dart` then spawns nothing. */
+  private _disposed = false;
   private readonly _item: vscode.StatusBarItem;
   private readonly _buildDiagnostics: vscode.DiagnosticCollection;
   private readonly _log: BuildLogParser;
@@ -51,13 +47,16 @@ export class FrxWatch {
   /**
    * @param root monorepo root (the dir whose pubspec declares `workspace:`)
    * @param _resolveDart resolves the `dart` command, or null
-   * @param _spawn the process seam; defaults to the real one
+   * @param _spawn the process seam — injected so the state machine below can
+   *   be tested without a real `build_runner`: every transition it owns is
+   *   decided by whether a process is alive, which is otherwise only observable
+   *   by starting one
    */
   constructor(
     private readonly _context: vscode.ExtensionContext,
     private readonly _root: string,
     private readonly _resolveDart: () => Promise<string | null>,
-    private readonly _spawn: SpawnFn = cp.spawn,
+    private readonly _spawn: SpawnFn = proc.spawn,
   ) {
     this._item = vscode.window.createStatusBarItem(vscode.StatusBarAlignment.Left, 100);
     // Clicking opens the FRX action overlay (watch toggle, add substate, add
@@ -72,9 +71,8 @@ export class FrxWatch {
     this._log = new BuildLogParser(_root, packages, (findings) => {
       diag.publishByFile(this._buildDiagnostics, findings, (f) => {
         if (!f.file) return null;
-        const range = new vscode.Range(f.line - 1, f.column - 1, f.line - 1, f.column - 1);
         const d = new vscode.Diagnostic(
-          range,
+          diag.rangeFor(f),
           `build_runner: ${f.message}`,
           f.severity === 'error'
             ? vscode.DiagnosticSeverity.Error
@@ -83,18 +81,50 @@ export class FrxWatch {
         d.source = 'frx build';
         return d;
       });
+      this.onBuilt?.();
     });
 
-    _context.subscriptions.push(this._item, this._buildDiagnostics, {
-      dispose: () => this._kill(),
-    });
     this._render();
     this._item.show();
+  }
+
+  /**
+   * Called at the end of every build cycle the watch reports.
+   *
+   * What codegen changes for the audit — a "missing part" finding cleared —
+   * is picked up here, once per cycle, rather than from the dozens of
+   * generated files the cycle writes (see `refresh.isGenerated`).
+   */
+  onBuilt: (() => void) | null = null;
+
+  private readonly _changed = new vscode.EventEmitter<void>();
+  /** Fired whenever [enabled] or [running] may have changed — with the chip. */
+  readonly onDidChange = this._changed.event;
+
+  /**
+   * Stop the process and drop everything this owns — the status item, the
+   * build findings, the channel. The persisted enabled state stays: a window
+   * closing, or the project changing under it, is not the user turning the
+   * watch off, and the next one resumes it.
+   */
+  dispose(): void {
+    this._disposed = true;
+    this._kill();
+    this._item.dispose();
+    this._buildDiagnostics.dispose();
+    this._changed.dispose();
+    this._channel?.dispose();
+    this._channel = null;
   }
 
   /** Whether the user has the watch toggled on (persisted across reloads). */
   get enabled(): boolean {
     return this._context.workspaceState.get(STATE_KEY, false);
+  }
+
+  /** The project this watch builds. */
+  get root(): string {
+    return this._root;
   }
 
   /** Whether the watch process is actually alive right now. */
@@ -106,7 +136,6 @@ export class FrxWatch {
   channel(): vscode.OutputChannel {
     if (!this._channel) {
       this._channel = vscode.window.createOutputChannel('FRX watch');
-      this._context.subscriptions.push(this._channel);
     }
     return this._channel;
   }
@@ -132,7 +161,14 @@ export class FrxWatch {
    * Failure is silent by design: there is usually nothing to stop, and a warning
    * on every activation would train the user to ignore the channel.
    */
-  async reapStaleWatch(): Promise<void> {
+  reapStaleWatch(): Promise<void> {
+    const reaping = this._reap().finally(() => {
+      if (this._reaping === reaping) this._reaping = null;
+    });
+    return (this._reaping = reaping);
+  }
+
+  private async _reap(): Promise<void> {
     const dart = await this._resolveDart();
     if (!dart) return;
     const ch = this.channel();
@@ -148,7 +184,6 @@ export class FrxWatch {
       try {
         stop = this._spawn(dart, ['run', 'build_runner', 'stop', '--workspace'], {
           cwd: this._root,
-          shell: false,
           stdio: 'ignore',
         });
       } catch {
@@ -199,9 +234,30 @@ export class FrxWatch {
     }
   }
 
-  private async _start(): Promise<void> {
-    if (this._child) return;
+  /**
+   * Start the watch, once however many times this is asked concurrently.
+   *
+   * **One start in flight, shared.** The check for a live child sits before an
+   * `await` — the persisted flag, then resolving `dart` — so two starts that
+   * overlapped (a double click on the overlay row; `resume()` at activation
+   * meeting a click on the chip) both passed it, both spawned, and the first
+   * child was overwritten in `_child` and orphaned: never stopped, still
+   * holding the build lock.
+   *
+   * **After the reap, never during it.** `build_runner stop` asks whoever holds
+   * the lock to exit, and it does not know which watch is the stale one — a
+   * watch started while it runs is the one it stops, which then read as
+   * "stopped unexpectedly".
+   */
+  private _start(): Promise<void> {
+    return (this._starting ??= this._startOnce().finally(() => (this._starting = null)));
+  }
+
+  private async _startOnce(): Promise<void> {
+    await this._reaping;
+    if (this._child || this._disposed) return;
     const dart = await this._resolveDart();
+    if (this._disposed) return;
     if (!dart) {
       vscode.window.showErrorMessage(
         'FRX: `dart` is not reachable, so `build_runner watch` cannot start. ' +
@@ -219,7 +275,6 @@ export class FrxWatch {
     try {
       child = this._spawn(dart, ['run', 'build_runner', 'watch', '--workspace'], {
         cwd: this._root,
-        shell: false,
       });
     } catch (err) {
       ch.appendLine(String(err));
@@ -254,6 +309,21 @@ export class FrxWatch {
           'FRX: build_runner watch stopped unexpectedly — click the frx status bar to restart.',
         );
       }
+      this._render();
+    });
+    // The start failing *after* `spawn` returned — ENOENT for a `dart` that
+    // went away, EACCES — arrives only here, never as a throw above and never
+    // as `'exit'`. With no listener it was an uncaught exception in the
+    // extension host, and `_child` stayed set: the chip span forever, and every
+    // scaffolder skipped its build_runner step because a watch was "running".
+    child.on('error', (err) => {
+      ch.appendLine(`\n[watch could not run: ${err.message}]`);
+      if (this._child !== child) return; // one we already stopped
+      this._child = null;
+      this._buildDiagnostics.clear();
+      vscode.window.showErrorMessage(
+        `FRX: build_runner watch could not run — ${err.message}. See the FRX watch output.`,
+      );
       this._render();
     });
     this._render();
@@ -292,7 +362,7 @@ export class FrxWatch {
       // Node's `kill()` ignores the signal on Windows and kills one process;
       // `/T` is what takes the build script with it.
       try {
-        if (pid !== undefined) this._spawn('taskkill', ['/pid', String(pid), '/T', '/F'], {});
+        if (pid !== undefined) proc.spawnAndForget(this._spawn, 'taskkill', ['/pid', String(pid), '/T', '/F']);
         else child.kill();
       } catch {
         /* nothing left to kill */
@@ -302,7 +372,7 @@ export class FrxWatch {
 
     try {
       child.kill('SIGINT');
-      if (pid !== undefined) this._spawn('pkill', ['-INT', '-P', String(pid)], {});
+      if (pid !== undefined) proc.spawnAndForget(this._spawn, 'pkill', ['-INT', '-P', String(pid)]);
     } catch {
       /* already gone */
     }
@@ -315,7 +385,7 @@ export class FrxWatch {
         // killing the launcher first leaves the build script reparented to init
         // and holding the build lock — a fresh orphan made by the guard against
         // orphans.
-        this._spawn('pkill', ['-KILL', '-P', String(pid)], {});
+        proc.spawnAndForget(this._spawn, 'pkill', ['-KILL', '-P', String(pid)]);
         process.kill(pid, 'SIGKILL');
       } catch {
         /* drained in time */
@@ -338,5 +408,6 @@ export class FrxWatch {
       this._item.tooltip = 'frx: click for actions — watch, add substate, add page.';
       this._item.backgroundColor = undefined;
     }
+    this._changed.fire();
   }
 }

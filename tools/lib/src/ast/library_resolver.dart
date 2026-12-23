@@ -19,6 +19,8 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
+import '../util/ancestors.dart';
+
 class LibraryResolver {
   LibraryResolver(this.dir);
 
@@ -44,7 +46,7 @@ class LibraryResolver {
       if (slash <= 0) {
         return null;
       }
-      final lib = _packageLib(rest.substring(0, slash));
+      final lib = packageLib(rest.substring(0, slash));
       return lib == null ? null : File(p.join(lib, rest.substring(slash + 1)));
     }
 
@@ -70,14 +72,19 @@ class LibraryResolver {
     if (!_readSdk) {
       _readSdk = true;
       _embedded =
-          _embeddedLibraries(_packageLib('sky_engine')) ?? _sdkLibraries();
+          _embeddedLibraries(packageLib('sky_engine')) ?? _sdkLibraries();
     }
     final path = _embedded?[uri];
     return path == null ? null : File(path);
   }
 
-  /// The `lib/` directory of [package], from the nearest `package_config.json`.
-  String? _packageLib(String package) {
+  /// The `lib/` directory of [package], from the nearest `package_config.json`
+  /// above [dir], or null when that config does not list it.
+  ///
+  /// Public for the tests that read a dependency's own source to check frx's
+  /// transcription of it, so they parse the config the way frx does rather
+  /// than a second way.
+  String? packageLib(String package) {
     if (!_readPackages) {
       _readPackages = true;
       _packages = _readPackageConfig(dir);
@@ -164,50 +171,47 @@ Map<String, String>? _sdkLibraries() {
 /// answer: a pub workspace writes one config at the workspace root, a
 /// standalone package writes its own.
 Map<String, String>? _readPackageConfig(String dir) {
-  for (var at = Directory(dir); at.parent.path != at.path; at = at.parent) {
-    final config = File(p.join(at.path, '.dart_tool', 'package_config.json'));
-    if (!config.existsSync()) {
+  const configPath = '.dart_tool/package_config.json';
+  final at = nearestAncestorWith(Directory(dir), configPath);
+  if (at == null) {
+    return null;
+  }
+
+  final Object? doc;
+  try {
+    doc = jsonDecode(File(p.join(at.path, configPath)).readAsStringSync());
+  } on FormatException {
+    return null;
+  }
+
+  if (doc is! Map || doc['packages'] is! List) {
+    return null;
+  }
+
+  final base = p.join(at.path, '.dart_tool');
+  final packages = <String, String>{};
+  for (final entry in doc['packages'] as List) {
+    if (entry is! Map) {
       continue;
     }
 
-    final Object? doc;
-    try {
-      doc = jsonDecode(config.readAsStringSync());
-    } on FormatException {
-      return null;
+    final name = entry['name'];
+    final root = entry['rootUri'];
+    if (name is! String || root is! String) {
+      continue;
     }
 
-    if (doc is! Map || doc['packages'] is! List) {
-      return null;
+    final rootPath = _fromUri(root, base);
+    if (rootPath == null) {
+      continue;
     }
 
-    final base = p.join(at.path, '.dart_tool');
-    final packages = <String, String>{};
-    for (final entry in doc['packages'] as List) {
-      if (entry is! Map) {
-        continue;
-      }
-
-      final name = entry['name'];
-      final root = entry['rootUri'];
-      if (name is! String || root is! String) {
-        continue;
-      }
-
-      final rootPath = _fromUri(root, base);
-      if (rootPath == null) {
-        continue;
-      }
-
-      final lib = entry['packageUri'];
-      packages[name] = p.normalize(
-        p.join(rootPath, lib is String ? lib : 'lib'),
-      );
-    }
-    return packages;
+    final lib = entry['packageUri'];
+    packages[name] = p.normalize(
+      p.join(rootPath, lib is String ? lib : 'lib'),
+    );
   }
-
-  return null;
+  return packages;
 }
 
 /// A `package_config.json` root, which is a URI and may be relative to the

@@ -3,8 +3,8 @@
 ///
 /// Authored, like `asyncReduxSkill` and `dataDrivenWidgetsSkill`: the command
 /// skills say how one artifact is written, and this is what none of them can
-/// carry — the transaction a batch is, what deletion means here, and where the
-/// body of a reducer is explained.
+/// carry — what a write promises, what deletion means here, and where the body
+/// of a reducer is explained.
 const wiringArtifactsSkill = '''
 ---
 name: wiring-artifacts
@@ -32,11 +32,12 @@ all resolve to the same artifact.
 
 ## More than one artifact at once
 
-`frx batch` takes the intents as data and wires them in **one** transaction, in
-the order written. A shell loop over the same commands is the usual substitute
-and is not the same thing: it has no rollback boundary, so a failure at the
-fifth intent leaves the first four wired and the state half-built. Batch covers
-the creation commands only — `rename` and `remove` are refused with the reason.
+One command per artifact, a prerequisite before what needs it: the state slice,
+then the action on it; both pages, then the hop between them. Each command is
+its own transaction, so a chain that stops at the fifth leaves the first four
+wired and whole — join them with `&&`, fix the fifth and go on from there.
+Pass `-b` to the last one that writes in a package, not to each of them, and
+build a package after the ones it depends on.
 
 ## The rules that belong to no single command
 
@@ -45,28 +46,36 @@ the creation commands only — `rename` and `remove` are refused with the reason
   changeset landed and you never have to parse anything to find out. Exit `64` is
   a usage error, `70` is "cannot do this here". What sits outside the
   transaction: `dart format`, the `docs/flows` refresh and `build_runner` run
-  after it and roll nothing back.
+  after it and roll nothing back — a `-b` build that fails exits non-zero over
+  a changeset that did land, and says so.
 - **After editing files by hand, run the audit, then the type analyzer.** The
   audit knows this architecture and the analyzer knows Dart; neither substitutes
   for the other. The way this one is lost is not skipping it but spacing it — run
   it once before starting and once when done and the whole middle went
   unmeasured, every finding surfacing where any of a hundred edits could have
-  caused it.
-- **The graph is a gate you close as you go.** The audit and the analyzer both
-  pass on code nothing reaches: a selector no reader calls, an action no widget
-  dispatches. The moment is precise — the feature compiles, and you have not
-  started the next one.
+  caused it. For one file there is `frx check <file>`: silent when its wiring is
+  whole, and quick enough to run after every edit.
+- **A state file is yours to edit.** A comment, an order, a default, a member of
+  the class — nothing refuses it. A *field* is the exception in one respect: it
+  and its getter in `selectors.dart` are one fact in two files, `add-field` and
+  `remove --kind field` write both, and half of it is reported by the hook that
+  runs after a write, with the command that completes it.
+- **When a feature compiles, ask the graph what it left unused.** The audit and
+  the analyzer both pass on a selector no reader calls and an action no widget
+  dispatches. `frx graph` lists what it found no use of — a place to look, never
+  a list to delete: it reads text, not types, and names live code too.
 - **Deletion goes through `frx remove`, not `rm`.** It knows a substate, a page,
   an action, a model or enum, a widget, a connector and a service, and it deletes
   the *set*: a service's dispatcher, a model's `.freezed.dart` and `.g.dart`,
   a substate's whole folder. That set is the whole point — `rm` takes the
   file you name and leaves the rest, and the generated halves it leaves stop the
-  package compiling on a file you never wrote. What `remove` does not do is chase
-  the code that used the artifact, so the audit still follows. A theme extension
+  package compiling on a file you never wrote. What `remove` does not do is
+  rewrite the code that used the artifact: it names each file it leaves not
+  compiling, as a warning in the plan, and the audit still follows. A theme extension
   and a retrofit client have no kind yet; those two are still `rm` plus the audit.
   A **field** of a substate is `frx remove <field> --kind field --state <slice>`,
   and it is the one deletion `rm` cannot even attempt: the field is a line inside
-  a file that stays, and the guard refuses the hand edit that would take it out.
+  a file that stays, and taken out by hand it leaves what was wired to it.
   A slice made with the default kind arrives carrying `value` — this is how it
   leaves, with its `Select…` getter and its setter action.
 - **Around a live `build_runner watch`, commands stand down.** They hand the
@@ -106,7 +115,9 @@ applied here. Each command's own skill carries the rules for its artifact.
 
 A `.frxrc` at the repo root sets the house style once — `buildRunner`, `format`,
 `substateKind`, and a `placement` block that silences an audit rule by id. An
-explicit flag always wins.
+explicit flag always wins. `"frx"` pins the version the project is kept with:
+when `frx doctor` opens with another one running, get that version rather than
+regenerating what it wrote.
 
 ## Orientation
 

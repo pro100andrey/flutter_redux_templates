@@ -4,6 +4,7 @@ library;
 
 import 'dart:io';
 
+import 'system_tool.dart';
 import 'upgrade_exception.dart';
 
 /// Put [fresh] where [executable] is, without ever leaving the path empty.
@@ -12,20 +13,37 @@ import 'upgrade_exception.dart';
 /// is a corrupt process on POSIX and simply refused on Windows. Renaming
 /// swaps the directory entry, so anything already running keeps the old inode
 /// and finishes normally.
-void replaceExecutable(File executable, {required File fresh}) {
+///
+/// The staged copy is made executable before anything is replaced, and a
+/// `chmod` that fails stops the swap there: renamed over a working binary, a
+/// copy without its execute bit is an frx on PATH that cannot run — not even
+/// `frx upgrade` again. [chmod] names the program, so a test can hand it one
+/// that fails.
+void replaceExecutable(
+  File executable, {
+  required File fresh,
+  String chmod = 'chmod',
+}) {
   final target = executable.path;
   final staged = File('$target.new');
 
   try {
     fresh.copySync(staged.path);
     if (!Platform.isWindows) {
-      runTool(
-        'chmod',
+      final made = runTool(
+        chmod,
         ['755', staged.path],
         missing:
             'chmod is not on PATH, so the new binary cannot be made '
             'executable',
       );
+      if (made.exitCode != 0) {
+        throw UpgradeException(
+          'could not make the new binary executable — chmod exited '
+          '${made.exitCode}: ${'${made.stderr}'.trim()}. The old one is '
+          'unchanged.',
+        );
+      }
     }
 
     if (Platform.isWindows) {

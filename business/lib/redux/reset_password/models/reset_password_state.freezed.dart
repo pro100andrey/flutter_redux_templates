@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'reset_password_state.dart';
@@ -9,6 +9,7 @@ part of 'reset_password_state.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -25,16 +26,21 @@ $ResetPasswordStateCopyWith<ResetPasswordState> get copyWith => _$ResetPasswordS
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is ResetPasswordState&&(identical(other.password, password) || other.password == password)&&(identical(other.confirmPassword, confirmPassword) || other.confirmPassword == confirmPassword));
+  final _this = this as ResetPasswordState;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is ResetPasswordState&&(identical(other.password, _this.password) || other.password == _this.password)&&(identical(other.confirmPassword, _this.confirmPassword) || other.confirmPassword == _this.confirmPassword));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,password,confirmPassword);
+int get hashCode {
+  final _this = this as ResetPasswordState;
+  return Object.hash(runtimeType,_this.password,_this.confirmPassword);
+}
 
 @override
 String toString() {
-  return 'ResetPasswordState(password: $password, confirmPassword: $confirmPassword)';
+  final _this = this as ResetPasswordState;
+  return 'ResetPasswordState(password: ${_this.password}, confirmPassword: ${_this.confirmPassword})';
 }
 
 
@@ -63,7 +69,7 @@ class _$ResetPasswordStateCopyWithImpl<$Res>
 /// Create a copy of ResetPasswordState
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? password = freezed,Object? confirmPassword = freezed,}) {
-  return _then(_self.copyWith(
+  return _then(ResetPasswordState(
 password: freezed == password ? _self.password : password // ignore: cast_nullable_to_non_nullable
 as String?,confirmPassword: freezed == confirmPassword ? _self.confirmPassword : confirmPassword // ignore: cast_nullable_to_non_nullable
 as String?,
@@ -94,16 +100,18 @@ _$ResetPasswordStateCopyWith<_ResetPasswordState> get copyWith => __$ResetPasswo
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _ResetPasswordState&&(identical(other.password, password) || other.password == password)&&(identical(other.confirmPassword, confirmPassword) || other.confirmPassword == confirmPassword));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _ResetPasswordState&&(identical(other.password, password) || other.password == password)&&(identical(other.confirmPassword, confirmPassword) || other.confirmPassword == confirmPassword));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,password,confirmPassword);
+int get hashCode {
+    return Object.hash(runtimeType,password,confirmPassword);
+}
 
 @override
 String toString() {
-  return 'ResetPasswordState(password: $password, confirmPassword: $confirmPassword)';
+    return 'ResetPasswordState(password: $password, confirmPassword: $confirmPassword)';
 }
 
 

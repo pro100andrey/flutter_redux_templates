@@ -104,9 +104,10 @@ typedef _Watch = ({int pid, bool orphaned, String? cwd});
 /// command line that merely contains both words —
 /// `tail -f build_runner-watch.log` — is not mistaken for a watch.
 ///
-/// Scanned on every call rather than memoized: `doctor --fix` runs build_runner
-/// between its two audits, which asks any running watch to exit, so a cached
-/// answer would name a process that the fix itself had just stopped.
+/// Scanned on every call rather than memoized: `doctor --fix` can run
+/// build_runner between its two audits — it stands down for a live watch, not
+/// for an orphan — and a second build_runner asks the incumbent to exit, so a
+/// cached answer would report an orphan the fix itself had just stopped.
 ///
 /// Windows has no `pgrep`; there this is empty and both callers behave as if
 /// no watch were running.
@@ -138,7 +139,8 @@ List<_Watch> _watchProcesses({bool needCwd = false}) {
     final cwds = needCwd ? _cwds(pids) : const <int, String>{};
     return [
       for (final pid in pids)
-        if (watches[pid] case final self?)
+        if (watches[pid] case final self?
+            when !needCwd || cwds.containsKey(pid) || !_hasExited(pid))
           (
             pid: pid,
             orphaned: _isOrphan(self, parents[self.ppid]),
@@ -198,6 +200,26 @@ Map<int, String> _cwds(Iterable<int> pids) {
   }
 
   return out;
+}
+
+/// Whether [pid] is known to be over: gone from `/proc`, or a zombie there,
+/// waiting for its parent to ask.
+///
+/// Asked of a watch whose directory could not be read. "Cannot tell" is
+/// treated as this repository's, and one that stopped between the `pgrep` and
+/// the read is not that: a build handed to it is a build nobody runs.
+/// Elsewhere than Linux the question has no cheap answer, so it is no.
+bool _hasExited(int pid) {
+  if (!Platform.isLinux) {
+    return false;
+  }
+  try {
+    // `123 (name) S …`, and the name may hold anything, a `)` included.
+    final stat = File('/proc/$pid/stat').readAsStringSync();
+    return stat.substring(stat.lastIndexOf(')') + 1).trimLeft().startsWith('Z');
+  } on FileSystemException {
+    return true;
+  }
 }
 
 /// A process's parent and session, keyed by pid. Absent when `ps` did not see

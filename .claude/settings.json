@@ -1,12 +1,12 @@
 {
   "hooks": {
-    "PreToolUse": [
+    "PostToolUse": [
       {
         "matcher": "Write|Edit|MultiEdit|Bash",
         "hooks": [
           {
             "type": "command",
-            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/guard-wired-files.sh"
+            "command": "$CLAUDE_PROJECT_DIR/.claude/hooks/check-wiring.sh"
           }
         ]
       }

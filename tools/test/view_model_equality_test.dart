@@ -13,15 +13,10 @@ import 'support/in_process.dart';
 /// in `super(equals: […])` — so it read an empty list eight times out of eight
 /// and could never have fired.
 void main() {
-  late Fixture fx;
-
-  setUp(() => fx = Fixture.create());
-  tearDown(() => fx.dispose());
+  final fx = useFixture();
 
   void connector(String body) {
-    fx.file('app/lib/connectors/thing_page_connector.dart')
-      ..parent.createSync(recursive: true)
-      ..writeAsStringSync(body);
+    fx.put('app/lib/connectors/thing_page_connector.dart', body);
   }
 
   Future<List<Map<String, Object?>>> findings() async {

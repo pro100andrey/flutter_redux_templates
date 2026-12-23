@@ -1,4 +1,4 @@
-import 'package:flutter/material.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'app_state.dart';
 import 'common/action.dart';
@@ -62,39 +62,30 @@ extension type SelectConnectivity(AppState _state) {
 }
 
 extension type SelectForgotPassword(AppState _state) {
-  /// returns
   String? get email => _state.forgotPassword.email;
 }
 
 extension type SelectLogin(AppState _state) {
-  /// Returns email value
   String? get email => _state.login.email;
 
-  /// Returns password value
   String? get password => _state.login.password;
 }
 
 extension type SelectRegistration(AppState _state) {
-  /// Returns email value
   String? get email => _state.registration.email;
 
-  /// Returns password value
   String? get password => _state.registration.password;
 
-  /// Returns confirm password value
   String? get confirmPassword => _state.registration.confirmPassword;
 }
 
 extension type SelectResetPassword(AppState _state) {
-  /// Returns password value
   String? get password => _state.resetPassword.password;
 
-  /// Returns confirm password value
   String? get confirmPassword => _state.resetPassword.confirmPassword;
 }
 
 extension type SelectSession(AppState _state) {
-  /// Returns session token
   String? get token => _state.session.token;
 
   /// Returns true if session is available

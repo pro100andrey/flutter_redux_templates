@@ -14,9 +14,11 @@ import 'package:analyzer/source/line_info.dart';
 /// A 1-based line and column, the way `file:line:column` is read.
 typedef Position = ({int line, int column});
 
-/// The position of [offset] in the text [unit] was parsed from.
-Position positionIn(CompilationUnit unit, int offset) =>
-    _at(unit.lineInfo, offset);
+/// The position of [offset] in the text [unit] was parsed from, or null when
+/// there is no offset to place — a declaration read without one, which a
+/// finding then anchors on its file alone.
+Position? positionIn(CompilationUnit unit, int? offset) =>
+    offset == null ? null : _at(unit.lineInfo, offset);
 
 /// The position of [offset] in [source], for a caller holding text and no
 /// tree.

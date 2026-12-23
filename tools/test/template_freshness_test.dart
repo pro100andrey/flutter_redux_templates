@@ -1,10 +1,11 @@
 import 'dart:convert';
-import 'dart:io';
 
 import 'package:mold/mold.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/template/template.g.dart';
+
+import 'support/paths.dart';
 
 /// The embedded template must be the repository it was packed from.
 ///
@@ -20,29 +21,26 @@ import 'package:tools/src/template/template.g.dart';
 ///
 /// **Compared by content, not by bytes.** Two packs of an identical tree do not
 /// produce identical archives: gzip framing and tar headers carry timestamps.
-/// So the archives are decoded and their `files` maps compared, which is the
-/// claim that actually matters — that the captured *content* is current.
+/// So the files each archive would unpack are compared, which is the claim that
+/// matters — that the captured *content* is current.
 void main() {
   test('the embedded template matches the repository', () async {
-    final repoRoot = p.dirname(Directory.current.absolute.path);
     final manifest = Manifest.fromFile(p.join(repoRoot, 'mold.yaml'));
 
-    final fresh = const ArchiveReader().read(
+    final fresh = _filesIn(
       await const Bundler().bundle(projectDir: repoRoot, manifest: manifest),
     );
-    final embedded = const ArchiveReader().read(
-      base64Decode(kFrxTemplateBase64),
-    );
+    final embedded = _filesIn(base64Decode(kFrxTemplateBase64));
 
     const repack = 'Repack it: cd tools && dart run :xtask template';
 
     // Named before compared, so a failure says *which* file rather than "some
     // 963 KB of bytes differ".
-    final added = fresh.files.keys.toSet().difference(
-      embedded.files.keys.toSet(),
+    final added = fresh.keys.toSet().difference(
+      embedded.keys.toSet(),
     );
-    final gone = embedded.files.keys.toSet().difference(
-      fresh.files.keys.toSet(),
+    final gone = embedded.keys.toSet().difference(
+      fresh.keys.toSet(),
     );
     expect(
       added,
@@ -52,8 +50,8 @@ void main() {
     expect(gone, isEmpty, reason: 'files the template still carries. $repack');
 
     final changed = [
-      for (final entry in fresh.files.entries)
-        if (!_sameBytes(entry.value, embedded.files[entry.key]!)) entry.key,
+      for (final entry in fresh.entries)
+        if (!_sameBytes(entry.value, embedded[entry.key]!)) entry.key,
     ]..sort();
     expect(
       changed,
@@ -62,6 +60,14 @@ void main() {
     );
   });
 }
+
+/// What [archive] unpacks, by path — its own manifest among it, since that
+/// decides the renaming.
+Map<String, List<int>> _filesIn(List<int> archive) => {
+  'mold.yaml': utf8.encode(const Unbundler().inspect(archive).manifestYaml),
+  for (final file in const Unbundler().plan(bytes: archive).files)
+    file.from: file.bytes,
+};
 
 bool _sameBytes(List<int> a, List<int> b) {
   if (a.length != b.length) {

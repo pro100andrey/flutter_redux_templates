@@ -1,8 +1,10 @@
-import './helpers';
-import { vscode } from './helpers';
+import { stub, vscode } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
-import frx = require('../src/frx');
+import * as fs from 'node:fs';
+import * as os from 'node:os';
+import * as path from 'node:path';
+import resolve = require('../src/resolve');
 import paths = require('../src/paths');
 import queries = require('../src/queries');
 import cursor = require('../src/cursor');
@@ -18,6 +20,7 @@ import cursor = require('../src/cursor');
 function documentWith(word: string, languageId = 'dart'): any {
   return {
     languageId,
+    uri: { fsPath: '/repo/app/lib/x.dart' },
     getWordRangeAtPosition: () => (word ? { start: 0, end: word.length } : undefined),
     getText: () => word,
   };
@@ -25,17 +28,17 @@ function documentWith(word: string, languageId = 'dart'): any {
 
 /** Puts `doc` in the active editor and makes frx resolvable at /repo. */
 function open(doc: any): void {
-  (vscode.window as any).activeTextEditor = { document: doc, selection: { active: {} } };
-  (paths as any).findWorkspaceRoot = () => '/repo';
-  (frx as any).resolveFrx = async () => ({ label: 'frx' });
+  stub(vscode.window, 'activeTextEditor', { document: doc, selection: { active: {} } });
+  stub(paths, 'projectRootFor', () => '/repo');
+  stub(resolve, 'resolveFrx', async () => ({ label: 'frx' }));
 }
 
 test('artifactAtActiveCursor: an frx symbol resolves to its artifact', async () => {
   open(documentWith('LogInState'));
-  (queries as any).which = async (_inv: unknown, token: string) => {
+  stub(queries, 'which', async (_inv: unknown, token: string) => {
     assert.strictEqual(token, 'LogInState', 'the word under the cursor is what is asked about');
     return { kind: 'substate', name: 'log_in', suffix: 'State', prefix: null };
-  };
+  });
   const match = await cursor.artifactAtActiveCursor({} as any);
   assert.strictEqual(match?.name, 'log_in');
   assert.strictEqual(match?.kind, 'substate');
@@ -44,15 +47,15 @@ test('artifactAtActiveCursor: an frx symbol resolves to its artifact', async () 
 test('artifactAtActiveCursor: a symbol frx does not own is null, not a guess', async () => {
   // Null is what makes the caller fall back to the picker.
   open(documentWith('SomeRandomWidget'));
-  (queries as any).which = async () => null;
+  stub(queries, 'which', async () => null);
   assert.strictEqual(await cursor.artifactAtActiveCursor({} as any), null);
 });
 
 test('artifactAtActiveCursor: no editor at all is null', async () => {
-  (vscode.window as any).activeTextEditor = undefined;
-  (queries as any).which = async () => {
+  stub(vscode.window, 'activeTextEditor', undefined);
+  stub(queries, 'which', async () => {
     throw new Error('must not ask the CLI with no editor open');
-  };
+  });
   assert.strictEqual(await cursor.artifactAtActiveCursor({} as any), null);
 });
 
@@ -60,25 +63,44 @@ test('artifactAtActiveCursor: a non-Dart editor is null', async () => {
   // The conventions are Dart symbols; a markdown word that happens to match one
   // is not a rename target.
   open(documentWith('LogInState', 'markdown'));
-  (queries as any).which = async () => {
+  stub(queries, 'which', async () => {
     throw new Error('must not ask the CLI about a non-Dart file');
-  };
+  });
   assert.strictEqual(await cursor.artifactAtActiveCursor({} as any), null);
 });
 
 test('artifactAtActiveCursor: the cursor on no word at all is null', async () => {
   open(documentWith(''));
-  (queries as any).which = async () => {
+  stub(queries, 'which', async () => {
     throw new Error('must not ask the CLI about an empty range');
-  };
+  });
   assert.strictEqual(await cursor.artifactAtActiveCursor({} as any), null);
 });
 
 test('artifactAtActiveCursor: an unresolvable workspace is null', async () => {
   open(documentWith('LogInState'));
-  (paths as any).findWorkspaceRoot = () => undefined;
-  (queries as any).which = async () => {
+  stub(paths, 'projectRootFor', () => null);
+  stub(queries, 'which', async () => {
     throw new Error('must not ask the CLI without a root');
-  };
+  });
   assert.strictEqual(await cursor.artifactAtActiveCursor({} as any), null);
+});
+
+test('a symbol is asked of the project its file is in, not the window\'s', async () => {
+  // With two projects open, `which` answered for the window's project while
+  // the rename then ran on the file's.
+  const real = paths.projectRootFor;
+  open(documentWith('LogInState'));
+  stub(paths, 'projectRootFor', real);
+  const other = fs.mkdtempSync(path.join(os.tmpdir(), 'frx_cursor_'));
+  fs.writeFileSync(path.join(other, 'pubspec.yaml'), 'name: r\nworkspace:\n  - app\n');
+  fs.mkdirSync(path.join(other, 'app', 'lib', 'navigation'), { recursive: true });
+  fs.writeFileSync(path.join(other, 'app', 'lib', 'navigation', 'app_router.dart'), '');
+  const doc = { ...documentWith('LogInState'), uri: { fsPath: path.join(other, 'app', 'lib', 'x.dart') } };
+  const asked: unknown[] = [];
+  stub(queries, 'which', async (_inv: unknown, _word: string, root: string) => (asked.push(root), null));
+
+  await cursor.artifactAt({} as any, doc, {} as any);
+
+  assert.deepStrictEqual(asked, [other]);
 });

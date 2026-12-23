@@ -8,6 +8,12 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/engine/build_step.dart';
+import 'package:tools/src/engine/dart_process.dart';
+import 'package:tools/src/engine/format.dart';
+import 'package:tools/src/util/console.dart';
+import 'package:tools/src/util/exit_codes.dart';
+
+import 'support/temp_tree.dart';
 
 /// A second build_runner asks a running one to exit, so every path through
 /// [runBuild] has to stand down while a watch is up.
@@ -121,22 +127,18 @@ void main() {
   }, testOn: 'posix');
 
   test("a watch in another tree is not this tree's build", () async {
-    // What a probe project measured: `frx batch -b` stood down for a watch
+    // What a probe project measured: a `-b` run stood down for a watch
     // running in a different repository two directories away, reported
     // "handing the build to it", exited 0, and generated nothing here.
-    final elsewhere = Directory.systemTemp.createTempSync('frx_other_');
-    final script = File(p.join(elsewhere.path, 'build_runner_far.sh'))
-      ..writeAsStringSync('sleep 20\n');
+    final elsewhere = TempTree('frx_other_');
+    final script = elsewhere.put('build_runner_far.sh', 'sleep 20\n');
     final live = await Process.start('sh', [
       script.path,
       'watch',
-    ], workingDirectory: elsewhere.path);
-    addTearDown(() {
-      live.kill(ProcessSignal.sigkill);
-      if (elsewhere.existsSync()) {
-        elsewhere.deleteSync(recursive: true);
-      }
-    });
+    ], workingDirectory: elsewhere.root.path);
+    // Registered after the tree's, so it runs first: the watch goes before
+    // the directory it runs in.
+    addTearDown(() => live.kill(ProcessSignal.sigkill));
     await Future<void>.delayed(const Duration(milliseconds: 400));
 
     expect(
@@ -150,7 +152,7 @@ void main() {
       reason: 'it is watching somewhere else, so it is not our build partner',
     );
     expect(
-      buildRunnerWatchPid(within: elsewhere.path),
+      buildRunnerWatchPid(within: elsewhere.root.path),
       live.pid,
       reason: 'and it is very much the build partner of the tree it is in',
     );
@@ -179,4 +181,112 @@ void main() {
     expect(buildRunnerWatchPid(), isNot(impostor));
     expect(orphanedBuildRunnerWatchPids(), isNot(contains(impostor)));
   }, testOn: 'posix');
+
+  group('when dart cannot be started', () {
+    // Both run after the tree is written. A ProcessException escaping from
+    // here is a stack trace and exit 255 over a write that succeeded — which
+    // is what a Flutter-only Windows install got, whose `dart` is a batch file
+    // `CreateProcess` cannot start.
+    const missing = DartTool('/frx-nonexistent/dart');
+
+    test('a format is a warning over files already written', () async {
+      final captured = CapturedConsole();
+      await withDartTool(
+        missing,
+        () => withConsole(
+          captured,
+          () => formatFiles(['lib/a.dart'], enabled: true),
+        ),
+      );
+      expect(captured.errors, contains('⚠'));
+      expect(captured.errors, contains('/frx-nonexistent/dart'));
+    });
+
+    test('a build is a failed result, not a throw', () async {
+      // Thrown, it took the write's report with it: no `--json` object over a
+      // changeset that had landed, and `doctor --fix` abandoning the repairs
+      // after it.
+      final built = await withDartTool(
+        missing,
+        () => runBuild(step(), enabled: true, watching: false),
+      );
+      expect(built.code, exitFailure);
+      expect(built.ran, isFalse);
+      expect(built.error, contains('/frx-nonexistent/dart'));
+    });
+  });
+
+  group('with a stand-in dart', () {
+    late TempTree tree;
+    late File log;
+
+    /// An executable that records each command line it is given, one per
+    /// line, then runs [then].
+    DartTool standIn({String then = 'exit 0', int? lineLimit}) {
+      final script = tree.put(
+        'dart',
+        '#!/bin/sh\necho "\$@" >> "${log.path}"\n$then\n',
+      );
+      Process.runSync('chmod', ['+x', script.path]);
+      return DartTool(script.path, lineLimit: lineLimit);
+    }
+
+    setUp(() {
+      tree = TempTree('frx_dart_stand_in_');
+      log = tree.file('calls.log');
+    });
+
+    test(
+      'a format too long for one command line is split into several',
+      () async {
+        final files = [for (var i = 0; i < 40; i++) 'lib/some/file_$i.dart'];
+
+        await withDartTool(
+          standIn(lineLimit: 300),
+          () => formatFiles(files, enabled: true),
+        );
+
+        final calls = log.readAsLinesSync();
+        expect(calls.length, greaterThan(1));
+        expect(calls.every((c) => c.startsWith('format ')), isTrue);
+        expect(
+          calls.expand((c) => c.split(' ').skip(1)).toList(),
+          files,
+          reason: 'every file formatted once, and in order',
+        );
+      },
+    );
+
+    test("a build that ran and failed keeps build_runner's code", () async {
+      final built = await withDartTool(
+        standIn(then: 'exit 3'),
+        () => runBuild(
+          BuildStep.build(tree.root.path, nextHint: 'regenerate the parts'),
+          enabled: true,
+          watching: false,
+          report: false,
+        ),
+      );
+      expect(built.code, 3);
+      expect(built.ran, isTrue);
+      expect(built.error, contains('exit 3'));
+    });
+
+    test('a machine-asked build gives the child no stdin to wait on', () async {
+      // `cat` reads until end of input. With stdin left open it never sees
+      // one, and the build never ends.
+      final built = await withDartTool(
+        standIn(then: 'cat >/dev/null'),
+        () => runBuild(
+          BuildStep.build(tree.root.path, nextHint: 'regenerate the parts'),
+          enabled: true,
+          watching: false,
+          report: false,
+        ),
+      ).timeout(const Duration(seconds: 10));
+
+      expect(built.code, 0);
+      expect(built.ran, isTrue);
+    });
+  });
 }

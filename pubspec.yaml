@@ -6,7 +6,7 @@ description: >-
 publish_to: none
 
 environment:
-  sdk: ^3.12.0
+  sdk: ^3.14.0
 
 # Pub workspaces (monorepo support). Each listed directory must contain a
 # pubspec.yaml with `resolution: workspace`. Run `flutter pub get` from this

@@ -23,7 +23,7 @@ library;
 
 import 'package:analyzer/dart/ast/ast.dart';
 
-import 'ast_edit.dart';
+import '../ast/ast_edit.dart';
 
 /// The non-getter methods of [ext] written from [getter] — the ones that
 /// index it.
@@ -91,46 +91,45 @@ List<Edit> accessorRetypeEdits(
       carry(parameter.type, oldKey, newKey);
     }
 
-    // The doc line names the type too — `/// Returns [Object] value by id`.
+    // A doc line can name the type too — `/// Returns [Object] value by id` —
+    // and the type it names is the value's: what the accessor returns. Only
+    // that pass runs. A key pass as well found the same `[int]` when both
+    // halves were `int`, and two replacements over one range wrote
+    // `[Stringk]`.
     final doc = member.documentationComment;
-    if (doc == null) {
-      continue;
-    }
-
-    for (final (from, to) in [(oldValue, newValue), (oldKey, newKey)]) {
-      if (from == to) {
-        continue;
-      }
-      edits.addAll(docRetypeEdits(doc, from: from, to: to, bracketed: true));
+    if (doc != null && oldValue != newValue) {
+      edits.addAll(docRetypeEdits(doc, from: oldValue, to: newValue));
     }
   }
 
   return edits;
 }
 
-/// Edits that rewrite the first [from] on each line of [doc] to [to] — the
-/// `[from]` reference when [bracketed], the bare text otherwise.
+/// Edits that rewrite the first `[from]` reference on each line of [doc] to
+/// `[to]`.
 ///
-/// The doc line `add-substate` writes names the type — `/// Returns
+/// A doc line `add-substate` used to write names the type — `/// Returns
 /// [IMap<int, Object>] table`, `/// Returns [Object] value by id`. Left alone
 /// after a retype it says the opposite of the signature under it, which is
 /// worse than saying nothing.
+///
+/// Only the bracketed reference, never the bare text. Every doc that names a
+/// type names it that way; the one `add-selector` writes names the getter —
+/// `/// Returns points` — and matching `int` in that as a substring retyped
+/// it to `/// Returns podoubles`.
 List<Edit> docRetypeEdits(
   Comment doc, {
   required String from,
   required String to,
-  bool bracketed = false,
 }) {
-  final needle = bracketed ? '[$from]' : from;
-  final inset = bracketed ? 1 : 0;
   final edits = <Edit>[];
   for (final token in doc.tokens) {
-    final at = token.lexeme.indexOf(needle);
+    final at = token.lexeme.indexOf('[$from]');
     if (at < 0) {
       continue;
     }
 
-    final start = token.offset + at + inset;
+    final start = token.offset + at + 1;
     edits.add(Edit.replace(start, start + from.length, to));
   }
   return edits;
@@ -179,7 +178,10 @@ bool indexesGetter(String source, String getter) {
 /// `IMap<int, Task>` → `['int', 'Task']`; null when [type] is not generic.
 ///
 /// Split on depth, not on every comma: `IMap<int, IList<Task>>` has two
-/// arguments and three commas' worth of nesting between them.
+/// arguments and three commas' worth of nesting between them. Every bracket
+/// nests — a record `(int, String)` and a `void Function(int, String)` carry
+/// commas inside `()`, a named record's fields inside `{}` — and counting
+/// `<>` alone split them into arguments of the map's own.
 List<String>? typeArgumentsOf(String type) {
   final open = type.indexOf('<');
   if (open < 0 || !type.trimRight().endsWith('>')) {
@@ -192,11 +194,11 @@ List<String>? typeArgumentsOf(String type) {
   var depth = 0;
   for (final rune in inner.runes) {
     final ch = String.fromCharCode(rune);
-    if (ch == '<') {
+    if ('<([{'.contains(ch)) {
       depth++;
     }
 
-    if (ch == '>') {
+    if ('>)]}'.contains(ch)) {
       depth--;
     }
 

@@ -4,6 +4,8 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/command_runner.dart';
 
+import 'support/paths.dart';
+
 /// The README's command map must name every command, under its alias.
 ///
 /// The skills are generated from the command objects and the extension reads
@@ -17,9 +19,7 @@ import 'package:tools/src/command_runner.dart';
 /// place the README claims to be complete ("every command has a short alias").
 void main() {
   test('the command map lists every command with its alias', () {
-    final readme = File(
-      p.join(Directory.current.absolute.path, 'README.md'),
-    ).readAsStringSync();
+    final readme = File(p.join(toolsRoot, 'README.md')).readAsStringSync();
 
     final start = readme.indexOf('## Command map');
     expect(start, greaterThanOrEqualTo(0), reason: 'no "## Command map"');

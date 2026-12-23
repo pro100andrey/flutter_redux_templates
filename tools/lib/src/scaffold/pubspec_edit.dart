@@ -11,7 +11,7 @@ library;
 import 'package:yaml/yaml.dart';
 import 'package:yaml_edit/yaml_edit.dart';
 
-import '../refusal.dart';
+import '../util/refusal.dart';
 
 /// [source] with [name] added to the root pubspec's `workspace:` list.
 ///

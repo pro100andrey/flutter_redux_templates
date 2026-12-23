@@ -4,6 +4,7 @@ import '../engine/changeset.dart';
 import '../model/artifact_files.dart';
 import '../scaffold/artifact_templates.dart';
 import '../scaffold/package_scaffold.dart';
+import '../util/dart_names.dart';
 import '../workspace/frx_workspace.dart';
 import 'writing_command.dart';
 
@@ -53,7 +54,7 @@ class AddModelCommand extends WritingCommand {
     // The name first: a usage error is about the command line and this is about
     // the workspace, so checking the workspace first answered `frx add-model`
     // with no argument by sending the user to create a package.
-    final name = requireName();
+    final name = requireName(results);
 
     // `models` is optional, so this is a target-existence check like the one
     // `add-action` runs on a substate — not a package to conjure.
@@ -62,7 +63,11 @@ class AddModelCommand extends WritingCommand {
     if (caseArgs.length == 1) {
       usageException('A union needs at least two --case values.');
     }
-    final cases = requireCasings(caseArgs);
+    final cases = requireCasings(
+      caseArgs,
+      what: 'case',
+      taken: DartNames.freezedMembers,
+    );
 
     final file = modelFile(repo, name);
     final serializable = results['serializable'] as bool;

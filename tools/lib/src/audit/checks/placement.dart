@@ -1,9 +1,8 @@
-import 'package:path/path.dart' as p;
-
 import '../../ast/positions.dart';
 import '../../ast/source_index.dart';
 import '../../ast/vm_reader.dart';
 import '../../model/placement.dart';
+import '../../util/text_search.dart';
 import '../../workspace/frx_workspace.dart';
 import '../finding.dart';
 
@@ -20,21 +19,20 @@ import '../finding.dart';
 /// file is exactly the false positive being accepted here — an automatic move
 /// would "fix" somebody's decision.
 void checkPlacement(FrxWorkspace repo, List<Finding> into) {
-  for (final f in placementFindings(repo, silenced: _silencedIn(repo))) {
+  for (final f in placementFindings(repo, silenced: silencedIn(repo))) {
     into.add(
       Finding.warn(
         f.message,
         file: f.file,
         rule: f.rule.id,
-        line: f.line,
-        column: f.column,
+        at: f.at,
       ),
     );
   }
 }
 
 /// The rules the project turned off in its `.frxrc`.
-Set<PlacementRule> _silencedIn(FrxWorkspace repo) => {
+Set<PlacementRule> silencedIn(FrxWorkspace repo) => {
   for (final e in repo.config.placement.entries)
     if (!e.value) ?PlacementRule.byId(e.key),
 };
@@ -60,7 +58,7 @@ Set<PlacementRule> _silencedIn(FrxWorkspace repo) => {
 /// guessed would be editing an intention.
 void checkViewModels(FrxWorkspace repo, List<Finding> into) {
   const rule = PlacementRule.fieldOutsideEquality;
-  if (_silencedIn(repo).contains(rule)) {
+  if (silencedIn(repo).contains(rule)) {
     return;
   }
 
@@ -74,16 +72,13 @@ void checkViewModels(FrxWorkspace repo, List<Finding> into) {
       // whether to look, never what to report. A file with neither shape cannot
       // hold a view-model that states an equality.
       final source = sourceIndex.sourceOf(file);
-      if (!source.contains('equals:') && !source.contains('get props')) {
+      if (!holdsWord(source, 'equals:') && !holdsWord(source, 'get props')) {
         continue;
       }
 
       final unit = sourceIndex.unitFor(file);
       for (final vm in viewModelsOfFile(file)) {
         for (final field in vm.fieldsOutsideEquality) {
-          final at = field.offset == null
-              ? null
-              : positionIn(unit, field.offset!);
           // Two ways to be uncompared, and telling a reader which one saves the
           // argument. A field absent from the list is an oversight; a field
           // present only as `ids.length` is a decision that does not do what it
@@ -98,12 +93,11 @@ void checkViewModels(FrxWorkspace repo, List<Finding> into) {
                     'only in it compare equal and the rebuild is lost.';
           into.add(
             Finding.warn(
-              '${p.relative(file.path)} — ${vm.className}.${field.name} '
+              '${repo.rel(file.path)} — ${vm.className}.${field.name} '
               '(${field.type}) $how',
               file: file.path,
               rule: rule.id,
-              line: at?.line,
-              column: at?.column,
+              at: positionIn(unit, field.offset),
             ),
           );
         }

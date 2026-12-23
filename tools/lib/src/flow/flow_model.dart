@@ -11,7 +11,12 @@ enum DispatchKind {
   dispatch,
   dispatchSync,
   dispatchAndWait,
-  dispatchAll;
+  dispatchAll,
+
+  /// async_redux's `dispatchAndWaitAll([...])`. Missing here, the call was
+  /// not a dispatch at all, and every action in its list read as reached by
+  /// nobody.
+  dispatchAndWaitAll;
 
   /// The kind called [name], or null for a method that is not a dispatch.
   ///
@@ -24,7 +29,14 @@ enum DispatchKind {
   };
 
   /// Whether the caller waits for a result (and can branch on the status).
-  bool get isRoundTrip => this == DispatchKind.dispatchAndWait;
+  bool get isRoundTrip =>
+      this == DispatchKind.dispatchAndWait ||
+      this == DispatchKind.dispatchAndWaitAll;
+
+  /// Whether the call takes a list of actions rather than one.
+  bool get takesList =>
+      this == DispatchKind.dispatchAll ||
+      this == DispatchKind.dispatchAndWaitAll;
 }
 
 /// A single `dispatch*(...)` call.
@@ -32,19 +44,54 @@ class DispatchStep {
   const DispatchStep({
     required this.kind,
     required this.target,
+    this.className,
+    this.constructor,
+    this.prefix,
     this.route,
     this.routeArgs,
     this.awaited = false,
     this.condition,
     this.trigger,
+    this.opaque = false,
   });
 
   /// How it was dispatched.
   final DispatchKind kind;
 
-  /// The dispatched action — a class name (`RegistrationAction`) or a factory
-  /// call (`GoAction.push`).
+  /// The dispatched action as the source spells it — a class name
+  /// (`RegistrationAction`), a factory call (`GoAction.push`), or the whole
+  /// expression when the step is [opaque].
+  ///
+  /// For display: a diagram should say which constructor was called. What a
+  /// reader looks an action up by is [className].
   final String target;
+
+  /// The class the dispatched expression constructs — `RefreshAction` for
+  /// `RefreshAction.forOperator(…)`, `SaveAction` for `a.SaveAction()` — or
+  /// null when it constructs nothing frx can name: an [opaque] value, or a
+  /// navigation read off its route alone.
+  ///
+  /// A named constructor or a static factory still makes an instance of the
+  /// class in front of it, and it is the class that has a file and a node.
+  final String? className;
+
+  /// The named constructor or static factory called on [className] —
+  /// `forOperator`, `push` — or null for the unnamed constructor.
+  final String? constructor;
+
+  /// The import prefix [className] was named through — `login` for
+  /// `login.SetEmailAction()` — or null when it was named bare.
+  final String? prefix;
+
+  /// [className] as the dispatching file's imports know it: behind its
+  /// [prefix] when it has one. Two files each declaring a `SetEmailAction`,
+  /// imported as `login` and `reg`, are two names in one file, and the
+  /// prefix is the only thing that says which import a dispatch came
+  /// through.
+  String? get importedName => switch ((prefix, className)) {
+    (final prefix?, final cls?) => '$prefix.$cls',
+    (_, final cls) => cls,
+  };
 
   /// For a navigation dispatch, the destination route type (`LogInRoute`).
   final String? route;
@@ -69,22 +116,24 @@ class DispatchStep {
   /// `email.onChanged` in the diagram.
   final String? trigger;
 
-  /// True when this dispatch navigates rather than mutating state.
-  bool get isNavigation => route != null || target.startsWith('GoAction');
-
-  /// The class the dispatched expression constructs — [target] up to its
-  /// first `.`, so `RefreshConsoleAction.forOperator(…)` names
-  /// `RefreshConsoleAction`.
+  /// True when the dispatched expression is a value rather than a
+  /// construction — a parameter, a field, a call's result — so no class can
+  /// be read off it, and [target] is only the expression's source.
   ///
-  /// [target] keeps the spelling the source has, because a diagram should say
-  /// which constructor was called. But a named constructor or a static factory
-  /// still makes an instance of the class in front of it, and it is the class
-  /// that has a file and a node: looked up by the full spelling, every
-  /// `X.named()` was a dispatch of something frx could not find.
-  String get className {
-    final dot = target.indexOf('.');
-    return dot < 0 ? target : target.substring(0, dot);
-  }
+  /// Said rather than guessed at: read as a class name, `dispatch(action)` is
+  /// a dispatch of a class called `action`, which the graph can only invent a
+  /// node for or drop — and either way the action really dispatched reads as
+  /// reached by nobody. A step marked opaque is a blind spot, and the graph
+  /// declares it as one.
+  final bool opaque;
+
+  /// True when this dispatch navigates rather than mutating state.
+  bool get isNavigation => route != null || className == 'GoAction';
+
+  /// For a navigation, how it navigated: the `GoAction` factory that ran —
+  /// `push`, `pop` — or [target] for a hop made some other way.
+  String get navigationMethod =>
+      className == 'GoAction' ? constructor ?? target : target;
 
   Map<String, Object?> toJson() => {
     'kind': kind.name,
@@ -94,6 +143,7 @@ class DispatchStep {
     'awaited': awaited,
     if (condition != null) 'condition': condition,
     if (trigger != null) 'trigger': trigger,
+    if (opaque) 'opaque': true,
   };
 }
 
@@ -136,15 +186,23 @@ class UseCase {
   /// The `Connector` suffix is dropped: the reader is looking at a screen, not
   /// at a class list, and `ActiveFront ▸ onOpen` reads as a place on it.
   String get qualifiedLabel {
-    final owner = this.owner;
-    if (owner == null) {
-      return label;
-    }
-    final region = owner.endsWith('Connector')
-        ? owner.substring(0, owner.length - 'Connector'.length)
-        : owner;
-    return '$region ▸ $label';
+    final region = this.region;
+    return region == null ? label : '$region ▸ $label';
   }
+
+  /// The region [owner] names, as a reader looking at the screen calls it —
+  /// `ActiveFront` for `ActiveFrontConnector` — or null on the route
+  /// connector.
+  String? get region => switch (owner) {
+    final owner? => regionOf(owner),
+    null => null,
+  };
+
+  /// [connectorClass] without its `Connector` suffix.
+  static String regionOf(String connectorClass) =>
+      connectorClass.endsWith('Connector')
+      ? connectorClass.substring(0, connectorClass.length - 'Connector'.length)
+      : connectorClass;
 
   Map<String, Object?> toJson() => {
     'name': name,
@@ -291,8 +349,9 @@ class PageFlow {
     required this.pageClass,
     required this.useCases,
     required this.actions,
+    this.actionKeys = const {},
+    this.inferred = const {},
     this.connectorFile,
-    this.regions = const [],
     this.regionFiles = const {},
     this.untraced = const [],
   });
@@ -304,8 +363,38 @@ class PageFlow {
   final String pageClass;
   final List<UseCase> useCases;
 
-  /// Every action reached from [useCases], by class name.
+  /// Every action reached from [useCases], by the dispatch's spelling — see
+  /// [actionKeyOf] for the one exception.
   final Map<String, ActionInfo> actions;
+
+  /// The key in [actions] of a dispatch whose spelling another region's
+  /// dispatch already keys to a different action, by the use case's owner
+  /// and the dispatch's spelling. Empty on a page where a spelling means one
+  /// action throughout, which is nearly every page.
+  final Map<(String?, String), String> actionKeys;
+
+  /// The key in [actions] of what [step], dispatched by [useCase], does.
+  ///
+  /// A spelling is not an identity across regions: each resolves its
+  /// dispatches through its own imports, so a `SetEmailAction` in the log-in
+  /// region and one in the sign-up region may be two actions. Keyed by
+  /// spelling alone, the second region would be drawn doing what the first
+  /// one's does, beside a graph that knows better.
+  String actionKeyOf(UseCase useCase, DispatchStep step) =>
+      actionKeys[(useCase.owner, step.target)] ?? step.target;
+
+  /// What [step], dispatched by [useCase], does — null for a navigation.
+  ActionInfo? actionOf(UseCase useCase, DispatchStep step) =>
+      actions[actionKeyOf(useCase, step)];
+
+  /// The keys of [actions] matched by class name alone: no import frx
+  /// follows said which file the class is, and exactly one substate
+  /// declares one by that name.
+  ///
+  /// Carried so a guess is drawn as one. The graph marks the same match
+  /// inferred, and a diagram presenting it as read would say, as fact, what
+  /// the graph beside it says it is not sure of.
+  final Set<String> inferred;
 
   final String? connectorFile;
 
@@ -316,14 +405,15 @@ class PageFlow {
   /// its slots to region connectors has one entry per region actually reached —
   /// which is what a reader needs to tell "this page dispatches nothing" from
   /// "the frame dispatches nothing and its six regions do".
-  final List<String> regions;
+  List<String> get regions => regionFiles.keys.toList();
 
-  /// The file each of [regions] was read from, by class name.
+  /// The file each of [regions] was read from, by class name, in the order
+  /// the regions were reached.
   ///
   /// So a reader attributing a use case can name the file that holds it: a
-  /// use case carries its region's class in [UseCase.owner], and a gap in one
-  /// region was reported against the page's own file — where the dispatch is
-  /// not — for want of this.
+  /// use case carries its region's class in [UseCase.owner], and a gap
+  /// reported against the page's own file would point where the dispatch is
+  /// not.
   final Map<String, String> regionFiles;
 
   /// Connectors that dispatch more than this flow accounts for.
@@ -341,8 +431,29 @@ class PageFlow {
     'pageClass': pageClass,
     if (connectorFile != null) 'connectorFile': connectorFile,
     if (regions.isNotEmpty) 'regions': regions,
-    'useCases': [for (final u in useCases) u.toJson()],
-    'actions': {for (final e in actions.entries) e.key: e.value.toJson()},
+    // A step says which entry of `actions` it is only where its spelling
+    // does not: see [actionKeyOf].
+    'useCases': [
+      for (final u in useCases)
+        {
+          ...u.toJson(),
+          'steps': [
+            for (final s in u.steps)
+              {
+                ...s.toJson(),
+                if (actionKeyOf(u, s) case final key when key != s.target)
+                  'action': key,
+              },
+          ],
+        },
+    ],
+    'actions': {
+      for (final e in actions.entries)
+        e.key: {
+          ...e.value.toJson(),
+          if (inferred.contains(e.key)) 'inferred': true,
+        },
+    },
     if (untraced.isNotEmpty) 'untraced': [for (final u in untraced) u.toJson()],
   };
 }

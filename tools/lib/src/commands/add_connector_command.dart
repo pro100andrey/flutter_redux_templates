@@ -3,15 +3,18 @@ import 'package:args/args.dart';
 import '../engine/changeset.dart';
 import '../model/artifact_files.dart';
 import '../model/artifact_name.dart';
+import '../model/widget_artifact.dart';
 import '../scaffold/artifact_templates.dart';
+import '../util/casing.dart';
 import '../workspace/frx_workspace.dart';
+import '../workspace/material_library.dart';
 import 'writing_command.dart';
 
-/// Scaffolds a `StoreConnector` for the dumb widget of the same name.
+/// Scaffolds a `StoreConnector` for a dumb widget that already exists.
 ///
-/// The connector pairs with `frx add-widget <name>` (it imports
-/// `package:ui/widgets/<name>.dart`). For a *page* connector + route wiring,
-/// use `frx add-page` instead.
+/// The connector pairs with `frx add-widget <name>`: it imports the file that
+/// command wrote, wherever `--dir` put it, and builds the class in it. For a
+/// *page* connector + route wiring, use `frx add-page` instead.
 class AddConnectorCommand extends WritingCommand {
   @override
   String get name => 'add-connector';
@@ -27,7 +30,7 @@ class AddConnectorCommand extends WritingCommand {
 
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
-    final typed = requireName();
+    final (typed, widget) = _target(repo, results);
     // See [ArtifactName]: `Toolbar` and `ToolbarConnector` are one artifact.
     final name = ArtifactName.connectorStem(typed);
 
@@ -35,10 +38,86 @@ class AddConnectorCommand extends WritingCommand {
       changes: Changeset([
         WriteFile(
           connectorFile(repo, typed),
-          ArtifactTemplates.connector(name),
+          ArtifactTemplates.connector(
+            name,
+            widget,
+            material: MaterialLibrary.of(repo.appLib.parent),
+          ),
         ),
       ]),
-      header: 'Connector "${name.pascal}Connector"',
+      header:
+          'Connector "${name.pascal}Connector"  '
+          '(builds ${widget.className}, ${widget.shown})',
     );
+  }
+
+  /// The name the connector is called by and the widget it builds.
+  ///
+  /// A `<folder>/<file>` argument names the widget outright, and the connector
+  /// is named after the class that file declares. Anything else is a name,
+  /// which the connector keeps and which finds its widget through
+  /// [_requireWidget].
+  (Casing, LocatedWidget) _target(FrxWorkspace repo, ArgResults results) {
+    final raw = requireArgs(results).single;
+    if (!raw.contains('/') && !raw.contains(r'\')) {
+      final typed = requireName(results);
+      return (typed, _requireWidget(repo, ArtifactName.connectorStem(typed)));
+    }
+
+    final widget = locateWidgetAt(repo, raw);
+    if (widget == null) {
+      refuse(
+        'No widget file at ui/lib/${raw.replaceFirst(RegExp('^ui/lib/'), '')}'
+        '${raw.endsWith('.dart') ? '' : '.dart'} — a path names a folder '
+        'under ui/lib/ and a file in it, e.g. inputs/pin_form_field.',
+      );
+    }
+    final Casing typed;
+    try {
+      typed = Casing.parse(widget.className);
+    } on FormatException catch (e) {
+      refuse(
+        'The widget in ${widget.shown} is ${widget.className}, which does not '
+        'name a connector: ${e.message}.',
+      );
+    }
+    requireWritable(typed, what: 'connector name');
+    return (typed, widget);
+  }
+
+  /// The widget [name] connects, found by [locateWidget] — the lookup
+  /// `remove --kind widget` uses, so a name that removes a widget is the name
+  /// that connects it.
+  ///
+  /// Refused rather than guessed when there is none: the connector's import
+  /// and its constructor call are both read off the file, and without one
+  /// there is nothing to read them off — a connector importing a path nobody
+  /// wrote is a file that cannot compile, however plausible the path.
+  ///
+  /// Several are a usage error, answered with the path of each: a name can
+  /// be both one widget's class and another's stem, or the same file can sit
+  /// in two folders, and then no name picks one where a path does.
+  LocatedWidget _requireWidget(FrxWorkspace repo, Casing name) {
+    final hits = locateWidget(repo, name);
+    if (hits.isEmpty) {
+      final dirs = repo.widgetDirs();
+      refuse(
+        'No widget named "${name.pascal}" under ui/lib/ — a connector builds a '
+        'widget that exists. Scaffold it first, then run this again:\n'
+        '  frx add-widget ${name.snake} --dir <folder> [-k <kind>]\n'
+        '${dirs.isEmpty ? '' : 'Folders in use: ${dirs.join(', ')}.'}',
+      );
+    }
+    if (hits.length > 1) {
+      final paths = [for (final h in hits) h.path]..sort();
+      final named = [for (final h in hits) '${h.className} (${h.shown})']
+        ..sort();
+      usageException(
+        '"${name.pascal}" names ${hits.length} widgets — ${named.join(', ')}. '
+        'Name the one to connect by its folder and file:\n'
+        '${[for (final path in paths) '  frx add-connector $path'].join('\n')}',
+      );
+    }
+    return hits.single;
   }
 }
