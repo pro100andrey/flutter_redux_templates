@@ -16,7 +16,6 @@
 //
 // Resolve and run, and nothing else: what a version means — how the CLI's
 // stands to the extension's, whether a newer one exists — is upgrade_check.ts.
-import * as cp from 'child_process';
 import * as fs from 'fs';
 import * as os from 'os';
 import * as path from 'path';
@@ -148,12 +147,12 @@ function knownVersion(cmd: string): Promise<string | null> {
   try {
     ({ mtimeMs, size } = fs.statSync(cmd));
   } catch {
-    return frxVersion(cmd, []); // let the spawn say what is wrong with it
+    return frxVersion(cmd); // let the spawn say what is wrong with it
   }
   if (_known && _known.path === cmd && _known.mtimeMs === mtimeMs && _known.size === size) {
     return _known.version;
   }
-  const entry = { path: cmd, mtimeMs, size, version: frxVersion(cmd, []) };
+  const entry = { path: cmd, mtimeMs, size, version: frxVersion(cmd) };
   _known = entry;
   return entry.version.then((version) => {
     if (!version && _known === entry) _known = null;
@@ -162,37 +161,15 @@ function knownVersion(cmd: string): Promise<string | null> {
 }
 
 /**
- * Run `<cmd> [baseArgs] --version` and return the version string if it prints
- * our `frx <version>` line and exits 0; otherwise null. This both proves the
- * binary exists and confirms it is really frx (guards against an unrelated tool
- * that happens to be named `frx` on PATH).
+ * Run `<cmd> --version` and return the version string if it prints our
+ * `frx <version>` line and exits 0; otherwise null. This both proves the binary
+ * exists and confirms it is really frx (guards against an unrelated tool that
+ * happens to be named `frx` on PATH).
  */
-function frxVersion(cmd: string, baseArgs: string[]): Promise<string | null> {
-  return new Promise((resolve) => {
-    let child: cp.ChildProcess;
-    try {
-      child = proc.spawn(cmd, [...baseArgs, '--version']);
-    } catch {
-      return resolve(null);
-    }
-    let out = '';
-    // Cleared once the probe answers: a timer left behind holds the event loop
-    // for its whole length, and kills a pid that may by then be somebody else's.
-    const timer = setTimeout(() => {
-      proc.stopTree(child);
-      resolve(null);
-    }, 5000);
-    child.stdout?.on('data', (d) => (out += d));
-    child.on('error', () => {
-      clearTimeout(timer);
-      resolve(null);
-    });
-    child.on('close', (code) => {
-      clearTimeout(timer);
-      const m = out.trim().match(/^frx\s+(\S+)/);
-      resolve(code === 0 && m ? m[1] : null);
-    });
-  });
+async function frxVersion(cmd: string): Promise<string | null> {
+  const { code, stdout } = await proc.capture(cmd, ['--version'], { timeoutMs: 5000 });
+  const m = stdout.trim().match(/^frx\s+(\S+)/);
+  return code === 0 && m ? m[1] : null;
 }
 
 /** Binds the pure search in `discover.ts` to this machine. */
@@ -263,30 +240,10 @@ export function resolveDart(): Promise<string | null> {
 }
 
 /** True if `cmd` can be spawned at all (i.e. it exists), regardless of exit code. */
-function canSpawn(cmd: string, args: string[]): Promise<boolean> {
-  return new Promise((resolve) => {
-    let settled = false;
-    let timer: NodeJS.Timeout | undefined;
-    const done = (ok: boolean) => {
-      clearTimeout(timer); // see frxVersion
-      if (!settled) {
-        settled = true;
-        resolve(ok);
-      }
-    };
-    let child: cp.ChildProcess;
-    try {
-      child = proc.spawn(cmd, args);
-    } catch {
-      return done(false);
-    }
-    timer = setTimeout(() => {
-      proc.stopTree(child);
-      done(true); // it spawned; a slow probe still means "exists"
-    }, 4000);
-    child.on('error', () => done(false)); // ENOENT etc.
-    child.on('close', () => done(true));
-  });
+async function canSpawn(cmd: string, args: string[]): Promise<boolean> {
+  // A slow probe is stopped and still means "exists": it spawned.
+  const { failed } = await proc.capture(cmd, args, { timeoutMs: 4000 });
+  return failed === undefined;
 }
 
 /**
@@ -356,7 +313,7 @@ export interface RunOptions {
  * capturing it. Never rejects — a spawn error, a timeout and an abort all come
  * back as `{ code: -1 }`, with the reason on `stderr`.
  */
-export function run(
+export async function run(
   inv: Invocation,
   args: string[],
   cwd: string,
@@ -367,61 +324,25 @@ export function run(
   out.appendLine(`$ ${inv.cmd} ${full.join(' ')}   (cwd: ${cwd})`);
   if (signal?.aborted) {
     out.appendLine('→ not started: cancelled');
-    return Promise.resolve({ code: -1, stdout: '', stderr: 'cancelled' });
+    return { code: -1, stdout: '', stderr: 'cancelled' };
   }
-  return new Promise((resolve) => {
-    let child: cp.ChildProcessWithoutNullStreams;
-    try {
-      child = proc.spawn(inv.cmd, full, { cwd }) as cp.ChildProcessWithoutNullStreams;
-    } catch (err) {
-      out.appendLine(String(err));
-      return resolve({ code: -1, stdout: '', stderr: String(err) });
-    }
-    let stdout = '';
-    let stderr = '';
-    let timer: NodeJS.Timeout | undefined;
-    // Exactly one of close, error, the abort and the timer settles the run, and
-    // whichever does takes the others down with it.
-    let settled = false;
-    const settle = (result: RunResult): void => {
-      if (settled) return;
-      settled = true;
-      clearTimeout(timer);
-      signal?.removeEventListener('abort', onAbort);
-      resolve(result);
-    };
-    const stop = (why: string): void => {
-      if (settled) return;
-      // As a tree: through a `.bat`/`.cmd` the child is `cmd.exe`, and frx
-      // behind it would go on running (see `proc.treeKill`).
-      proc.stopTree(child);
-      out.appendLine(`→ stopped: ${why}`);
-      settle({ code: -1, stdout, stderr: stderr ? `${stderr}\n${why}` : why });
-    };
-    const onAbort = (): void => stop('cancelled');
-    signal?.addEventListener('abort', onAbort, { once: true });
-    if (timeoutMs !== undefined) {
-      timer = setTimeout(() => stop(`no answer after ${Math.round(timeoutMs / 1000)}s`), timeoutMs);
-    }
-    // Decoded once, by the stream: a Buffer chunk was decoded to append to
-    // `stdout` and decoded again to append to the channel.
-    child.stdout.setEncoding('utf8');
-    child.stderr.setEncoding('utf8');
-    child.stdout.on('data', (d: string) => {
-      stdout += d;
-      if (!quiet) out.append(d);
-    });
-    child.stderr.on('data', (d: string) => {
-      stderr += d;
-      out.append(d);
-    });
-    child.on('error', (err) => settle({ code: -1, stdout, stderr: stderr || String(err) }));
-    child.on('close', (code) => {
-      if (settled) return;
-      if (quiet) out.appendLine(`→ exit ${code ?? -1}, ${stdout.length} chars of stdout`);
-      settle({ code: code ?? -1, stdout, stderr });
-    });
+  const { code, stdout, stderr, failed, stopped } = await proc.capture(inv.cmd, full, {
+    cwd,
+    signal,
+    timeoutMs,
+    onStdout: quiet ? undefined : (d) => out.append(d),
+    onStderr: (d) => out.append(d),
   });
+  if (stopped) {
+    out.appendLine(`→ stopped: ${stopped}`);
+    return { code, stdout, stderr: stderr ? `${stderr}\n${stopped}` : stopped };
+  }
+  if (failed) {
+    out.appendLine(failed);
+    return { code, stdout, stderr: stderr || failed };
+  }
+  if (quiet) out.appendLine(`→ exit ${code}, ${stdout.length} chars of stdout`);
+  return { code, stdout, stderr };
 }
 
 /** Wrap `run` in a progress notification. Not cancellable: the CLI's writes are atomic, and a run interrupted halfway would still finish. */

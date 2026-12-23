@@ -200,3 +200,80 @@ export function spawnAndForget(
     return null;
   }
 }
+
+/** How to run one child to its end — see [capture]. */
+export interface CaptureOptions {
+  cwd?: string;
+  /** Stops the child when aborted. */
+  signal?: AbortSignal;
+  /** Stops the child once it has taken this long. */
+  timeoutMs?: number;
+  onStdout?: (chunk: string) => void;
+  onStderr?: (chunk: string) => void;
+}
+
+/** How a [capture] ended. */
+export interface Captured {
+  /** The exit code; -1 when the child never ran or was stopped. */
+  code: number;
+  stdout: string;
+  stderr: string;
+  /** Why the child never ran: it could not be spawned. */
+  failed?: string;
+  /** Why it was stopped, when the signal or the deadline did it. */
+  stopped?: string;
+}
+
+/**
+ * Spawn [cmd], collect what it writes, and settle once — on its close, on a
+ * failure to start, or on being stopped. Never rejects.
+ *
+ * Exactly one of these settles the run, and it is at once: a stopped child is
+ * not waited for.
+ */
+export function capture(
+  cmd: string,
+  args: readonly string[],
+  { cwd, signal, timeoutMs, onStdout, onStderr }: CaptureOptions = {},
+): Promise<Captured> {
+  const stops = [signal, timeoutMs === undefined ? undefined : AbortSignal.timeout(timeoutMs)];
+  const stop = AbortSignal.any(stops.filter((s) => s !== undefined));
+  let stdout = '';
+  let stderr = '';
+  return new Promise((resolve) => {
+    let child: cp.ChildProcess;
+    try {
+      child = spawn(cmd, args, { cwd });
+    } catch (err) {
+      return resolve({ code: -1, stdout, stderr, failed: String(err) });
+    }
+    const settle = (result: Omit<Captured, 'stdout' | 'stderr'>): void => {
+      stop.removeEventListener('abort', onAbort);
+      resolve({ ...result, stdout, stderr }); // a second resolve is a no-op
+    };
+    const onAbort = (): void => {
+      // As a tree: through a `.bat`/`.cmd` the child is `cmd.exe`, and what it
+      // started would go on running (see `treeKill`).
+      stopTree(child);
+      const timedOut = stop.reason?.name === 'TimeoutError';
+      settle({
+        code: -1,
+        stopped: timedOut ? `no answer after ${Math.round(timeoutMs! / 1000)}s` : 'cancelled',
+      });
+    };
+    stop.addEventListener('abort', onAbort, { once: true });
+    // Decoded once, by the stream: a Buffer chunk would be decoded again by
+    // every reader of it.
+    child.stdout?.setEncoding('utf8').on('data', (d: string) => {
+      stdout += d;
+      onStdout?.(d);
+    });
+    child.stderr?.setEncoding('utf8').on('data', (d: string) => {
+      stderr += d;
+      onStderr?.(d);
+    });
+    child.on('error', (err) => settle({ code: -1, failed: String(err) }));
+    child.on('close', (code) => settle({ code: code ?? -1 }));
+    if (stop.aborted) onAbort();
+  });
+}
