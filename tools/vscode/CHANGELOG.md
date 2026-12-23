@@ -55,8 +55,9 @@ changes are marked as such.
 - **A new project is on Dart 3.14 and async_redux 30.** With `material_ui` in
   place of the deprecated `package:flutter/material.dart`, and equatable,
   fast_immutable_collections, file_picker and window_manager at their current
-  majors. It needs Flutter 3.50; on Linux, `libx11-dev` and `libxi-dev` to
-  build. *(Repository)*
+  majors. The platform folders are what Flutter 3.50 creates: iOS 15 and
+  macOS 12 at the least, Gradle 9.5, Kotlin 2.4. It needs that Flutter; on
+  Linux, `libx11-dev` and `libxi-dev` to build. *(Repository)*
 
 - **`graph` and `flow --routes` take half the work, `doctor` two thirds.** Each
   file is read once and a barrel walked once, however many ask. On an app of
