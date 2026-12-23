@@ -384,16 +384,29 @@ class FlowReader {
         continue;
       }
       final prefix = directive.prefix?.name;
-      for (final (name, file) in _classesThrough(
-        uri,
-        from,
-        suffix,
-        _Combinators.of(directive),
-        {},
-      )) {
-        yield (prefix: prefix, name: name, file: file);
+      final visible = _Combinators.of(directive);
+      for (final (name, file) in _broughtIn(uri, from, suffix)) {
+        if (visible.allows(name)) {
+          yield (prefix: prefix, name: name, file: file);
+        }
       }
     }
+  }
+
+  /// What an unrestricted import of [uri] brings in that lives in a file
+  /// ending in [suffix] — walked once per scope, since every importer of a
+  /// barrel asks the same. The import's own `show` and `hide` filter the
+  /// answer.
+  List<(String, File)> _broughtIn(String uri, Directory from, String suffix) {
+    final file = _resolveImport(uri, from);
+    if (file == null) {
+      return const [];
+    }
+    // Whether the import is followed is read off the uri, so it is part of
+    // the question.
+    return _scoped.broughtIn[(file.path, suffix, uri.endsWith(suffix))] ??= [
+      ..._classesThrough(uri, from, suffix, _Combinators.none, {}),
+    ];
   }
 
   /// The public classes [uri] brings in that live in a file ending in
@@ -500,6 +513,7 @@ class _Scoped {
   final actionFiles = <String, Map<String, File>>{};
   final publicClasses = <String, List<String>>{};
   final exports = <String, List<ExportDirective>>{};
+  final broughtIn = <(String, String, bool), List<(String, File)>>{};
 }
 
 /// Finds the `_Vm(...)` construction and treats each named argument as one
@@ -558,6 +572,9 @@ class _Combinators {
     }
     return _Combinators(shown, hidden);
   }
+
+  /// Lets everything through.
+  static const none = _Combinators(null, <String>{});
 
   /// Null when nothing on the way said `show`.
   final Set<String>? _shown;
