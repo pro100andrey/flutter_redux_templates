@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import '../ast/ast_edit.dart';
 import '../ast/construction.dart';
 import '../ast/declarations.dart';
+import '../ast/field_parameters.dart';
 import '../ast/function_bodies.dart';
 import '../ast/import_edits.dart';
 import '../ast/source_index.dart';
@@ -58,11 +59,11 @@ class NavSource {
       // constructor that does not accept it.
       final types = fieldTypesOf(d);
       return [
-        for (final c in d.body.members.whereType<ConstructorDeclaration>())
+        for (final c in generativeConstructorsOf(d))
           for (final param in c.parameters.parameters)
-            if (param is FieldFormalParameter)
-              if (types[param.name.lexeme] case final type?)
-                NavParam(param.name.lexeme, type),
+            if (setsField(param))
+              if (types[param.name!.lexeme] case final type?)
+                NavParam(param.name!.lexeme, type),
       ];
     }
     return const [];
@@ -109,11 +110,7 @@ class NavSource {
     if (ctor == null) {
       throw const FrxRefusal('`_Vm` has no constructor to add the callback to');
     }
-    edits
-      ..addAll(
-        insertNamedParameter(ctor.parameters, 'required this.$callback'),
-      )
-      ..add(appendMember(vm.body, '\nfinal $signature $callback;'));
+    edits.addAll(_addField(vm, ctor, signature, callback));
     changes.add('_Vm.$callback ($signature)');
 
     // `_Vm fromStore() => _Vm(onTapItem: (id) => dispatch(…))`.
@@ -225,15 +222,7 @@ class NavSource {
 
     final signature = _signature(params);
     return Edited(
-      source: applyEdits(content, [
-        // Before `super.key`, which convention keeps last.
-        ...insertNamedParameter(
-          ctor.parameters,
-          'required this.$callback',
-          before: parameterNamed(ctor.parameters, 'key'),
-        ),
-        appendMember(cls.body, '\nfinal $signature $callback;'),
-      ]),
+      source: applyEdits(content, _addField(cls, ctor, signature, callback)),
       changes: ['$pageClass.$callback ($signature)'],
     );
   }
@@ -263,8 +252,25 @@ class NavSource {
   static String _signature(List<NavParam> params) =>
       'void Function(${params.map((p) => p.type).join(', ')})';
 
-  static ConstructorDeclaration? _constructor(ClassDeclaration c) =>
-      c.body.members.whereType<ConstructorDeclaration>().firstOrNull;
+  static FieldConstructor? _constructor(ClassDeclaration c) =>
+      generativeConstructorsOf(c).firstOrNull;
+
+  /// The edits that make [cls] take a required [name] of [type] through
+  /// [ctor] — before `super.key`, which convention keeps last. A constructor in
+  /// the class header declares the field where it takes it.
+  static List<Edit> _addField(
+    ClassDeclaration cls,
+    FieldConstructor ctor,
+    String type,
+    String name,
+  ) => [
+    ...insertNamedParameter(
+      ctor.parameters,
+      ctor.inHeader ? 'required final $type $name' : 'required this.$name',
+      before: parameterNamed(ctor.parameters, 'key'),
+    ),
+    if (!ctor.inHeader) appendMember(cls.body, '\nfinal $type $name;'),
+  ];
 
   /// The `_Vm(...)` that `fromStore` returns.
   static Construction? _vmCreation(ClassDeclaration factory) {

@@ -87,6 +87,22 @@ void main() {
       ]);
     });
 
+    test('and one declared in the class header the same way', () {
+      final params = NavSource.paramsOf(
+        _tmp('item_page_connector.dart', '''
+class const ItemPageConnector({
+  required final int id,
+  required final String slug,
+  super.key,
+}) extends StatelessWidget {}
+'''),
+      );
+      expect(params.map((p) => '${p.type} ${p.name}'), [
+        'int id',
+        'String slug',
+      ]);
+    });
+
     test('a destination with no parameters yields none', () {
       final params = NavSource.paramsOf(
         _tmp('home_page_connector.dart', '''
@@ -197,6 +213,27 @@ class ItemPageConnector extends StatelessWidget {
         ),
       );
       expectParses(source);
+    });
+
+    test('a `_Vm` with a header declares the callback there, once', () {
+      final connector = _connector.replaceFirst(
+        'class _Vm extends Vm {\n  _Vm() : super(equals: const []);\n}',
+        'class _Vm({required final int total}) extends Vm {\n'
+            '  this : super(equals: [total]);\n}',
+      );
+      final wired = wire(connector: connector);
+      expectParses(wired.source);
+      expect(
+        wired.source,
+        contains(
+          RegExp(
+            r'class _Vm\(\{\s*required final int total,\s*'
+            r'required final void Function\(int\) onTapItem,?\s*\}\)',
+          ),
+        ),
+      );
+      expect('onTapItem;'.allMatches(wired.source), isEmpty);
+      expect(wire(connector: wired.source).changes, isEmpty);
     });
 
     test('wiring the same hop twice changes nothing', () {

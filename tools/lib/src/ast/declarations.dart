@@ -24,6 +24,8 @@ library;
 
 import 'package:analyzer/dart/ast/ast.dart';
 
+import 'field_parameters.dart';
+
 /// Every class declared at the top level of [unit].
 Iterable<ClassDeclaration> classesIn(CompilationUnit unit) =>
     unit.declarations.whereType<ClassDeclaration>();
@@ -100,9 +102,14 @@ ConstructorDeclaration? redirectingFactoryOf(ClassDeclaration cls) {
 ///
 /// `this.x` is almost never written with a type — the type sits on the field
 /// declaration — so a reader that wants a constructor parameter's type looks
-/// here. A field written without one (`final x = 0;`) is absent.
+/// here. One declared in the class header has it there. A field written without
+/// one (`final x = 0;`) is absent.
 Map<String, String> fieldTypesOf(ClassDeclaration cls) {
-  final types = <String, String>{};
+  final types = <String, String>{
+    for (final param in _headerFieldsOf(cls))
+      if ((param.name, param.type) case (final name?, final type?))
+        name.lexeme: type.toSource(),
+  };
   for (final member in cls.body.members.whereType<FieldDeclaration>()) {
     if (member.isStatic) {
       continue;
@@ -161,6 +168,16 @@ ConstructorDeclaration? constructorNamed(ClassBody body, String name) {
 }
 
 /// Whether [cls] declares an instance or static field called [name].
-bool declaresField(ClassDeclaration cls, String name) => cls.body.members
-    .whereType<FieldDeclaration>()
-    .any((f) => f.fields.variables.any((v) => v.name.lexeme == name));
+bool declaresField(ClassDeclaration cls, String name) =>
+    _headerFieldsOf(cls).any((param) => param.name?.lexeme == name) ||
+    cls.body.members.whereType<FieldDeclaration>().any(
+      (f) => f.fields.variables.any((v) => v.name.lexeme == name),
+    );
+
+/// The parameters of [cls]'s header that declare a field.
+Iterable<FormalParameter> _headerFieldsOf(ClassDeclaration cls) =>
+    switch (cls.namePart) {
+      PrimaryConstructorDeclaration(:final formalParameters) =>
+        formalParameters.parameters.where(declaresFieldIn),
+      _ => const [],
+    };

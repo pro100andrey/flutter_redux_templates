@@ -4,6 +4,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/visitor.dart';
 
 import 'declarations.dart';
+import 'field_parameters.dart';
 import 'member_access.dart';
 import 'source_index.dart';
 
@@ -183,11 +184,11 @@ ViewModel? _readViewModelClass(ClassDeclaration decl) {
   }
 
   final declared = fieldTypesOf(decl);
-  final stated = _equality(decl, ctor);
+  final stated = _equality(decl, ctor.initializers);
   return ViewModel(
     className: decl.namePart.typeName.lexeme,
     fields: [
-      for (final p in ctor.parameters.parameters) ?_readParameter(p, declared),
+      for (final p in ctor.parameters.parameters) _readParameter(p, declared),
     ],
     equality: stated.names,
     equalityMentions: stated.mentions,
@@ -197,7 +198,7 @@ ViewModel? _readViewModelClass(ClassDeclaration decl) {
 }
 
 /// The constructor a caller would use: the unnamed one whose parameters are
-/// all field-initialising (`this.x`).
+/// all field-setting — see [setsField].
 ///
 /// At least one parameter is required. Without that, every marker class and
 /// private-constructor singleton in a file — `StyledSnackbar._()`,
@@ -207,39 +208,24 @@ ViewModel? _readViewModelClass(ClassDeclaration decl) {
 /// A widget is excluded by its `super.key`, which is not field-initialising;
 /// one written without a key would qualify, which is the other reason callers
 /// name the class they want instead of taking the first that parses.
-ConstructorDeclaration? _dataConstructor(ClassDeclaration decl) {
-  for (final member in decl.body.members.whereType<ConstructorDeclaration>()) {
-    // Named constructors are alternates (`.fromJson`, `.empty`); the unnamed
-    // one is the way to build the thing.
-    if (member.name != null) {
-      continue;
-    }
-
-    if (member.factoryKeyword != null) {
-      continue;
-    }
-
-    final params = member.parameters.parameters;
-    if (params.isEmpty) {
-      continue;
-    }
-
-    if (params.every((p) => p is FieldFormalParameter)) {
-      return member;
+FieldConstructor? _dataConstructor(ClassDeclaration decl) {
+  // Named constructors are alternates (`.fromJson`, `.empty`); the unnamed one
+  // is the way to build the thing.
+  for (final ctor in generativeConstructorsOf(decl, named: false)) {
+    final params = ctor.parameters.parameters;
+    if (params.isNotEmpty && params.every(setsField)) {
+      return ctor;
     }
   }
   return null;
 }
 
-VmField? _readParameter(
+VmField _readParameter(
   FormalParameter param,
   Map<String, String> declaredTypes,
 ) {
-  if (param is! FieldFormalParameter) {
-    return null;
-  }
-
-  final name = param.name.lexeme;
+  final token = param.name!;
+  final name = token.lexeme;
   // `this.x` is almost never written with a type — the type sits on the field
   // declaration. Reading only the parameter reports every field of every model
   // in this package as `dynamic`.
@@ -248,7 +234,7 @@ VmField? _readParameter(
     type: param.type?.toSource() ?? declaredTypes[name] ?? 'dynamic',
     required: param.isRequired,
     defaultValue: param.defaultClause?.value.toSource(),
-    offset: param.name.offset,
+    offset: token.offset,
   );
 }
 
@@ -259,9 +245,9 @@ VmField? _readParameter(
 /// is not the same as stating an empty one.
 _Equality _equality(
   ClassDeclaration decl,
-  ConstructorDeclaration ctor,
+  List<ConstructorInitializer> initializers,
 ) {
-  for (final initializer in ctor.initializers) {
+  for (final initializer in initializers) {
     if (initializer is! SuperConstructorInvocation) {
       continue;
     }

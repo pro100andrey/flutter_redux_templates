@@ -66,6 +66,34 @@ final class ExerciseCardVm extends Equatable {
     expect(field(vm, 'muscles').type, 'List<String>');
   });
 
+  test('a class that declares its fields in the header reads the same', () {
+    final vm = read('''
+class _Vm({
+  required final String id,
+  final List<String> tags = const [],
+  required final VoidCallback onTap,
+}) extends Vm {
+  this : super(equals: [id]);
+}
+''', '_Vm');
+    expect(vm.fields.map((f) => '${f.type} ${f.name}'), [
+      'String id',
+      'List<String> tags',
+      'VoidCallback onTap',
+    ]);
+    expect(field(vm, 'id').required, isTrue);
+    expect(field(vm, 'tags').defaultValue, 'const []');
+    expect(vm.equality, ['id']);
+  });
+
+  test('a header that only passes its parameters on is not a model', () {
+    expect(
+      find('class _Factory(super._connector) extends F;', '_Factory'),
+      isNull,
+    );
+    expect(find('class _Row(String label) { this; }', '_Row'), isNull);
+  });
+
   test('required, optional and defaulted are told apart', () {
     final vm = read(card, 'ExerciseCardVm');
     expect(field(vm, 'title').required, isTrue);
