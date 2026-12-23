@@ -16,6 +16,24 @@ export function actionLabel(n: GraphNode): string {
 }
 
 /**
+ * An action's title without the suffix every one of them carries:
+ * `LogInWithEmailAction` → `logInWithEmail`, the name `frx add-action` takes.
+ * For a list where the icon already says "action". A private step has no
+ * suffix and stays as it is written.
+ */
+export function shortAction(label: string): string {
+  return label
+    .split('.')
+    .map((part) => part.replace(/^([A-Z])(\w*)Action$/, (_, first, rest) => first.toLowerCase() + rest))
+    .join('.');
+}
+
+/** `SelectLogIn.isWaiting` → `isWaiting`: beside its own slice the prefix is the row above. */
+export function getterOf(selector: GraphNode): string {
+  return selector.name.slice(selector.name.lastIndexOf('.') + 1);
+}
+
+/**
  * The node kinds a substate owns — the one statement of it. The tree lists
  * them under the substate's row, and the map folds them into it (`picture`
  * draws an edge into one as an edge into the substate); the two used to each

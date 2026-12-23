@@ -30,7 +30,30 @@ changes are marked as such.
   and `0` when it is, the findings and `1` when it is not, in about a tenth of a
   second. *(CLI)*
 
+- **An FRX panel, with an icon of its own.** *App* is what the Explorer's tree
+  was, easier to read: a field and its selector are one row that says who reads
+  it, actions go by their short names, and a screen opens onto where it leads
+  and what it dispatches. *Health* says what `doctor` found, whether the watch
+  runs, and whether a change generates code; the number of problems is on the
+  icon. Rename and remove moved to the right button. *(Extension)*
+
+- **A row of the panel opens the Map on itself.** Its button pins the slice or
+  the screen and scrolls to it. *(Extension)*
+
 ### Changed
+
+- **Adding an action is one window.** Its name and Enter: the kind used last is
+  first, the slice is the one whose row, lens or open file it was asked from, and
+  another slice or the mixins are a row away. It was up to four windows. **Add
+  Substate** and **Add Page** are one instead of two. *(Extension)*
+
+- **`build_runner` is asked about once in a project,** not at every change:
+  Always, Never, or Just This Once. The answer is changed under *Health*, and
+  `frx.runBuildRunner` still overrules it. *(Extension)*
+
+- **`Ctrl+Alt+F` is the editor's again.** It opened the FRX menu, and took *find
+  in list* away from every list in the window. The menu is in the palette and on
+  the status bar. *(Extension)*
 
 - **`remove` and `rename` no longer take `--force`.** It was a retired spelling
   of `--apply`, kept out of `--help`; it is an unknown option now, exit `64`.

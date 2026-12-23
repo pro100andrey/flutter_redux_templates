@@ -14,11 +14,13 @@
 import * as vscode from 'vscode';
 
 import { FrxCodeActionProvider } from './code_actions';
+import * as codegen from './codegen_choice';
 import { FrxLensProvider } from './codelens';
 import { FrxDoctor } from './doctor';
 import * as resolve from './resolve';
 import { watchSources } from './source_watcher';
 import { GraphStore } from './graph_store';
+import { FrxHealth } from './health';
 import { RefreshScheduler } from './refresh';
 import { FrxRenameProvider } from './rename_provider';
 import { FrxTreeProvider } from './tree';
@@ -101,12 +103,19 @@ export class ProjectSession implements Session {
     this.doctor = new FrxDoctor(context, root, () => this.refresh(), signal);
     this.watch = new FrxWatch(context, root, resolve.resolveDart);
     this.watch.onBuilt = () => this._refresh.soon();
+    const health = new FrxHealth(this.doctor, this.watch, () => codegen.codegenMode(context, root));
+    const healthView = vscode.window.createTreeView('frx.health', { treeDataProvider: health });
 
     this._disposables.push(
       this._refresh,
       this.graph,
       this.watch,
-      vscode.window.createTreeView('frx.tree', { treeDataProvider: this.tree }),
+      vscode.window.createTreeView('frx.tree', { treeDataProvider: this.tree, showCollapseAll: true }),
+      healthView,
+      health,
+      // How many problems there are, on the panel's icon: seen with it shut.
+      this.doctor.onDidChange(() => (healthView.badge = health.badge)),
+      codegen.onDidChange(() => health.redraw()),
       ...this.doctor.disposables,
       vscode.languages.registerCodeLensProvider(
         { language: 'dart', scheme: 'file' },
@@ -131,6 +140,7 @@ export class ProjectSession implements Session {
       // "(frx unavailable)" row and the audit come back without a ⟳.
       vscode.workspace.onDidChangeConfiguration((e) => {
         if (e.affectsConfiguration('frx.path')) void this.refresh();
+        if (e.affectsConfiguration('frx.runBuildRunner')) health.redraw();
       }),
     );
 

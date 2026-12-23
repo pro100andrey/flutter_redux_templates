@@ -106,3 +106,11 @@ test('dismissing the overlay runs nothing', async () => {
   await menu.showMenu(appWith(null));
   assert.deepStrictEqual(ran, []);
 });
+
+test('the panel\'s + offers what adds something, and nothing else', async () => {
+  vscode._quickPick = undefined;
+  await menu.showAdd(appWith(null));
+  const commands = offered().flatMap((r) => r.command ?? []);
+  assert.ok(commands.includes('frx.addSubstate') && commands.includes('frx.addField'));
+  assert.ok(commands.every((c: string) => c.startsWith('frx.add')), `${commands}`);
+});

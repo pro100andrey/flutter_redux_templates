@@ -9,9 +9,9 @@ scaffolding CLI:
 - A status-bar **`frx`** item (monorepo only) that opens an **action overlay**:
   the same inventory, grouped, with the live `build_runner watch` state its icon
   also shows. One click, everything in one place.
-- An **FRX tree view** in the Explorer: the app's substates and routes, read
-  live from one `frx graph --json`. Click a leaf to open its source; inline
-  actions add an action to a substate or remove a substate/page.
+- An **FRX panel** in the activity bar: the app's slices of state and its
+  screens, read live from one `frx graph --json`, and under them the project's
+  health. Click a row to open its source; `+` adds under it.
 - **`frx doctor` findings in the Problems panel** — wiring drift, stale codegen
   and misplaced declarations show up as squiggles, refreshed after every
   scaffold/removal.
@@ -65,72 +65,85 @@ item and no commands. `frx create <name>` writes a project that satisfies it.
 
 ### Add Substate
 
-- **`FRX: Add Substate…`** — Command Palette or the action overlay.
-- **Pick a kind** — a quick pick chooses the substate flavour:
-  - `value` — a single nullable `value` field + `SetValueAction`.
-  - `search` — a `query` string + `IList<int> view` + `SetQueryAction`.
-  - `table` — a byId `IMap` table + `view` + `Add…` / `Retrieve…` actions.
-- **AST wiring** — composed into `AppState` (import + factory field + `initial()`
-  entry) by the CLI.
+**`FRX: Add Substate…`** — the `+` on **State** in the panel, the Command
+Palette or the action overlay. One window: type the name, press Enter. The kinds
+stand under it, the first one chosen:
+
+- `value` — a single nullable `value` field + `SetValueAction`.
+- `search` — a `query` string + `IList<int> view` + `SetQueryAction`.
+- `table` — a byId `IMap` table + `view` + `Add…` / `Retrieve…` actions.
+
+The CLI composes it into `AppState`: import, factory field, `initial()` entry.
 
 ### Add Page
 
-- **`FRX: Add Page…`** — Command Palette or the action overlay.
-- **Pick access** — **Protected** (default) or **Public** (reachable while logged
-  out → the route is added to the auth guard's `_authArea`, via `--public`).
-- **AST wiring** — generates the page (`ui`) + `@RoutePage()` connector (`app`),
-  inserts the connector import and an `AutoRoute(...)` entry into `AppRouter`.
+**`FRX: Add Page…`** — the `+` on **Screens**, the palette or the overlay. One
+window again: the name, and **Protected** (the default) or **Public** — reachable
+while logged out, so the route joins the auth guard's `_authArea` (`--public`).
 
-### FRX tree view
+The CLI writes the page (`ui`) and its `@RoutePage()` connector (`app`), and puts
+the connector import and an `AutoRoute(...)` entry into `AppRouter`.
 
-The Explorer gains an **FRX** view (monorepo only) with two groups:
+### The FRX panel
 
-- **Substates** — every field composed into `AppState` (name + type), each
-  expanding into **what belongs to it**: its actions, its selectors, and its
-  own fields. Click any row to open its source. Inline on a substate: **Add
-  action…** (pre-fills it) and **Remove**.
-- **Routes** — every route registered in `AppRouter`, with its path and what
-  makes it special. Click → opens the page connector. Inline: **Remove**.
+An icon of its own in the activity bar (monorepo only), with two sections.
 
-An inline action acts on the project the tree shows, whichever editor is
-active: with a file of a second project open, **Remove** on a row removes this
-project's artifact, not a namesake in the other.
+#### App
 
 ```text
-FRX
-├─ Substates
-│  ├─ logIn                   LogInState
-│  │  ├─ ⚡ LogInWithEmailAction   async · WaitingAction · throws
-│  │  ├─ ⚡ SetEmailAction
-│  │  └─ ƒ  isWaiting
-│  ├─ session                 SessionState
-│  │  ├─ ⚡ SetTokenAction         no dispatcher found
-│  │  ├─ ƒ  token                  no reader found
-│  │  ├─ ▫  token
-│  │  └─ ▫  locale                 written, no reader found
-│  └─ wait                    Wait
-└─ Routes
-   ├─ SplashRoute             /splash · initial
-   ├─ LogInRoute              /login · public
-   └─ HomeRoute               /home
+State  8                                    +
+├─ logIn                 3 actions          + map
+│  ├─ ⚡ logInWithEmail   async · WaitingAction · throws
+│  ├─ ⚡ setEmail
+│  ├─ ▫ email            read by logIn, logInWithEmail
+│  └─ ƒ isWaiting        read by logIn
+└─ session               1 action
+   ├─ ⚡ setToken         no dispatcher found
+   ├─ ▫ token            read by 3
+   └─ ▫ locale           written, no reader found
+Screens  6                                  +
+├─ splash                /splash · initial
+└─ logIn                 /login · public    map
+   ├─ → registration     /registration
+   └─ ⚡ 5 actions        logIn, theme, language
 ```
 
-An action row carries how it runs — `async`, its async_redux mixins, and
-whether it can throw a `UserException`. A private step declared beside the
-action that dispatches it is titled by that action — `InstallSkillsAction._AgentWorking`
-— because two files in one substate can each declare an `_AgentWorking`. A
-selector sheds its `Select…` prefix, because the row above already says it.
-Clicking a selector lands **on the getter**, not at the top of `selectors.dart`
-— every selector in the app shares that one file, so the file alone answers
-"which file" and not "which one". Clicking an action in a file that holds
-several lands on its class the same way.
+- **State** — the slices composed into `AppState`. A slice expands into its
+  actions, its fields, and what its selectors compute. async_redux's own `wait`
+  is not listed: frx has no file for it, and nothing of ours is under it.
+- **Screens** — the pages `AppRouter` registers, by the name every command takes.
+  A screen expands into the screens it opens and the actions it dispatches.
 
-The slice's own fields come last — after what acts on them, so a fifty-field
-slice does not push its actions off the screen — and carry the one thing about
-a field the source cannot say: **`written, no reader found`** (or `no reader
-found`) when the graph finds no reducer, connector or used selector reading it.
-`SelectSession.token` marked beside a `token` field that is not means the field
-is read past the getter — a reducer reads `state.session.token` directly.
+Click a row to open its source. A row says the short name — `setEmail`, not
+`SetEmailAction`, because its icon already says "action"; the class and the file
+are in the tooltip. A row whose file has errors or is changed is marked as the
+Explorer marks it.
+
+**What a row offers.** `+` on a group or a slice creates under it; **Map**, on a
+slice or a screen, opens the [Map](#map--the-structural-picture) with that row
+pinned. The rest is on the right button — field, selector, navigation, flow,
+rename, and **Remove…** last and apart — where a stray click does not land. Each
+acts on the project the panel shows, whichever editor is active: with a file of
+a second project open, **Remove…** on a row removes this project's artifact, not
+a namesake in the other.
+
+The title bar has the same `+` for everything that can be added, the Map, and
+collapse; the navigation map and refresh are behind its `…`.
+
+**An action** says how it runs — `async`, its async_redux mixins, whether it can
+throw a `UserException`. A private step declared beside the action that
+dispatches it is titled by that action — `installSkills._AgentWorking` —
+because two files in one slice can each declare an `_AgentWorking`. Clicking one
+in a file that holds several lands on its class.
+
+**A field** and the selector that hands it over are one row, with who reads it:
+by name while there are one or two, then how many. **A computed selector** has a
+row of its own, and clicking it lands on the getter: every selector in the app
+shares one `selectors.dart`.
+
+A field nothing reads says **`written, no reader found`** (or `no reader found`);
+`its selector: no reader found` means the field is read past its getter — a
+reducer reads `state.session.token` directly.
 
 **`no dispatcher found`** and **`no reader found`** mark an action frx found no
 dispatcher for and a selector it found no reader for. The graph reads text, not
@@ -143,8 +156,21 @@ too (`read only by selectors with no reader found`); see
 [the CLI's notes](https://github.com/pro100andrey/flutter_redux_templates/blob/main/tools/README.md#what-the-graph-found-no-use-of) for how that is
 worked out and where it deliberately guesses "used".
 
-A substate only offers an expand arrow when something is under it; async_redux's
-own `wait` field owns nothing of ours and stays a leaf.
+#### Health
+
+What is wrong with the project, and what is running for it, in words. The number
+of problems is on the panel's icon, so it is seen with the panel shut.
+
+- **Wiring** and **Generated code** — the last `frx doctor`: `no problems`, or
+  how many, each under it with a click to where it is. The wand runs `doctor
+  --fix`.
+- **Watch** — `build_runner watch`: off, generating, or stopped by itself, with
+  the button that starts or stops it. Click for its output.
+- **build_runner** — whether a change that needs generated code also generates
+  it. Click to change the answer; see
+  [build_runner](#build_runner-one-decision-before-the-run).
+
+#### Where the rows come from
 
 The view draws from **one `frx graph --json` per session** — the read the
 [Map](#map--the-structural-picture) and the pickers share, carrying the rows two
@@ -165,7 +191,7 @@ it and show its rows a CLI run later.
 ### Picking an existing substate / page
 
 When a command needs an **existing** substate (Add action / field / selector)
-or artifact (Rename / Remove) and you didn't launch it from the tree or a lens
+or artifact (Rename / Remove) and you didn't launch it from the panel or a lens
 (which pre-fill the target), FRX shows a **type-to-filter quick pick** of what
 actually exists, listed from the session's graph — no read of its own; a command
 aimed at another project reads that one's. Start typing to filter; it falls back
@@ -187,7 +213,7 @@ Picking from a group also tells FRX *which* kind you meant, so it passes
 
 ### Remove
 
-**FRX: Remove…** (overlay, palette, or a tree item) is the inverse of the
+**FRX: Remove…** (overlay, palette, or the right button on a panel row) is the inverse of the
 scaffolders: it previews the removal plan — files to delete, wiring to undo
 (`AppState` field, selectors, `AutoRoute` entry, auth-area membership) — in the
 same [plan document](#rename-f2) rename uses, and only applies it (CLI
@@ -211,7 +237,7 @@ Any other symbol falls through to the Dart extension's normal rename.
 
 Which symbol maps to which artifact — and the canonical name handed to
 `frx rename` — is resolved by the CLI (`frx which`), so the conventions aren't
-re-encoded in the editor. **FRX: Rename…** (overlay, palette, tree item, or
+re-encoded in the editor. **FRX: Rename…** (overlay, palette, a panel row, or
 editor context menu) does the same thing with prompts, and is the reliable path
 if F2 is claimed by another extension. Turn F2 off with `frx.editorRename`.
 
@@ -312,17 +338,20 @@ than a presentation change can make.
 
 ### Add action
 
-**FRX: Add action…** (palette, overlay, the tree's inline ⚡, or the state-file
-lens) scaffolds a `ReduxAction` into a substate. Four
-prompts: the name, the
-substate (skipped when the tree or the lens already named it), the body shape —
+**FRX: Add action…** (the `+` on a slice, the state-file lens, the palette or the
+overlay) scaffolds a `ReduxAction` into a slice, in one window: type the name,
+press Enter.
 
-- `sync` — `AppState? reduce()`
-- `async` — `Future<AppState?> reduce() async`
-- `waiting` — `extends Action with WaitingAction`
-
-— and then a **multi-select of async_redux behaviour mixins**, read live from
-`frx list-mixins --json`. Press Enter with nothing ticked to skip them.
+- **The slice** is the one it was asked from — the row, the lens, or the file
+  being edited, when that is in a slice's folder. It is in the title, with a row
+  to choose another. Only when none of them says is it asked first.
+- **The kind** is a row under the name, the one used last time first:
+  - `sync` — `AppState? reduce()`
+  - `async` — `Future<AppState?> reduce() async`
+  - `waiting` — `extends Action with WaitingAction`
+- **With mixins…** opens the async_redux behaviour mixins, read live from
+  `frx list-mixins --json`, to tick any number of them, and comes back with the
+  name kept. Most actions take none, so it is not asked.
 
 **Conflicts resolve as you pick.** async_redux makes some pairs a compile error
 (they collide on a private member), so a combination the CLI would refuse must
@@ -378,7 +407,7 @@ workspace (which is how this monorepo is opened) those entries carried no
 information at all. The only case where the click decided anything was a
 multi-root workspace holding two frx monorepos, and that is not worth two menu
 entries and two visibility conditions. There, a command acts on the project of
-the file you are editing, and with no such file on the one the FRX tree shows.
+the file you are editing, and with no such file on the one the FRX panel shows.
 
 Two things went with them: the manifest no longer names the `redux`, `pages` or
 `connectors` folders in a visibility condition, and the extension no longer keeps
@@ -413,7 +442,7 @@ shell completion and this picker cannot disagree about what exists.
 
 ### Add selector
 
-**FRX: Add selector…** (overlay or palette) adds a computed getter to a
+**FRX: Add selector…** (overlay, palette, or the right button on a slice) adds a computed getter to a
 substate's `Select<Pascal>` block in the selectors facade — enter the getter
 name and return type; the body defaults to reading the state field of the same
 name (customize with `--expr` on the CLI). No codegen — selectors are
@@ -421,7 +450,8 @@ hand-written.
 
 ### Wire navigation
 
-**FRX: Wire navigation…** (overlay or palette) makes one page push another:
+**FRX: Wire navigation…** (overlay, palette, or the right button on a screen,
+which is then the source) makes one page push another:
 pick the source and destination from the registered routes, pick which
 `GoAction` (`push` / `replace` / `navigate`), and frx writes the `_Vm` field,
 the dispatch that fills it, the argument handed to the page, and the page's own
@@ -456,8 +486,8 @@ renderer. The extension vendors nothing, and pan/zoom, **copy source** and
 **open in editor** come from the platform. The two view-switching buttons —
 **Navigation map** and **Flow…** — sit in the preview's own toolbar
 (`when: activeWebviewPanelId == 'markdown.preview'`), and the same commands stay
-in the palette, the FRX overlay, the tree's title bar, and the **Flow** lens
-above a page connector.
+in the palette, the FRX overlay, the panel, and the **Flow** lens above a page
+connector.
 
 This is why `engines.vscode` is `^1.121.0` — the release that merged Matt
 Bierner's *Markdown Preview Mermaid Support* into VSCode as a built-in. On an
@@ -465,7 +495,7 @@ older VSCode the preview would show the diagram as a plain code block.
 
 ### Navigation map — the whole app in one graph
 
-**FRX: Navigation map** (overlay, palette, or the tree's title bar) shares that
+**FRX: Navigation map** (overlay, palette, or the panel's `…`) shares that
 panel and zooms out: every route the router registers — nested tab children
 included — and every hop between them, from `frx flow --routes`.
 
@@ -485,7 +515,8 @@ diagrams — and the links between them work.
 
 ### Map — the structural picture
 
-**FRX: Map** (overlay, palette, or the tree's title bar) opens a webview whose
+**FRX: Map** (overlay, palette, the panel's title bar, or a row's button, which
+pins that row) opens a webview whose
 purpose is **orientation**: arriving in unfamiliar code and seeing how the app is
 put together. It is drawn from the session's `frx graph --json` — the read the
 tree and the pickers share — and an open Map redraws in place when that read
@@ -719,7 +750,8 @@ build_runner run, and on external edits to the wiring sources (same
 file-watcher as the tree). A second status-bar chip next to the watch toggle
 shows the ambient health — `$(pass) doctor` when clean, `⚠ N` / red `✗ N`
 otherwise — and clicking it opens the Problems panel. The overlay's **Doctor**
-entry still streams the full report to the FRX output channel.
+entry still streams the full report to the FRX output channel. The panel's
+[Health](#health) lists the same findings, whether or not they have a file.
 
 Auto-fixable findings (a missing generated part, stale `docs/flows` or
 `.claude/skills`) get a **quick-fix lightbulb** — "generate missing code",
@@ -764,11 +796,13 @@ none — the surface count rose, the concept count did not.
 
 **One stated exception, for a stated reason.** The rule's subject is capabilities
 of the tooling — things that change the code or reveal something about it — and a
-control that acts on the tooling's *own UI* is not one. So the tree's **Refresh**
-stays on the tree's title bar and out of both indexes, the way a scrollbar would;
-and **FRX: Actions…**, which *is* the overlay, is in the palette but not a row
-inside itself. Both are pinned by `extension_contract_test.dart`, which fails if
-any other declared command is missing from either index.
+control that acts on the tooling's *own UI* is not one. So the panel's **Refresh**
+stays on the panel and out of both indexes, the way a scrollbar would; the start
+and stop buttons of the **Watch** row are one capability by name, the toggle; and
+**FRX: Actions…** and **FRX: Add…**, which *are* the overlay and its creating
+half, are in the palette but not rows inside it. All are pinned by
+`extension_contract_test.dart`, which fails if any other declared command is
+missing from either index.
 
 **A command id is checked in both directions.** The contract test and
 `validate-manifest.ts` between them ask: is every *declared* command registered,
@@ -781,8 +815,10 @@ out.
 ### Action overlay & watch toggle
 
 In our monorepo the status bar shows an **`frx`** item. Its icon reflects the
-`dart run build_runner watch --workspace` state; clicking it — or pressing
-**`Ctrl+Alt+F`** — opens the action overlay:
+`dart run build_runner watch --workspace` state; clicking it opens the action
+overlay. No key is bound to it: `Ctrl+Alt+F`, which was, is the editor's own
+*find in list*, and FRX took it away from every list in the window. Bind
+`frx.menu` yourself if you want one.
 
 Three states, and which one you are in is `enabled` (persisted) × `running`
 (a live child process) rather than one flag:
@@ -860,9 +896,16 @@ to the CLI: `-b` to build, `--no-build-runner` not to, so a `.frxrc` that
 defaults the build on cannot overrule a "no". Nothing for a command whose parser
 has no `-b` (the list comes from the CLI's generated contract); no build while
 the watch toggle is running for the project written to; otherwise as
-`frx.runBuildRunner` says. In `ask` mode that is a modal question asked before
-anything is written — for a scaffold, a field, a rename or a removal alike, the
-last two once you press ✓ Apply — and **Cancel** cancels the command. A build
+the project's answer says.
+
+**A project is asked once.** Before the first command that needs generated code
+writes anything — a scaffold, a field, a rename or a removal, the last two once
+you press ✓ Apply — a dialog asks whether to generate code after every such
+change: **Always**, **Never**, or **Just This Once**, which asks again next time.
+**Cancel** cancels the command. The answer is yours, not the repository's: it is
+kept in the editor for this project, and changed under **Health** in the panel
+or with **FRX: Generate code after a change…**. `frx.runBuildRunner` set to
+`always` or `never` overrules it, for every project that setting covers. A build
 that fails after the write, or whose `dart` cannot start, is reported as that
 — the change stands, the log is in the **FRX** channel — rather than as a
 command that did nothing.
@@ -870,7 +913,7 @@ command that did nothing.
 It used to be five policies that disagreed: the scaffolders ran build_runner
 themselves in a package guessed from the human report, **Add field** passed
 `-b` in ask mode without asking, rename read `ask` as never, and remove asked
-after the plan.
+after the plan. Then it was one question, at every change.
 
 ## How it runs the CLI
 
@@ -986,7 +1029,7 @@ Everything is gated on real project markers — nothing is guessed:
 | Layer | Mechanism | Purpose |
 | --- | --- | --- |
 | Editor entry | `when: frx.isMonorepo && editorLangId == dart` | **FRX: Rename…** on the context menu of a Dart file only |
-| Status bar / watch / tree / Problems | `pubspec.yaml` with `workspace:` in a workspace folder | the `frx` toggle, FRX tree view, and doctor diagnostics appear **only** in the monorepo (`frx.isMonorepo`) |
+| Status bar / watch / tree / Problems | `pubspec.yaml` with `workspace:` in a workspace folder | the `frx` toggle, the FRX panel, and doctor diagnostics appear **only** in the monorepo (`frx.isMonorepo`) |
 | Authoritative check | frx `AppStateSource.locate()` / `RoutesSource.locate()` | walks up to `app_state.dart` / `app_router.dart` — the single sources of truth |
 
 No condition names a folder any more — see [The right-click
@@ -997,7 +1040,7 @@ gesture](#the-right-click-gesture) for why the entries that did are gone.
 | Setting | Default | Description |
 | --- | --- | --- |
 | `frx.path` | `""` | Explicit path to the `frx` executable. Empty → auto-resolve (see above). |
-| `frx.runBuildRunner` | `ask` | `always` \| `ask` \| `never` — `-b` or `--no-build-runner` for a writing command that takes it; `ask` asks before the run. A value outside the three reads as `ask`. Ignored while the watch toggle runs for the project written to. |
+| `frx.runBuildRunner` | `ask` | `always` \| `ask` \| `never` — `-b` or `--no-build-runner` for a writing command that takes it; `ask` asks once in each project and keeps the answer. A value outside the three reads as `ask`. Ignored while the watch toggle runs for the project written to. |
 | `frx.editorRename` | `true` | Let **F2** on a substate/page symbol rename the whole artifact via `frx rename`. Off → always use the Dart rename. |
 
 **Three, and each describes a real difference.** `frx.path` is the only way to
@@ -1067,7 +1110,7 @@ tools/vscode/
 ├── extension.ts            # activation + wiring: services + command registration
 ├── src/
 │   ├── app.ts              # the `App` context every command handler receives
-│   ├── session.ts          # one project: its watch, tree, audit, lenses, providers, refresh
+│   ├── session.ts          # one project: its watch, panel, audit, lenses, providers, refresh
 │   ├── source_watcher.ts   # the file events that mean the project changed
 │   ├── graph_store.ts      # the session's one `frx graph` read, shared by tree, Map, pickers
 │   ├── graph_model.ts      # what a substate owns, how an action is titled (pure)
@@ -1090,7 +1133,10 @@ tools/vscode/
 │   ├── doctor.ts           # doctor audit service (Problems + status chip) + run/fix
 │   ├── watch.ts            # build_runner watch process + status-bar toggle
 │   ├── buildlog.ts         # pure parser: watch output → Problems findings
-│   ├── tree.ts             # FRX tree view (FrxTreeItem)  codelens.ts  # code lenses
+│   ├── codegen_choice.ts   # whether a change generates code: asked once per project, kept
+│   ├── tree.ts             # the panel's App section: state and screens
+│   ├── health.ts           # the panel's Health section: audit, watch, build_runner
+│   ├── codelens.ts         # code lenses
 │   ├── cursor.ts           # what artifact the cursor is on (F2 + the editor entry)
 │   ├── rename_provider.ts  # F2 → frx rename        code_actions.ts # doctor quick-fixes
 │   ├── map/                # FRX Map, the extension's side
@@ -1114,7 +1160,7 @@ tools/vscode/
 │       ├── create.ts       # substate, page, nav, action, field, selector, tabs
 │       ├── scaffolders.ts  # the single-file scaffolders and add-package
 │       ├── artifact.ts     # rename / remove
-│       └── menu.ts         # the FRX action overlay
+│       └── menu.ts         # the FRX action overlay, and the panel's `+`
 ├── test/                   # node --test suite (see below)
 ├── media/map/              # the Map page's stylesheet, and its compiled scripts (gitignored)
 ├── out/                    # compiled output — what the VSIX ships (gitignored)

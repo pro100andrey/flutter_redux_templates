@@ -221,9 +221,9 @@ kept with: `frx doctor` says when another one is running.
 
 [`tools/vscode/`](tools/vscode/) wraps the CLI in an editor UI: every capability
 by name in the Command Palette plus a status-bar **frx** action overlay, a
-`build_runner watch` toggle that survives reloads, an **FRX** tree view
-(substates expanding into their actions and selectors, routes with their path and
-access, click-to-open throughout), **F2** on a symbol renaming the whole artifact,
+`build_runner watch` toggle that survives reloads, an **FRX** panel (slices of
+state with their actions and fields, screens with where they lead, the project's
+health, click-to-open throughout), **F2** on a symbol renaming the whole artifact,
 a **Flow** sequence diagram and **Navigation map** in the markdown preview, a
 **Map** webview of the whole wiring graph, and `frx doctor` findings mirrored into
 the Problems panel.

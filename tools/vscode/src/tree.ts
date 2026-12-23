@@ -1,22 +1,26 @@
-// The FRX tree view: the app's substates and routes, read from the CLI's
-// `frx graph --json`. A substate expands into what belongs to it — its actions
-// and selectors — and clicking any row opens its source. The item context menu
-// offers "Add action…" (substates) and "Remove" (substates and routes).
-// Monorepo only.
+// The App section of the FRX panel: the app's state and its screens, read from
+// the CLI's `frx graph --json`.
+//
+// A slice expands into what belongs to it — its actions, its fields, its
+// computed selectors — and a screen into where it leads and what it
+// dispatches. Clicking a row opens its source. What a row offers beside that is
+// the manifest's (`view/item/context`): creating is one click, on the group or
+// the slice; renaming and removing are on the right button, where a stray click
+// does not land.
 //
 // One `graph` read backs the whole tree rather than a `list-*` call per group:
 // the graph carries the same rows plus the facts a flat list drops (what a
-// substate owns, whether a route is `initial`/`public`, which actions nothing
+// slice owns, who reads a field, where a screen leads, which actions nothing
 // dispatches). The read is the session's `GraphStore`, shared with the Map and
-// the pickers — VSCode calls getChildren once per group and again per expanded
-// node, and that is one process either way.
+// the pickers.
 import * as fs from 'fs';
+import * as path from 'path';
 import * as vscode from 'vscode';
 
 import { selectionAt } from './feedback';
-import { actionLabel, ownedBySubstate } from './graph_model';
+import { actionLabel, getterOf, ownedBySubstate, shortAction } from './graph_model';
 import type { GraphStore } from './graph_store';
-import type { AppGraph, GraphNode } from './queries';
+import type { AppGraph, GraphEdge, GraphNode } from './queries';
 import type { ArtifactKind } from './ui';
 
 /**
@@ -28,38 +32,72 @@ import type { ArtifactKind } from './ui';
  * the compiler and the next reader.
  */
 export class FrxTreeItem extends vscode.TreeItem {
-  /** Set on the two top-level rows; identifies which list to expand. */
-  groupKind?: 'substates' | 'routes';
   /** The artifact's base name, in the casing the CLI resolves. */
   frxName?: string;
   frxKind?: ArtifactKind;
+  /** The graph's id for it — what the Map is asked to show. */
+  frxId?: string;
   /**
    * The project the row is of — the session's. What an inline action acts
    * on, rather than whichever project the active editor's file is in.
    */
   frxRoot?: string;
-  /** Set on a substate row: the id whose children are its actions/selectors. */
-  substateOf?: string;
+  /**
+   * The rows under it, made when it is expanded; absent on a leaf. Drawn from
+   * the read the row itself was drawn from: a newer graph redraws the tree
+   * from the top, so a row never outlives its read.
+   */
+  rows?: () => FrxTreeItem[];
+
+  withIcon(id: string): this {
+    this.iconPath = new vscode.ThemeIcon(id);
+    return this;
+  }
+
+  /**
+   * Say which file the row is, so the editor marks it as it marks that file in
+   * the Explorer: changed, new, has errors. Not for a row that shares its file —
+   * a field, a selector — or one edit would mark every one of them.
+   */
+  of(file: string | null | undefined): this {
+    if (file) this.resourceUri = vscode.Uri.file(file);
+    return this;
+  }
+
+  /**
+   * Put [size] rows under this one. None leaves it a leaf: an expand arrow
+   * that opens onto nothing is a promise the row cannot keep.
+   */
+  over(size: number, rows: () => FrxTreeItem[]): this {
+    if (size === 0) return this;
+    this.collapsibleState = vscode.TreeItemCollapsibleState.Collapsed;
+    this.rows = rows;
+    return this;
+  }
 }
 
-/**
- * A graph as read, with the two lookups every row asks computed once.
- *
- * The rows used to ask the graph directly — every substate row scanned all
- * the nodes to learn whether anything was under it, and every expansion
- * scanned them again for what, and rebuilt the orphan map. Small graphs never
- * noticed; the shape was quadratic in the nodes all the same.
- */
+/** A graph as read, with the lookups the rows ask computed once. */
 interface Read {
   graph: AppGraph;
-  /** A substate's actions and selectors, in the graph's order, by its name. */
+  byId: Map<string, GraphNode>;
+  /** A slice's actions and selectors, in the graph's order, by its name. */
   owned: Map<string, GraphNode[]>;
   /** Why frx found nothing reaching a node, by node id. */
   why: Map<string, string>;
+  /** The relations that start at a node, and those that end at one, by its id. */
+  from: Map<string, GraphEdge[]>;
+  to: Map<string, GraphEdge[]>;
 }
 
 function read(graph: AppGraph): Read {
-  return { graph, owned: ownedBySubstate(graph), why: orphanReasons(graph) };
+  return {
+    graph,
+    byId: new Map(graph.nodes.map((n) => [n.id, n])),
+    owned: ownedBySubstate(graph),
+    why: new Map(graph.orphans.map((o) => [o.node, o.why])),
+    from: Map.groupBy(graph.edges, (e) => e.from),
+    to: Map.groupBy(graph.edges, (e) => e.to),
+  };
 }
 
 export class FrxTreeProvider implements vscode.TreeDataProvider<FrxTreeItem> {
@@ -84,50 +122,23 @@ export class FrxTreeProvider implements vscode.TreeDataProvider<FrxTreeItem> {
   }
 
   getTreeItem(element: FrxTreeItem): vscode.TreeItem {
+    // Else a screen reader reads the tooltip — the class and its path — and not
+    // the row.
+    const said = [element.label, element.description].filter(Boolean).join(', ');
+    element.accessibilityInformation ??= { label: said };
     return element;
   }
 
   async getChildren(element?: FrxTreeItem): Promise<FrxTreeItem[]> {
-    if (!element) {
-      return [
-        this._group('Substates', 'substates', 'database'),
-        this._group('Routes', 'routes', 'browser'),
-      ];
-    }
-
-    const read = await this._read();
-    if (!read) return [leaf('(frx unavailable — see FRX output)', 'warning')];
-    const { graph, owned, why } = read;
-
-    if (element.groupKind === 'substates') {
-      return this._rows(
-        graph.nodes.filter((n) => n.kind === 'substate'),
-        (n) => this._substateItem(n, owned.has(n.name)),
-      );
-    }
-    if (element.groupKind === 'routes') {
-      return this._rows(
-        graph.nodes.filter((n) => n.kind === 'page'),
-        (n) => this._routeItem(n),
-      );
-    }
-    if (element.substateOf) {
-      const substate = graph.nodes.find((n) => n.id === `substate:${element.substateOf}`);
-      const rows = (owned.get(element.substateOf) ?? []).map((n) =>
-        n.kind === 'action'
-          ? this._actionItem(n, why.has(n.id))
-          : this._selectorItem(n, why.get(n.id)),
-      );
-      // The slice's own fields after what acts on it: a fifty-field slice
-      // would otherwise push every action off the screen. Each carries the
-      // graph's verdict on it — `field:setup.agentErrorOn  written, nothing
-      // reads it` — the one thing about a field the source cannot say.
-      for (const f of substate?.fields ?? []) {
-        rows.push(this._fieldItem(substate!, f, why.get(`field:${substate!.name}.${f}`)));
-      }
-      return rows.length === 0 ? [leaf('(none)', 'info')] : rows;
-    }
-    return [];
+    if (element) return element.rows?.() ?? [];
+    const now = await this._read();
+    if (!now) return [new FrxTreeItem('(frx unavailable — see FRX output)').withIcon('warning')];
+    const slices = now.graph.nodes.filter((n) => n.kind === 'substate' && !isFramework(n, now));
+    const screens = now.graph.nodes.filter((n) => n.kind === 'page');
+    return [
+      this._group('State', 'frxState', 'database', slices, (n) => this._slice(n, now)),
+      this._group('Screens', 'frxScreens', 'browser', screens, (n) => this._screen(n, now)),
+    ];
   }
 
   /**
@@ -146,130 +157,188 @@ export class FrxTreeProvider implements vscode.TreeDataProvider<FrxTreeItem> {
     return this._last.read;
   }
 
-  /** Map rows to items, or a single "(none)" leaf when there are none. */
-  private _rows(nodes: GraphNode[], make: (n: GraphNode) => FrxTreeItem): FrxTreeItem[] {
-    if (nodes.length === 0) return [leaf('(none)', 'info')];
-    return nodes.map(make);
-  }
-
-
+  /** One of the two top rows: how many it holds, and them under it. */
   private _group(
     label: string,
-    groupKind: 'substates' | 'routes',
+    context: 'frxState' | 'frxScreens',
     icon: string,
+    nodes: GraphNode[],
+    make: (n: GraphNode) => FrxTreeItem,
   ): FrxTreeItem {
-    const item = new FrxTreeItem(label, vscode.TreeItemCollapsibleState.Expanded);
-    item.groupKind = groupKind;
-    item.contextValue = 'frxGroup';
-    item.iconPath = new vscode.ThemeIcon(icon);
-    return item;
-  }
-
-  /** @param owns whether anything is under it — see `Read.owned` */
-  private _substateItem(n: GraphNode, owns: boolean): FrxTreeItem {
-    // Collapsible only when something is actually under it — an expand arrow
-    // that opens onto "(none)" is a promise the row cannot keep. async_redux's
-    // `wait` field owns nothing of ours, lists no fields, and stays a leaf.
-    const expands = owns || (n.fields?.length ?? 0) > 0;
-    const item = new FrxTreeItem(
-      n.name,
-      expands
-        ? vscode.TreeItemCollapsibleState.Collapsed
-        : vscode.TreeItemCollapsibleState.None,
-    );
-    item.description = n.type ?? '';
-    item.contextValue = 'frxSubstate';
-    item.frxName = n.name;
-    item.frxKind = 'substate';
+    const item = new FrxTreeItem(label, vscode.TreeItemCollapsibleState.Expanded).withIcon(icon);
+    item.description = `${nodes.length}`;
+    item.contextValue = context;
     item.frxRoot = this._store.root;
-    item.substateOf = expands ? n.name : undefined;
-    item.iconPath = new vscode.ThemeIcon('symbol-field');
-    this._openOn(item, n);
+    item.rows = () => (nodes.length ? nodes.map(make) : [new FrxTreeItem('(none)').withIcon('info')]);
     return item;
   }
 
-  /** One field of a substate, marked when the graph found no reader of it. */
-  private _fieldItem(substate: GraphNode, field: string, dead?: string): FrxTreeItem {
-    const item = new FrxTreeItem(field, vscode.TreeItemCollapsibleState.None);
-    item.description = dead ?? '';
+  /** A slice: its actions, then its fields, then what its selectors compute. */
+  private _slice(n: GraphNode, now: Read): FrxTreeItem {
+    const owned = now.owned.get(n.name) ?? [];
+    const actions = owned.filter((o) => o.kind === 'action');
+    const selectors = owned.filter((o) => o.kind === 'selector');
+    const item = this._artifact(n, 'substate', 'frxSubstate', 'symbol-field');
+    item.description = count(actions.length, 'action');
+    item.tooltip = this._tooltip(n.type ?? n.name, n);
+    // A field's selector hands it over under the same name, so the two are one
+    // row: listed apart, every field of a slice stood in it twice. After the
+    // actions, because a fifty-field slice would push them off the screen.
+    const computed = new Map(selectors.map((s) => [getterOf(s), s]));
+    const fields = (n.fields ?? []).map((field) => {
+      const selector = computed.get(field);
+      computed.delete(field);
+      return { field, selector };
+    });
+    return item.over(actions.length + fields.length + computed.size, () => [
+      ...actions.map((a) => this._action(a, now)),
+      ...fields.map((f) => this._field(n, f.field, f.selector, now)),
+      ...[...computed.values()].map((s) => this._selector(s, now)),
+    ]);
+  }
+
+  /** A screen: the screens it opens, then the actions it dispatches. */
+  private _screen(n: GraphNode, now: Read): FrxTreeItem {
+    const out = now.from.get(n.id) ?? [];
+    const opens = targets(out, 'navigates', now);
+    const fires = targets(out, 'dispatches', now);
+    // The page's own name is what `remove` and `rename` resolve — not its route class.
+    const item = this._artifact(n, 'page', 'frxRoute', 'browser');
+    item.description = routeDescription(n);
+    item.tooltip = this._tooltip(n.route ?? n.name, n);
+    return item.over(opens.length + fires.length, () => [
+      ...opens.map((p) => this._row(p.name, 'arrow-right', p, p.route)),
+      ...(fires.length ? [this._dispatched(fires)] : []),
+    ]);
+  }
+
+  /**
+   * What a screen dispatches, behind one row: a console's one page dispatches
+   * seventy, and the line that matters at first is which slices they change.
+   */
+  private _dispatched(actions: GraphNode[]): FrxTreeItem {
+    const item = new FrxTreeItem(count(actions.length, 'action')).withIcon('zap');
+    item.description = [...new Set(actions.map((a) => a.substate))].join(', ');
+    return item.over(actions.length, () =>
+      actions.map((a) => {
+        const row = this._row(shortAction(actionLabel(a)), 'zap', a);
+        row.description = a.substate ?? '';
+        return row;
+      }),
+    );
+  }
+
+  private _action(n: GraphNode, now: Read): FrxTreeItem {
+    const orphan = now.why.has(n.id);
+    // A warning icon, not a squiggle: an action with no dispatcher found is a fact
+    // worth seeing, not a defect (the dispatcher may be the code you are about
+    // to write), which is why `doctor` stays quiet about it.
+    const item = this._row(shortAction(actionLabel(n)), orphan ? 'warning' : 'zap', n, actionLabel(n));
+    item.description = actionDescription(n, orphan);
+    item.contextValue = 'frxAction';
+    return item.of(n.file);
+  }
+
+  /**
+   * One field of a slice and who reads it — or the graph's verdict that nobody
+   * does, `written, no reader found`: the one thing about a field its source
+   * cannot say.
+   */
+  private _field(slice: GraphNode, field: string, selector: GraphNode | undefined, now: Read): FrxTreeItem {
+    const unread = selector && now.why.get(selector.id);
+    const dead = now.why.get(`field:${slice.name}.${field}`) ?? (unread && `its selector: ${unread}`);
+    // The state file: every field of the slice is declared in it.
+    const item = this._row(field, dead ? 'warning' : 'symbol-variable', { file: slice.file });
+    item.description = dead ?? (selector ? readBy(selector, now) : '');
     item.contextValue = 'frxField';
     item.frxName = field;
     item.frxKind = 'field';
     item.frxRoot = this._store.root;
-    item.iconPath = new vscode.ThemeIcon(dead ? 'warning' : 'symbol-variable');
-    // The state file: every field of the slice is declared in it.
-    this._openOn(item, { file: substate.file });
     return item;
   }
 
-  private _routeItem(n: GraphNode): FrxTreeItem {
-    const item = new FrxTreeItem(n.route ?? n.name, vscode.TreeItemCollapsibleState.None);
-    item.description = routeDescription(n);
-    item.contextValue = 'frxRoute';
-    // The page's own name, which `remove` and `rename` resolve — not its route class.
-    item.frxName = n.name;
-    item.frxKind = 'page';
-    item.frxRoot = this._store.root;
-    item.iconPath = new vscode.ThemeIcon('browser');
-    this._openOn(item, n);
-    return item;
-  }
-
-  private _actionItem(n: GraphNode, orphan: boolean): FrxTreeItem {
-    const item = new FrxTreeItem(actionLabel(n), vscode.TreeItemCollapsibleState.None);
-    item.description = actionDescription(n, orphan);
-    item.contextValue = 'frxAction';
-    // A warning icon, not a squiggle: an action with no dispatcher found is a fact
-    // worth seeing, not a defect (the dispatcher may be the code you are about
-    // to write), which is why `doctor` stays quiet about it.
-    item.iconPath = new vscode.ThemeIcon(orphan ? 'warning' : 'zap');
-    this._openOn(item, n);
-    return item;
-  }
-
-  private _selectorItem(n: GraphNode, unused?: string): FrxTreeItem {
-    // `SelectLogIn.isWaiting` → `isWaiting`: under its own substate the prefix
-    // is the row above.
-    const dot = n.name.lastIndexOf('.');
-    const item = new FrxTreeItem(
-      dot >= 0 ? n.name.slice(dot + 1) : n.name,
-      vscode.TreeItemCollapsibleState.None,
-    );
-    item.description = unused ?? '';
-    item.contextValue = 'frxSelector';
+  /** A selector that is no field's own: what the slice computes. */
+  private _selector(n: GraphNode, now: Read): FrxTreeItem {
+    const unused = now.why.get(n.id);
     // Same treatment as an unreached action, for the same reason: in a template
     // an unread selector can be API offered to whoever builds on it, so it is
     // shown rather than reported.
-    item.iconPath = new vscode.ThemeIcon(unused ? 'warning' : 'symbol-property');
-    this._openOn(item, n);
+    const item = this._row(getterOf(n), unused ? 'warning' : 'symbol-property', n, n.name);
+    item.description = unused ?? readBy(n, now);
+    item.contextValue = 'frxSelector';
     return item;
   }
 
-  /**
-   * Wire a click-to-open on [item] for the node's source.
-   *
-   * Jumps to the declaration when the node says where it is: every selector in
-   * the app shares one `selectors.dart`, so opening the file alone lands you at
-   * the top and leaves you to find the getter yourself.
-   */
-  private _openOn(item: FrxTreeItem, n: Pick<GraphNode, 'file' | 'line' | 'column'>): void {
-    if (!n.file || !fs.existsSync(n.file)) return;
-    const uri = vscode.Uri.file(n.file);
-    item.resourceUri = uri;
-    item.command = {
-      command: 'vscode.open',
-      title: 'Open',
-      arguments: [uri, selectionAt(n)],
-    };
+  /** The row of an artifact the commands act on, and the Map can show. */
+  private _artifact(n: GraphNode, kind: ArtifactKind, context: string, icon: string): FrxTreeItem {
+    const item = this._row(n.name, icon, n);
+    item.contextValue = context;
+    item.frxName = n.name;
+    item.frxKind = kind;
+    item.frxId = n.id;
+    item.frxRoot = this._store.root;
+    return item.of(n.file);
+  }
+
+  /** A row that opens [at], and says what it is of when hovered: its [name], and the file. */
+  private _row(
+    label: string,
+    icon: string,
+    at: Pick<GraphNode, 'file' | 'line' | 'column'>,
+    name = label,
+  ): FrxTreeItem {
+    const item = new FrxTreeItem(label).withIcon(icon);
+    item.tooltip = this._tooltip(name, at);
+    // Jumps to the declaration when the node says where it is: every selector in
+    // the app shares one `selectors.dart`, so opening the file alone lands you at
+    // the top and leaves you to find the getter yourself.
+    if (at.file && fs.existsSync(at.file)) {
+      item.command = {
+        command: 'vscode.open',
+        title: 'Open',
+        arguments: [vscode.Uri.file(at.file), selectionAt(at)],
+      };
+    }
+    return item;
+  }
+
+  private _tooltip(name: string, at: Pick<GraphNode, 'file'>): string {
+    return at.file ? `${name}\n${path.relative(this._store.root, at.file)}` : name;
   }
 }
 
 /**
- * The ids frx found nothing reaching, mapped to why, for per-row lookup —
- * actions and selectors the graph found no use of.
+ * async_redux's own slice — `wait` — which the app composes but does not
+ * write: frx has no file for it, and nothing of ours is under it.
  */
-function orphanReasons(graph: AppGraph): Map<string, string> {
-  return new Map(graph.orphans.map((o) => [o.node, o.why]));
+function isFramework(n: GraphNode, now: Read): boolean {
+  return !n.file && !n.fields?.length && !now.owned.has(n.name);
+}
+
+/** The nodes [edges] of one kind lead to, each once, in the graph's order. */
+function targets(edges: GraphEdge[], kind: GraphEdge['kind'], now: Read): GraphNode[] {
+  const ids = new Set(edges.filter((e) => e.kind === kind).map((e) => e.to));
+  return [...ids].flatMap((id) => now.byId.get(id) ?? []);
+}
+
+/** Who reads [selector]: by name while a row has room for the names, then how many. */
+function readBy(selector: GraphNode, now: Read): string {
+  const readers = (now.to.get(selector.id) ?? []).filter((e) => e.kind === 'uses');
+  const names = new Set(
+    readers.map((e) => {
+      const n = now.byId.get(e.from);
+      if (!n) return e.from;
+      if (n.kind === 'action') return shortAction(actionLabel(n));
+      return n.kind === 'selector' ? getterOf(n) : n.name;
+    }),
+  );
+  if (names.size === 0) return '';
+  return names.size <= 2 ? `read by ${[...names].join(', ')}` : `read by ${names.size}`;
+}
+
+/** `1 action`, `3 actions`, and nothing for none. */
+function count(n: number, noun: string): string {
+  return n === 0 ? '' : `${n} ${noun}${n === 1 ? '' : 's'}`;
 }
 
 /** A route row's grey text: its path, plus what makes it special. */
@@ -289,10 +358,4 @@ export function actionDescription(n: GraphNode, orphan: boolean): string {
     orphan ? 'no dispatcher found' : null,
   ].filter(Boolean);
   return tags.join(' · ');
-}
-
-function leaf(label: string, icon: string): FrxTreeItem {
-  const item = new FrxTreeItem(label, vscode.TreeItemCollapsibleState.None);
-  item.iconPath = new vscode.ThemeIcon(icon);
-  return item;
 }

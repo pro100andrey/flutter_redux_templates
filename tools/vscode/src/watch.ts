@@ -97,6 +97,10 @@ export class FrxWatch {
    */
   onBuilt: (() => void) | null = null;
 
+  private readonly _changed = new vscode.EventEmitter<void>();
+  /** Fired whenever [enabled] or [running] may have changed — with the chip. */
+  readonly onDidChange = this._changed.event;
+
   /**
    * Stop the process and drop everything this owns — the status item, the
    * build findings, the channel. The persisted enabled state stays: a window
@@ -108,6 +112,7 @@ export class FrxWatch {
     this._kill();
     this._item.dispose();
     this._buildDiagnostics.dispose();
+    this._changed.dispose();
     this._channel?.dispose();
     this._channel = null;
   }
@@ -403,5 +408,6 @@ export class FrxWatch {
       this._item.tooltip = 'frx: click for actions — watch, add substate, add page.';
       this._item.backgroundColor = undefined;
     }
+    this._changed.fire();
   }
 }

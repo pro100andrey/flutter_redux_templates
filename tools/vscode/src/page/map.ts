@@ -33,6 +33,23 @@ function render(next: Drawable): void {
   seen = (id) => shown.has(id);
 }
 
+/**
+ * Pin the row [id] and bring it into view — what "Map" on a tree row asks for.
+ * A row inside folded regions is unfolded first: folded away it has no box.
+ */
+function show(id: string): void {
+  let unfolded = false;
+  for (let b = builderOf.get(id); b; b = builderOf.get(b)) unfolded = folded.delete(b) || unfolded;
+  if (unfolded) render(data);
+  const box = boxes.get(id);
+  if (!box) return;
+  focused = null;
+  pinned = id;
+  remember();
+  applyFocus();
+  box.scrollIntoView({ block: 'center' });
+}
+
 render(data);
 // Once per frame: a drag of the panel's edge fires far more often than that, and
 // each draw lays the page out.
@@ -44,5 +61,6 @@ window.addEventListener('resize', () => {
 focusOnHover();
 window.addEventListener('message', (event: MessageEvent<EditorMessage>) => {
   if (event.data?.type === 'picture') render(event.data.picture);
+  else if (event.data?.type === 'show') show(event.data.id);
 });
 byId('refresh').addEventListener('click', () => vscode.postMessage({ type: 'refresh' }));

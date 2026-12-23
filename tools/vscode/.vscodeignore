@@ -15,3 +15,5 @@ tsconfig*.json
 # manifest points at; shipping the SVG too would put a second, unused copy of the
 # artwork in every install.
 media/*.svg
+# The activity bar's icon is read from the SVG itself.
+!media/panel.svg

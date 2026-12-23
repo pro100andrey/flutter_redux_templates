@@ -1,7 +1,7 @@
 // FRX — a thin VSCode wrapper around the `frx` scaffolding CLI.
 //
 // This file is pure wiring: it activates the extension, keeps the project
-// session (src/session.ts — the build_runner watch, the FRX tree, the doctor
+// session (src/session.ts — the build_runner watch, the FRX panel, the doctor
 // audit and the rest of what is about one project) in step with the workspace
 // folders, bundles it into an `app` context, and registers every command to
 // the handlers in src/commands/. All the real work lives in the layers under
@@ -13,6 +13,7 @@
 import * as vscode from 'vscode';
 
 import type { App } from './src/app';
+import { chooseCodegen } from './src/codegen_choice';
 import * as artifact from './src/commands/artifact';
 import * as create from './src/commands/create';
 import * as menu from './src/commands/menu';
@@ -54,8 +55,8 @@ export function activate(context: vscode.ExtensionContext): void {
   };
 
   context.subscriptions.push(
-    vscode.commands.registerCommand('frx.addSubstate', () => create.addSubstate(app)),
-    vscode.commands.registerCommand('frx.addPage', () => create.addPage(app)),
+    vscode.commands.registerCommand('frx.addSubstate', (item?: FrxTreeItem) => create.addSubstate(app, item?.frxRoot)),
+    vscode.commands.registerCommand('frx.addPage', (item?: FrxTreeItem) => create.addPage(app, item?.frxRoot)),
     vscode.commands.registerCommand('frx.remove', (arg?: artifact.ArtifactArg) => artifact.removeArtifact(app, arg)),
     vscode.commands.registerCommand('frx.rename', (arg?: artifact.ArtifactArg) => artifact.renameArtifact(app, arg)),
     // The two answers a pending plan's own tab carries, plus the way back to it
@@ -67,10 +68,13 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('frx.planShow', () => plan.showPending()),
     vscode.commands.registerCommand('frx.doctor', () => app.doctor?.run()),
     vscode.commands.registerCommand('frx.doctorFix', () => app.doctor?.fix()),
-    vscode.commands.registerCommand('frx.map', () => showMap(context, sessions.current?.graph ?? null)),
+    vscode.commands.registerCommand('frx.map', (item?: FrxTreeItem) =>
+      showMap(context, sessions.current?.graph ?? null, item?.frxId),
+    ),
     vscode.commands.registerCommand('frx.flow', (arg?: { frxName?: string }) => showFlow(app, arg?.frxName)),
     vscode.commands.registerCommand('frx.routes', () => showRoutes(context)),
     vscode.commands.registerCommand('frx.menu', () => menu.showMenu(app)),
+    vscode.commands.registerCommand('frx.add', () => menu.showAdd(app)),
     vscode.commands.registerCommand('frx.addTabs', () => create.addTabs(app)),
     vscode.commands.registerCommand('frx.addWidget', () => scaffolders.addSimple(app, 'widget')),
     vscode.commands.registerCommand('frx.addConnector', () => scaffolders.addSimple(app, 'connector')),
@@ -85,12 +89,16 @@ export function activate(context: vscode.ExtensionContext): void {
     // again on every change of project, which throws for an id that exists.
     // Their menu entries are gated on `frx.isMonorepo`.
     vscode.commands.registerCommand('frx.toggleWatch', () => app.watch?.toggle()),
+    // One Health row's two buttons: the toggle, as whichever half the row shows.
+    vscode.commands.registerCommand('frx.watchStart', () => (app.watch?.running ? undefined : app.watch?.toggle())),
+    vscode.commands.registerCommand('frx.watchStop', () => (app.watch?.running ? app.watch.toggle() : undefined)),
+    vscode.commands.registerCommand('frx.codegen', () => sessions.current && chooseCodegen(context, sessions.current.root)),
     vscode.commands.registerCommand('frx.showWatchOutput', () => app.watch?.channel().show()),
     vscode.commands.registerCommand('frx.refreshTree', () => app.refresh()),
     vscode.commands.registerCommand('frx.addAction', (item?: FrxTreeItem) => create.addAction(app, item?.frxName, item?.frxRoot)),
     vscode.commands.registerCommand('frx.addField', (item?: FrxTreeItem) => create.addField(app, item?.frxName, item?.frxRoot)),
-    vscode.commands.registerCommand('frx.addSelector', () => create.addSelector(app)),
-    vscode.commands.registerCommand('frx.addNav', () => create.addNav(app)),
+    vscode.commands.registerCommand('frx.addSelector', (item?: FrxTreeItem) => create.addSelector(app, item?.frxName, item?.frxRoot)),
+    vscode.commands.registerCommand('frx.addNav', (item?: FrxTreeItem) => create.addNav(app, item?.frxName, item?.frxRoot)),
   );
 
   const sync = (): void => {

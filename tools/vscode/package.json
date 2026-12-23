@@ -53,12 +53,14 @@
       {
         "command": "frx.addSubstate",
         "title": "Add Substate…",
-        "category": "FRX"
+        "category": "FRX",
+        "icon": "$(add)"
       },
       {
         "command": "frx.addPage",
         "title": "Add Page…",
-        "category": "FRX"
+        "category": "FRX",
+        "icon": "$(add)"
       },
       {
         "command": "frx.addTabs",
@@ -69,7 +71,7 @@
         "command": "frx.addAction",
         "title": "Add Action…",
         "category": "FRX",
-        "icon": "$(zap)"
+        "icon": "$(add)"
       },
       {
         "command": "frx.addNav",
@@ -185,7 +187,8 @@
       {
         "command": "frx.doctorFix",
         "title": "Doctor — fix",
-        "category": "FRX"
+        "category": "FRX",
+        "icon": "$(wand)"
       },
       {
         "command": "frx.toggleWatch",
@@ -193,8 +196,25 @@
         "category": "FRX"
       },
       {
+        "command": "frx.watchStart",
+        "title": "Start the watch",
+        "category": "FRX",
+        "icon": "$(play)"
+      },
+      {
+        "command": "frx.watchStop",
+        "title": "Stop the watch",
+        "category": "FRX",
+        "icon": "$(debug-stop)"
+      },
+      {
         "command": "frx.showWatchOutput",
         "title": "Show watch output",
+        "category": "FRX"
+      },
+      {
+        "command": "frx.codegen",
+        "title": "Generate code after a change…",
         "category": "FRX"
       },
       {
@@ -203,25 +223,40 @@
         "category": "FRX"
       },
       {
+        "command": "frx.add",
+        "title": "Add…",
+        "category": "FRX",
+        "icon": "$(add)"
+      },
+      {
         "command": "frx.refreshTree",
         "title": "Refresh",
         "category": "FRX",
         "icon": "$(refresh)"
       }
     ],
-    "keybindings": [
-      {
-        "command": "frx.menu",
-        "key": "ctrl+alt+f",
-        "when": "frx.isMonorepo"
-      }
-    ],
+    "viewsContainers": {
+      "activitybar": [
+        {
+          "id": "frx",
+          "title": "FRX",
+          "icon": "media/panel.svg"
+        }
+      ]
+    },
     "views": {
-      "explorer": [
+      "frx": [
         {
           "id": "frx.tree",
-          "name": "FRX",
-          "when": "frx.isMonorepo"
+          "name": "App",
+          "when": "frx.isMonorepo",
+          "size": 4
+        },
+        {
+          "id": "frx.health",
+          "name": "Health",
+          "when": "frx.isMonorepo",
+          "size": 1
         }
       ]
     },
@@ -332,11 +367,27 @@
           "when": "frx.isMonorepo"
         },
         {
+          "command": "frx.watchStart",
+          "when": "false"
+        },
+        {
+          "command": "frx.watchStop",
+          "when": "false"
+        },
+        {
           "command": "frx.showWatchOutput",
           "when": "frx.isMonorepo"
         },
         {
+          "command": "frx.codegen",
+          "when": "frx.isMonorepo"
+        },
+        {
           "command": "frx.menu",
+          "when": "frx.isMonorepo"
+        },
+        {
+          "command": "frx.add",
           "when": "frx.isMonorepo"
         },
         {
@@ -346,36 +397,116 @@
       ],
       "view/title": [
         {
-          "command": "frx.map",
+          "command": "frx.add",
           "when": "view == frx.tree",
           "group": "navigation@1"
         },
         {
-          "command": "frx.routes",
+          "command": "frx.map",
           "when": "view == frx.tree",
           "group": "navigation@2"
         },
         {
+          "command": "frx.routes",
+          "when": "view == frx.tree",
+          "group": "1_open@1"
+        },
+        {
           "command": "frx.refreshTree",
           "when": "view == frx.tree",
-          "group": "navigation@3"
+          "group": "2_view@1"
+        },
+        {
+          "command": "frx.refreshTree",
+          "when": "view == frx.health",
+          "group": "navigation@1"
+        },
+        {
+          "command": "frx.doctor",
+          "when": "view == frx.health",
+          "group": "1_doctor@1"
+        },
+        {
+          "command": "frx.doctorFix",
+          "when": "view == frx.health",
+          "group": "1_doctor@2"
+        },
+        {
+          "command": "frx.showWatchOutput",
+          "when": "view == frx.health",
+          "group": "2_watch@1"
         }
       ],
       "view/item/context": [
         {
+          "command": "frx.addSubstate",
+          "when": "view == frx.tree && viewItem == frxState",
+          "group": "inline"
+        },
+        {
+          "command": "frx.addPage",
+          "when": "view == frx.tree && viewItem == frxScreens",
+          "group": "inline"
+        },
+        {
           "command": "frx.addAction",
           "when": "view == frx.tree && viewItem == frxSubstate",
-          "group": "inline"
+          "group": "inline@1"
+        },
+        {
+          "command": "frx.map",
+          "when": "view == frx.tree && (viewItem == frxSubstate || viewItem == frxRoute)",
+          "group": "inline@2"
+        },
+        {
+          "command": "frx.addAction",
+          "when": "view == frx.tree && viewItem == frxSubstate",
+          "group": "1_add@1"
+        },
+        {
+          "command": "frx.addField",
+          "when": "view == frx.tree && viewItem == frxSubstate",
+          "group": "1_add@2"
+        },
+        {
+          "command": "frx.addSelector",
+          "when": "view == frx.tree && viewItem == frxSubstate",
+          "group": "1_add@3"
+        },
+        {
+          "command": "frx.addNav",
+          "when": "view == frx.tree && viewItem == frxRoute",
+          "group": "1_add@1"
+        },
+        {
+          "command": "frx.flow",
+          "when": "view == frx.tree && viewItem == frxRoute",
+          "group": "2_open@1"
         },
         {
           "command": "frx.rename",
           "when": "view == frx.tree && (viewItem == frxSubstate || viewItem == frxRoute)",
-          "group": "inline@1"
+          "group": "3_change@1"
         },
         {
           "command": "frx.remove",
           "when": "view == frx.tree && (viewItem == frxSubstate || viewItem == frxRoute)",
-          "group": "inline@2"
+          "group": "4_remove@1"
+        },
+        {
+          "command": "frx.doctorFix",
+          "when": "view == frx.health && viewItem == frxFixable",
+          "group": "inline"
+        },
+        {
+          "command": "frx.watchStart",
+          "when": "view == frx.health && viewItem == frxWatchOff",
+          "group": "inline"
+        },
+        {
+          "command": "frx.watchStop",
+          "when": "view == frx.health && viewItem == frxWatchOn",
+          "group": "inline"
         }
       ],
       "editor/context": [
@@ -426,7 +557,7 @@
           "default": "ask",
           "markdownEnumDescriptions": [
             "Pass `-b`: the command runs `build_runner` itself after writing.",
-            "Ask before the command runs, in a dialog, so the answer rides on the one run.",
+            "Ask once in each project, in a dialog before the first command that needs it, and keep the answer. Change it in the FRX panel, under **Health**.",
             "Pass `--no-build-runner`: never run `build_runner`; do it yourself."
           ],
           "markdownDescription": "Whether a writing command (a scaffold, a field, a rename, a removal) also generates code — the freezed part, the auto_route class. Decided before the command runs and handed to it as `-b` or `--no-build-runner`, so a `.frxrc` default does not overrule it. While the `build_runner watch` toggle is running for the project, the command is told not to build — the watch regenerates on save."

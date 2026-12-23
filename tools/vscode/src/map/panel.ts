@@ -67,6 +67,9 @@ let source: { store: GraphStore; sub: vscode.Disposable } | null = null;
  */
 let page: { kind: 'empty' } | { kind: 'unreadable' } | { kind: 'picture'; json: string } = { kind: 'empty' };
 
+/** The row the Map was opened to show, until there is a picture to show it in. */
+let wanted: string | null = null;
+
 /**
  * Open (or reveal) the FRX Map on the session's graph, and keep it drawn.
  *
@@ -75,8 +78,13 @@ let page: { kind: 'empty' } | { kind: 'unreadable' } | { kind: 'picture'; json: 
  * after every change on disk, not only on the next open or ↻.
  *
  * @param store the live session's graph, or null when there is no session
+ * @param id the row to pin and scroll to — a tree row's own node
  */
-export async function showMap(context: vscode.ExtensionContext, store: GraphStore | null): Promise<void> {
+export async function showMap(
+  context: vscode.ExtensionContext,
+  store: GraphStore | null,
+  id?: string,
+): Promise<void> {
   // Resolved for what it explains, and for nothing else: no project, or no frx
   // to read one with — with the Install and Settings buttons either way.
   const target = await project.resolveTarget(context, store?.root ?? null);
@@ -85,6 +93,7 @@ export async function showMap(context: vscode.ExtensionContext, store: GraphStor
   const view = (panel ??= openPanel(context));
   follow(context, view, store);
   view.reveal();
+  wanted = id ?? null;
   // What is known now is drawn now; a read still in flight draws itself when
   // it lands, through `follow`. A newest read that failed is read again here
   // (see `GraphStore.current`): fixing what broke it is often why the Map is
@@ -152,12 +161,11 @@ function draw(context: vscode.ExtensionContext, view: vscode.WebviewPanel, graph
     return;
   }
   if (page.kind === 'picture' && !view.visible) return;
+  const post = (message: EditorMessage) => void view.webview.postMessage(message);
   const drawn = picture(graph, source.store.root);
   const json = JSON.stringify(drawable(drawn));
   if (page.kind === 'picture') {
-    if (page.json === json) return;
-    const message: EditorMessage = { type: 'picture', picture: drawable(drawn) };
-    void view.webview.postMessage(message);
+    if (page.json !== json) post({ type: 'picture', picture: drawable(drawn) });
   } else {
     const asset = (name: string) =>
       view.webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', 'map', name)).toString();
@@ -168,6 +176,10 @@ function draw(context: vscode.ExtensionContext, view: vscode.WebviewPanel, graph
     });
   }
   page = { kind: 'picture', json };
+  // After the picture, which may be the first to hold the row. A page still
+  // loading is handed its messages once it has.
+  if (wanted) post({ type: 'show', id: wanted });
+  wanted = null;
 }
 
 /**
@@ -211,6 +223,7 @@ function openPanel(context: vscode.ExtensionContext): vscode.WebviewPanel {
     source?.sub.dispose();
     source = null;
     page = { kind: 'empty' };
+    wanted = null;
   });
   // Shown again: draw what changed while it was hidden.
   created.onDidChangeViewState(() => {

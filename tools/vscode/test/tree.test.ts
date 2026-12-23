@@ -6,15 +6,18 @@ import queries = require('../src/queries');
 import tree = require('../src/tree');
 import feedback = require('../src/feedback');
 import { GraphStore } from '../src/graph_store';
-import type { AppGraph, GraphNode } from '../src/queries';
+import type { AppGraph, GraphEdge, GraphNode } from '../src/queries';
 
-const SUB = (name: string, type: string, file?: string): GraphNode => ({
+const SUB = (name: string, type: string, file = `/repo/${name}_state.dart`): GraphNode => ({
   id: `substate:${name}`,
   kind: 'substate',
   name,
   type,
-  file: file ?? null,
+  file,
 });
+
+/** async_redux's own slice: composed into the app, with no file of ours. */
+const WAIT: GraphNode = { ...SUB('wait', 'Wait'), file: null };
 
 const ACTION = (substate: string, name: string, extra: Partial<GraphNode> = {}): GraphNode => ({
   id: `action:${substate}.${name}`,
@@ -24,6 +27,8 @@ const ACTION = (substate: string, name: string, extra: Partial<GraphNode> = {}):
   file: `/repo/${substate}/${name}.dart`,
   ...extra,
 });
+
+const EDGE = (from: string, to: string, kind: GraphEdge['kind']): GraphEdge => ({ from, to, kind });
 
 const SELECTOR = (substate: string, name: string): GraphNode => ({
   id: `selector:${name}`,
@@ -42,18 +47,12 @@ const PAGE = (name: string, extra: Partial<GraphNode> = {}): GraphNode => ({
   ...extra,
 });
 
-/** A provider whose graph is `graph`, counting how often the CLI is read. */
-/**
- * A graph literal with the sections a tree test does not care about filled in.
- *
- * The tree reads nodes and orphans; `edges` and `unresolved` are the structural
- * picture's business (see map/picture.ts). Defaulted here so a test says only what it is
- * about.
- */
+/** A graph literal with the sections a test does not care about filled in, so it says only what it is about. */
 function graphOf(partial: Partial<AppGraph>): AppGraph {
   return { nodes: [], edges: [], unresolved: [], orphans: [], ...partial };
 }
 
+/** A provider whose graph is `graph`, counting how often the CLI is read. */
 function provider(graph: AppGraph | null): {
   p: tree.FrxTreeProvider;
   store: GraphStore;
@@ -105,19 +104,24 @@ test('actionDescription: how it runs, then whether anything reaches it', () => {
   );
 });
 
-test('substates and routes come from the one graph', async () => {
+test('state and screens come from the one graph, each group with its count', async () => {
   const { p } = provider(graphOf({
-    nodes: [SUB('logIn', 'LogInState'), PAGE('home', { path: '/home' })],
-    orphans: [],
+    nodes: [SUB('logIn', 'LogInState'), ACTION('logIn', 'LogInAction'), PAGE('home', { path: '/home' })],
   }));
+  assert.deepStrictEqual(
+    (await groups(p)).map((i) => [i.label, i.description, i.contextValue]),
+    [['State', '1', 'frxState'], ['Screens', '1', 'frxScreens']],
+  );
   const [subs, routes] = [await of(p, 0), await of(p, 1)];
   assert.deepStrictEqual(
-    subs.map((i) => [i.label, i.description]),
-    [['logIn', 'LogInState']],
+    subs.map((i) => [i.label, i.description, i.tooltip]),
+    [['logIn', '1 action', 'LogInState\nlogIn_state.dart']],
   );
+  assert.strictEqual(subs[0].resourceUri?.fsPath, '/repo/logIn_state.dart', 'marked as its file is in the Explorer');
+  assert.strictEqual(p.getTreeItem(subs[0]).accessibilityInformation?.label, 'logIn, 1 action', 'read out as shown');
   assert.deepStrictEqual(
     routes.map((i) => [i.label, i.description]),
-    [['HomeRoute', '/home']],
+    [['home', '/home']],
   );
 });
 
@@ -158,19 +162,19 @@ test('a substate expands into its own actions and selectors — not another\'s',
   const children = await p.getChildren(subs[0]);
   assert.deepStrictEqual(
     children.map((i) => i.label),
-    ['SetEmailAction', 'isWaiting'],
-    'the selector sheds the Select… prefix — the row above already says it',
+    ['setEmail', 'isWaiting'],
+    'each sheds what the row above and its icon already say',
   );
 });
 
-test('a substate that owns nothing does not offer an expand arrow', async () => {
+test('a slice that owns nothing does not offer an expand arrow, and async_redux\'s own is not listed', async () => {
   const { p } = provider(graphOf({
-    nodes: [SUB('logIn', 'LogInState'), SUB('wait', 'Wait'), ACTION('logIn', 'LogInAction')],
-    orphans: [],
+    nodes: [SUB('logIn', 'LogInState'), SUB('empty', 'EmptyState'), WAIT, ACTION('logIn', 'LogInAction')],
   }));
-  const [logIn, wait] = await of(p, 0);
-  assert.strictEqual(logIn.collapsibleState, 1, 'Collapsed');
-  assert.strictEqual(wait.collapsibleState, 0, 'None — expanding would show "(none)"');
+  const slices = await of(p, 0);
+  assert.deepStrictEqual(slices.map((i) => i.label), ['logIn', 'empty'], '`wait` is not the app\'s to open or change');
+  assert.strictEqual(slices[0].collapsibleState, 1, 'Collapsed');
+  assert.strictEqual(slices[1].collapsibleState, 0, 'None — there is nothing under it');
 });
 
 test('a selector nothing reads is marked with why', async () => {
@@ -203,7 +207,7 @@ test('a private step is titled by its file, so two alike stay two rows', async (
   const subs = await of(p, 0);
   assert.deepStrictEqual(
     (await p.getChildren(subs[0])).map((i) => i.label),
-    ['InstallSkillsAction', 'InstallSkillsAction._AgentWorking', 'InstallMcpAction._AgentWorking'],
+    ['installSkills', 'installSkills._AgentWorking', 'installMcp._AgentWorking'],
   );
 });
 
@@ -220,7 +224,7 @@ test('a substate lists its fields after what acts on it, marking the dead', asyn
   assert.deepStrictEqual(
     rows.map((i) => [i.label, i.description]),
     [
-      ['CheckSetupAction', ''],
+      ['checkSetup', ''],
       ['step', ''],
       ['agentErrorOn', 'written, no reader found'],
     ],
@@ -231,14 +235,78 @@ test('a substate lists its fields after what acts on it, marking the dead', asyn
 });
 
 test('a substate with fields and nothing else still expands', async () => {
-  const { p } = provider(graphOf({
-    nodes: [{ ...SUB('theme', 'ThemeState'), fields: ['mode'] }, SUB('wait', 'Wait')],
-    orphans: [],
-  }));
-  const [theme, wait] = await of(p, 0);
+  const { p } = provider(graphOf({ nodes: [{ ...SUB('theme', 'ThemeState'), fields: ['mode'] }] }));
+  const [theme] = await of(p, 0);
   assert.strictEqual(theme.collapsibleState, 1, 'Collapsed — its fields are under it');
-  assert.strictEqual(wait.collapsibleState, 0, 'a framework slice lists no fields');
   assert.deepStrictEqual((await p.getChildren(theme)).map((i) => i.label), ['mode']);
+});
+
+test('a field and the selector that hands it over are one row, saying who reads it', async () => {
+  // Listed apart, every field of a slice stood in it twice: `email`, `email`.
+  const { p } = provider(graphOf({
+    nodes: [
+      { ...SUB('logIn', 'LogInState'), fields: ['email', 'password', 'tries', 'raw'] },
+      ACTION('logIn', 'LogInAction'),
+      SELECTOR('logIn', 'SelectLogIn.email'),
+      SELECTOR('logIn', 'SelectLogIn.password'),
+      SELECTOR('logIn', 'SelectLogIn.tries'),
+      SELECTOR('logIn', 'SelectLogIn.isValid'),
+      PAGE('logIn'),
+      PAGE('home'),
+    ],
+    edges: [
+      EDGE('page:logIn', 'selector:SelectLogIn.email', 'uses'),
+      EDGE('page:logIn', 'selector:SelectLogIn.email', 'uses'),
+      EDGE('action:logIn.LogInAction', 'selector:SelectLogIn.email', 'uses'),
+      EDGE('page:logIn', 'selector:SelectLogIn.password', 'uses'),
+      EDGE('page:home', 'selector:SelectLogIn.password', 'uses'),
+      EDGE('selector:SelectLogIn.isValid', 'selector:SelectLogIn.password', 'uses'),
+    ],
+    orphans: [{ node: 'selector:SelectLogIn.tries', why: 'no reader found' }],
+  }));
+  const [slice] = await of(p, 0);
+  const under = await p.getChildren(slice);
+  assert.strictEqual(under[1].resourceUri, undefined, 'the state file is not one field’s to be marked by');
+  assert.deepStrictEqual(
+    under.map((i) => [i.label, i.description, i.contextValue]),
+    [
+      ['logIn', '', 'frxAction'],
+      ['email', 'read by logIn', 'frxField'],
+      ['password', 'read by 3', 'frxField'],
+      ['tries', 'its selector: no reader found', 'frxField'],
+      ['raw', '', 'frxField'],
+      ['isValid', '', 'frxSelector'],
+    ],
+  );
+});
+
+test('a screen opens onto where it leads and what it dispatches', async () => {
+  const { p } = provider(graphOf({
+    nodes: [
+      SUB('logIn', 'LogInState'),
+      ACTION('logIn', 'SetEmailAction'),
+      ACTION('theme', 'SetModeAction'),
+      PAGE('logIn', { path: '/login' }),
+      PAGE('home'),
+    ],
+    edges: [
+      EDGE('page:logIn', 'page:home', 'navigates'),
+      EDGE('page:logIn', 'page:home', 'navigates'),
+      EDGE('page:logIn', 'action:logIn.SetEmailAction', 'dispatches'),
+      EDGE('page:logIn', 'action:theme.SetModeAction', 'dispatches'),
+    ],
+  }));
+  const [logIn, home] = await of(p, 1);
+  assert.strictEqual(home.collapsibleState, 0, 'it leads nowhere and dispatches nothing');
+  const rows = await p.getChildren(logIn);
+  assert.deepStrictEqual(
+    rows.map((i) => [i.label, i.description, (i.iconPath as any).id]),
+    [['home', undefined, 'arrow-right'], ['2 actions', 'logIn, theme', 'zap']],
+  );
+  assert.deepStrictEqual(
+    (await p.getChildren(rows[1])).map((i) => [i.label, i.description]),
+    [['setEmail', 'logIn'], ['setMode', 'theme']],
+  );
 });
 
 test('an action nothing dispatches is marked, not hidden', async () => {
@@ -264,7 +332,7 @@ test('empty groups say so; an unreadable CLI says something else', async () => {
 
   const broken = provider(null);
   assert.deepStrictEqual(
-    (await of(broken.p, 0)).map((i) => i.label),
+    (await groups(broken.p)).map((i) => i.label),
     ['(frx unavailable — see FRX output)'],
   );
 });
@@ -290,7 +358,8 @@ test('selectionAt: a line without a column lands at its start, not off it', () =
 test('a route carries the page\'s own name, which the CLI resolves, not the Route class', async () => {
   const { p } = provider(graphOf({ nodes: [PAGE('logIn', { path: '/login' })] }));
   const [route] = await of(p, 1);
-  assert.strictEqual(route.label, 'LogInRoute');
+  assert.strictEqual(route.label, 'logIn');
+  assert.match(String(route.tooltip), /^LogInRoute/, 'the class is a hover away');
   assert.strictEqual(route.frxName, 'logIn');
   assert.strictEqual(route.frxKind, 'page');
 });
@@ -300,17 +369,22 @@ test("the rows an inline action runs on carry the session's project", async () =
   const [sub] = await of(p, 0);
   const [route] = await of(p, 1);
   const [field] = await p.getChildren(sub);
-  assert.deepStrictEqual([sub.frxRoot, route.frxRoot, field.frxRoot], ['/repo', '/repo', '/repo']);
+  const [state, screens] = await groups(p);
+  assert.deepStrictEqual(
+    [state, screens, sub, route, field].map((i) => i.frxRoot),
+    ['/repo', '/repo', '/repo', '/repo', '/repo'],
+  );
+  assert.deepStrictEqual([sub.frxId, route.frxId], ['substate:logIn', 'page:home'], 'what the Map is asked to show');
 });
 
 test('the tree does not answer a failed read with another read', async () => {
   // `current()` reads again after a failure; the tree redraws on the store's
   // own event, so asking it here would loop for as long as frx is unreadable.
   const { p, store, reads } = provider(null);
-  await of(p, 0);
+  await groups(p);
   assert.strictEqual(reads(), 1);
   await store.refresh();
-  await of(p, 0);
-  await of(p, 1);
+  await groups(p);
+  await groups(p);
   assert.strictEqual(reads(), 2, 'only the refresh read');
 });

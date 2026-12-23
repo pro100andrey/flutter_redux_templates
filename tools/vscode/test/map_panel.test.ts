@@ -290,3 +290,21 @@ test('the open Map follows the session that replaced its own', async () => {
   assert.deepStrictEqual(s.errors, []);
   panel.close();
 });
+
+test('a row asked for is shown once there is a picture to show it in, and once', async () => {
+  const s = setup();
+  const shown = showMap(context, s.store, 'substate:profile');
+  await tick();
+  assert.deepStrictEqual(s.panels[0].posted, [], 'nothing is drawn yet');
+  s.reads[0](GRAPH);
+  await shown;
+  const show = { type: 'show', id: 'substate:profile' };
+  assert.deepStrictEqual(s.panels[0].posted, [show]);
+
+  // Open already: the row is shown in the picture that is there.
+  await showMap(context, s.store, 'substate:profile');
+  assert.deepStrictEqual(s.panels[0].posted, [show, show]);
+  await showMap(context, s.store);
+  assert.strictEqual(s.panels[0].posted.length, 2, 'the Map opened by name keeps what the reader pinned');
+  s.panels[0].close();
+});

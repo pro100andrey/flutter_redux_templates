@@ -391,3 +391,19 @@ test('a newer picture replaces the gaps rather than adding to them', () => {
   post(window, graphOf({ nodes: [SUB('a', 'A')] }));
   assert.strictEqual(document.querySelectorAll('#gaps .gap').length, 0);
 });
+
+test('the editor can ask for a row: it is pinned and brought into view, and one not there is ignored', () => {
+  const { window, document, host } = load(typical());
+  const scrolled: string[] = [];
+  window.Element.prototype.scrollIntoView = function (this: any) {
+    scrolled.push(this.dataset.id);
+  };
+  const show = (id: string) =>
+    window.dispatchEvent(new window.MessageEvent('message', { data: { type: 'show', id } }));
+  show('substate:session');
+  assert.deepStrictEqual(scrolled, ['substate:session']);
+  assert.strictEqual(host.state.pinned, 'substate:session');
+  assert.ok(document.querySelector('[data-id="substate:session"]').classList.contains('lit'));
+  show('substate:gone');
+  assert.strictEqual(host.state.pinned, 'substate:session');
+});

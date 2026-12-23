@@ -118,5 +118,5 @@ export type PageMessage =
   | { type: 'open'; file: string; line?: number; column?: number }
   | { type: 'refresh' };
 
-/** What the editor sends the page: a newer picture, to draw in place. */
-export type EditorMessage = { type: 'picture'; picture: Drawable };
+/** What the editor sends the page: a newer picture, to draw in place, or a row to show. */
+export type EditorMessage = { type: 'picture'; picture: Drawable } | { type: 'show'; id: string };

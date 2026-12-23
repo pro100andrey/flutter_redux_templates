@@ -346,6 +346,10 @@ const _notInThePalette = {
   // Refreshing a view acts on the view, the way a scrollbar does. It stays on
   // the tree's own title bar, where the thing it refreshes is.
   'frx.refreshTree': 'acts on the view, not on the code',
+  // The two buttons of the Health section's Watch row. By name it is one
+  // capability, `frx.toggleWatch`, which both of them call.
+  'frx.watchStart': 'the Watch row’s button; the palette has the toggle',
+  'frx.watchStop': 'the Watch row’s button; the palette has the toggle',
   // The three answers a shown plan takes. Each acts on one open document and is
   // meaningless without it: they live on that document's own toolbar, the way
   // `frx.refreshTree` lives on the tree's. Reaching them from the palette would
@@ -362,6 +366,10 @@ const _notInTheOverlay = {
   // It *is* the overlay. A row that reopened it would be a mirror facing
   // itself.
   'frx.menu': 'it is the overlay',
+  // The panel's `+`: the overlay with only what adds something in it.
+  'frx.add': 'it is the overlay’s creating half',
+  'frx.watchStart': 'the Watch row’s button; the overlay has the toggle',
+  'frx.watchStop': 'the Watch row’s button; the overlay has the toggle',
   // The overlay lists work you can start. Answering a plan already in front of
   // you is the finish of work started elsewhere, not a way in.
   'frx.planApply': 'answers the open plan, on the plan’s own toolbar',

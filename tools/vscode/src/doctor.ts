@@ -1,8 +1,8 @@
-// The doctor health service: runs `frx doctor --json` and mirrors its findings
-// into a DiagnosticCollection (Problems panel + inline squiggles) and an ambient
-// status-bar chip (✓ / ⚠ N / ✗ N). A stateful service like FrxWatch — it owns
-// its collection + status item and hands them back for subscription. The doctor
-// *commands* (run, --fix) live with the other commands; this is just the audit.
+// The doctor health service: runs `frx doctor --json`, keeps what it said for the
+// panel's Health section, and mirrors its findings into a DiagnosticCollection
+// (Problems panel + inline squiggles) and an ambient status-bar chip
+// (✓ / ⚠ N / ✗ N). A stateful service like FrxWatch — it owns its collection +
+// status item and hands them back for subscription.
 import * as vscode from 'vscode';
 
 import * as diag from './diagnostics';
@@ -14,7 +14,14 @@ import * as project from './project';
 import * as queries from './queries';
 import type { DoctorFinding } from './queries';
 
+/** What the last audit came to: its findings, or why there are none to show. */
+export type Audit = { findings: readonly DoctorFinding[] } | { pending: string };
+
 export class FrxDoctor {
+  private _audit: Audit = { pending: 'never run' };
+  private readonly _changed = new vscode.EventEmitter<void>();
+  /** Fired when an audit has ended, however it did — [audit] is then its result. */
+  readonly onDidChange = this._changed.event;
   private readonly _collection: vscode.DiagnosticCollection;
   private readonly _status: vscode.StatusBarItem;
 
@@ -41,16 +48,22 @@ export class FrxDoctor {
     this._status.show();
   }
 
+  get audit(): Audit {
+    return this._audit;
+  }
+
   /** No audit to show yet, or the last one could not be run. */
   private _pending(why: string): void {
+    this._audit = { pending: why };
     this._status.text = '$(question) doctor';
     this._status.backgroundColor = undefined;
     this._status.tooltip = `frx doctor: ${why}. Click to open the Problems panel.`;
+    this._changed.fire();
   }
 
   /** The disposables to register (diagnostic collection + status item). */
   get disposables(): vscode.Disposable[] {
-    return [this._collection, this._status];
+    return [this._collection, this._status, this._changed];
   }
 
   /**
@@ -110,6 +123,7 @@ export class FrxDoctor {
 
   /** Update the status-bar doctor chip from the full findings list. */
   private _renderStatus(findings: DoctorFinding[]): void {
+    this._audit = { findings };
     const errors = findings.filter((f) => f.severity === 'error').length;
     const warnings = findings.length - errors;
     // Named in the tooltip because the lightbulb cannot always carry it: a
@@ -133,6 +147,7 @@ export class FrxDoctor {
           (fixable > 0 ? `, ${fixable} auto-fixable (“FRX: Doctor — fix”)` : '') +
           '. Click to open the Problems panel.';
     this._status.show();
+    this._changed.fire();
   }
 
   /**

@@ -245,3 +245,18 @@ test('a leftover watch is reaped only while the watch is on', async () => {
   new ProjectSession(on, project()).dispose();
   assert.strictEqual(reaps, 1);
 });
+
+test('the panel has two sections, and the count of problems is on its icon', async () => {
+  captureWatchers();
+  stub(resolve, 'resolveFrx', async () => FAKE_INV);
+  stub(resolve, 'resolveDart', async () => null);
+  stub(queries, 'graph', async () => null);
+  stub(queries, 'doctor', async () => ({ findings: [{ severity: 'error', message: 'm', file: null, fix: null }] }));
+  const views: Record<string, any> = {};
+  stub(vscode.window, 'createTreeView', (id: string) => (views[id] = { dispose() {} }));
+  const session = new ProjectSession(context(), project());
+  await session.refresh();
+  assert.deepStrictEqual(Object.keys(views).sort(), ['frx.health', 'frx.tree']);
+  assert.strictEqual(views['frx.health'].badge.value, 1);
+  session.dispose();
+});
