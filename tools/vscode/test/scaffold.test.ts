@@ -297,7 +297,7 @@ test('what the CLI warned about reaches the channel and a notification', async (
   assert.match(shown.warnings[1] ?? '', /2 warnings — see the FRX output/);
 });
 
-test('a report without warnings, from an older CLI, warns about nothing', async () => {
+test('a report without warnings warns about nothing', async () => {
   buildMode('never');
   scriptRuns([]);
   const shown = capture(undefined);

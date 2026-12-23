@@ -239,12 +239,11 @@ async function previewAndApply(app: App, target: project.Target, d: Destructive)
   if (!planned) return ui.fail(preview);
 
   // The document carries the plan and what the CLI warned about — a tab
-  // shell's children left in place — from the report, or from stderr when the
-  // CLI is older than the report's `warnings`. The chip only asks.
+  // shell's children left in place. The chip only asks.
   const go = await plan.askWithPlan(
     app.context,
     planned,
-    { title: d.heading, warnings: planned.warnings ?? preview.stderr.split('\n') },
+    { title: d.heading, warnings: planned.warnings },
     d.question,
   );
   if (!go) return;

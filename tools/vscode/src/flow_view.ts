@@ -45,16 +45,10 @@ export async function showFlow(app: App, page: string | undefined): Promise<void
   if (!target) return;
 
   // The CLI's own document for the page, which draws a large page in pieces
-  // and adds the interaction table; the bare diagram when the CLI is too old
-  // to have it.
+  // and adds the interaction table.
   const doc = await queries.flowDoc(ready.inv, target, ready.targetDir);
   if (doc === null) return _explain(`could not diagram "${target}"`);
-  if (doc !== undefined) return _preview(context, doc);
-
-  const diagram = await queries.flow(ready.inv, target, ready.targetDir);
-  if (diagram === null) return _explain(`could not diagram "${target}"`);
-
-  await _preview(context, buildMarkdown(diagram, `${target} — use cases`));
+  await _preview(context, doc);
 }
 
 /** Show the app-wide navigation map: every route and the hops between them. */

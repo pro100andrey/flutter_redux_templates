@@ -138,14 +138,13 @@ test("a tree row's inline actions act on the row's project, not the active edito
   await artifact.renameArtifact(app(), { frxName: 'home', frxKind: 'page', frxRoot: '/a' });
   await create.addAction(app(), 'profile', '/a');
   await create.addField(app(), 'profile', '/a');
-  await create.addSelector(app(), 'profile', '/a');
-  assert.deepStrictEqual(roots, ['/a', '/a', '/a', '/a', '/a']);
+  assert.deepStrictEqual(roots, ['/a', '/a', '/a', '/a']);
 
   await artifact.removeArtifact(app());
-  assert.strictEqual(roots[5], undefined, 'the palette leaves it to the usual resolution');
+  assert.strictEqual(roots[4], undefined, 'the palette leaves it to the usual resolution');
 });
 
-test('the plan carries the warnings the report does — or stderr, from an older CLI', async () => {
+test('the plan carries the warnings the report does, not what stderr says', async () => {
   buildMode('never');
   const headings: any[] = [];
   const warned = JSON.stringify({ ...JSON.parse(PLAN), warnings: ['six files still import theme'] });
@@ -154,10 +153,10 @@ test('the plan carries the warnings the report does — or stderr, from an older
   await artifact.removeArtifact(app(), { frxName: 'theme', frxKind: 'substate' });
   assert.deepStrictEqual(headings[0].warnings, ['six files still import theme']);
 
-  script([{ code: 0, stdout: PLAN, stderr: '⚠ child pages are left behind\n' }], false);
+  script([{ code: 0, stdout: PLAN, stderr: 'ignored narration\n' }], false);
   stub(plan, 'askWithPlan', async (_c: unknown, _p: unknown, h: unknown) => (headings.push(h), false));
   await artifact.removeArtifact(app(), { frxName: 'tabs', frxKind: 'page' });
-  assert.ok(headings[1].warnings.includes('⚠ child pages are left behind'));
+  assert.strictEqual(headings[1].warnings, undefined);
   assert.strictEqual(runs.length, 1);
 });
 

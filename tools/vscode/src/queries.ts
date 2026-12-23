@@ -5,7 +5,6 @@
 // exactly one place. The tree, the map, the doctor diagnostics, the F2 rename
 // and the pickers all read through these helpers instead of each re-spawning
 // frx and re-parsing its output.
-import { EXIT } from './generated/contract';
 import type { ChangeOp, EdgeKind, FixId, NodeKind } from './generated/contract';
 import * as frx from './frx';
 import type { Invocation } from './frx';
@@ -48,8 +47,7 @@ export interface WritePlan {
   /**
    * What the CLI warned about — a field already present and skipped, a tab
    * shell's children left in place. In machine mode its narration is not
-   * printed, so this is the only place a warning arrives. Absent from a CLI
-   * older than the field.
+   * printed, so this is the only place a warning arrives.
    */
   warnings?: string[];
 }
@@ -57,8 +55,7 @@ export interface WritePlan {
 /**
  * Parse a writing command's `--json` output.
  *
- * Null when the output is not a changeset — a failed run, or an frx too old to
- * emit one. The caller falls back to reporting the CLI's own message.
+ * Null when the output is not a changeset — a failed run. The caller falls back to reporting the CLI's own message.
  */
 export function parseWritePlan(stdout: string): WritePlan | null {
   // The changeset is the last line. An apply prints what it did on the way —
@@ -324,33 +321,17 @@ export async function which(
 }
 
 /**
- * The mermaid `sequenceDiagram` for a page's use cases (`frx flow <page>`),
- * read from the AST. Null when the page has no connector or frx failed — the
- * caller surfaces the CLI's own message from the output channel.
- */
-export async function flow(inv: Invocation, page: string, root: string): Promise<string | null> {
-  const res = await frx.run(inv, ['flow', page, '--root', root], root, { timeoutMs: READ_TIMEOUT_MS });
-  return res.code === 0 ? res.stdout.trim() : null;
-}
-
-/**
  * The page's flow as the markdown document `frx flow --md` exports for it
  * (`frx flow <page> --doc`): the diagram — in one piece, or one per
  * interaction once a page has more lanes than a picture can hold — and the
- * interaction table. Undefined when this frx has no `--doc` (it exits 64 on a
- * flag it does not know), so the caller can fall back to the bare diagram;
- * null when the page could not be read at all.
+ * interaction table, read from the AST. Null when the page could not be read —
+ * the caller surfaces the CLI's own message from the output channel.
  */
-export async function flowDoc(
-  inv: Invocation,
-  page: string,
-  root: string,
-): Promise<string | null | undefined> {
+export async function flowDoc(inv: Invocation, page: string, root: string): Promise<string | null> {
   const res = await frx.run(inv, ['flow', page, '--doc', '--root', root], root, {
     quiet: true,
     timeoutMs: READ_TIMEOUT_MS,
   });
-  if (res.code === EXIT.usage) return undefined;
   return res.code === 0 ? res.stdout.trim() : null;
 }
 

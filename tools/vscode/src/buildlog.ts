@@ -68,9 +68,8 @@ export class BuildLogParser {
       return;
     }
 
-    // A new failing-builder block: `E <builder> on <path>:` (W for warnings;
-    // [SEVERE]/[WARNING] are the pre-2.x spellings).
-    const head = line.match(/^(E|W|\[SEVERE\]|\[WARNING\])\s+\S+\s+on\s+(\S+?):?\s*$/);
+    // A new failing-builder block: `E <builder> on <path>:` (W for warnings).
+    const head = line.match(/^(E|W)\s+\S+\s+on\s+(\S+?):?\s*$/);
     if (head) {
       this._push();
       this._current = {
@@ -78,7 +77,7 @@ export class BuildLogParser {
         line: 1,
         column: 1,
         message: '',
-        severity: head[1] === 'W' || head[1] === '[WARNING]' ? 'warning' : 'error',
+        severity: head[1] === 'W' ? 'warning' : 'error',
       };
       this._currentHeaderPath = head[2];
       return;

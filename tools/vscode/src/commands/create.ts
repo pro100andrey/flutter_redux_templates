@@ -284,21 +284,14 @@ export async function addField(app: App, presetState?: string, root?: string): P
   scaffold.sayDone(`added field to "${state}"`, written);
 }
 
-/**
- * Add a computed getter to a substate's Select<Pascal> selector.
- * `presetState` (from a lens/tree) skips the substate prompt; `root` as for
- * [addAction].
- */
-export async function addSelector(app: App, presetState?: string, root?: string): Promise<void> {
-  const target = await project.resolveTarget(app.context, root);
+/** Add a computed getter to a substate's Select<Pascal> selector. */
+export async function addSelector(app: App): Promise<void> {
+  const target = await project.resolveTarget(app.context);
   if (!target) return;
   const { inv, targetDir } = target;
 
-  let state = presetState;
-  if (!state) {
-    state = await ui.pickSubstate(await app.graph(target), 'Add selector — substate');
-    if (state === undefined) return;
-  }
+  const state = await ui.pickSubstate(await app.graph(target), 'Add selector — substate');
+  if (state === undefined) return;
 
   const name = await ui.askName(`Add selector to "${state}"`, 'isValid');
   if (name === undefined) return;

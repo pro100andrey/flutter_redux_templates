@@ -107,13 +107,9 @@ test('writtenFile: the first file a changeset created or overwrote, by suffix', 
   assert.strictEqual(queries.writtenFile(plan, '_page.dart'), null);
 });
 
-test('flowDoc: the document on success, undefined on a CLI without --doc, null on failure', async () => {
+test('flowDoc: the document on success, null on failure', async () => {
   stubRun({ code: 0, stdout: '# LogInPage\n\n```mermaid\nsequenceDiagram\n```\n', stderr: '' });
   assert.strictEqual(await queries.flowDoc({} as any, 'logIn', '/r'), '# LogInPage\n\n```mermaid\nsequenceDiagram\n```');
-  // An older frx rejects the flag as a usage error; that is "no document",
-  // not "no page", and the view falls back to the diagram alone.
-  stubRun({ code: 64, stdout: '', stderr: 'Could not find an option named "--doc".' });
-  assert.strictEqual(await queries.flowDoc({} as any, 'logIn', '/r'), undefined);
   stubRun({ code: 70, stdout: '', stderr: 'frx: no page "logIn"' });
   assert.strictEqual(await queries.flowDoc({} as any, 'logIn', '/r'), null);
 });

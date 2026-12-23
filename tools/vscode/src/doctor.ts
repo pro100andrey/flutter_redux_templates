@@ -16,8 +16,6 @@ import * as ui from './ui';
 export class FrxDoctor {
   private readonly _collection: vscode.DiagnosticCollection;
   private readonly _status: vscode.StatusBarItem;
-  /** Monotonic token so an out-of-order refresh can't clobber a newer one. */
-  private _token = 0;
 
   /**
    * @param _root the project this audits — the session's, fixed for its life
@@ -57,13 +55,11 @@ export class FrxDoctor {
   /**
    * Run `frx doctor --json` and mirror its findings into the collection + status
    * chip. Silent — a resolve/parse failure just leaves the previous set in place.
+   * One at a time: the session's scheduler is the only caller, so a slower stale
+   * audit cannot overwrite a fresher one.
    */
   async refresh(): Promise<void> {
     const root = this._root;
-
-    // Tag this run at entry; if a newer refresh starts before we finish, drop our
-    // result so a slower stale audit can't overwrite a fresher one.
-    const token = ++this._token;
     const inv = await frx.resolveFrx(this._context, root);
     if (!inv) {
       this._pending('frx not found — set `frx.path` or install the CLI');
@@ -71,7 +67,6 @@ export class FrxDoctor {
     }
 
     const parsed = await queries.doctor(inv, root, this._signal);
-    if (token !== this._token) return;
     if (!parsed) {
       // e.g. project-not-found (exit 70, no JSON). The previous findings stay
       // in the Problems panel; the chip says they are no longer current.

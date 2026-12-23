@@ -88,7 +88,7 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('frx.refreshTree', () => app.refresh()),
     vscode.commands.registerCommand('frx.addAction', (item?: FrxTreeItem) => create.addAction(app, item?.frxName, item?.frxRoot)),
     vscode.commands.registerCommand('frx.addField', (item?: FrxTreeItem) => create.addField(app, item?.frxName, item?.frxRoot)),
-    vscode.commands.registerCommand('frx.addSelector', (item?: FrxTreeItem) => create.addSelector(app, item?.frxName, item?.frxRoot)),
+    vscode.commands.registerCommand('frx.addSelector', () => create.addSelector(app)),
     vscode.commands.registerCommand('frx.addNav', () => create.addNav(app)),
   );
 

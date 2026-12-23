@@ -21,11 +21,6 @@ export function pascalOf(snake: string): string {
     .join('');
 }
 
-/** `LogInRoute` → `LogIn` when `suffix` trails, else the string unchanged. */
-export function stripSuffix(str: string, suffix: string | null | undefined): string {
-  return suffix && str.endsWith(suffix) ? str.slice(0, -suffix.length) : str;
-}
-
 /**
  * Strip the affix `frx which` reported, turning a freshly-typed token back into
  * a base name: drop a trailing `suffix` and/or a leading `prefix` when present.

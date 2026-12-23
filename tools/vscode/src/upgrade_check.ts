@@ -14,9 +14,7 @@
 // ever surfaces a failure: a machine that is offline, a release endpoint that
 // is down and a binary too old to know `--check` all look the same from here,
 // and none of them is the user's problem to hear about.
-import * as fs from 'fs';
 import * as os from 'os';
-import * as path from 'path';
 import * as vscode from 'vscode';
 
 import * as frx from './frx';
@@ -185,21 +183,13 @@ export async function noteCompatibility(
 }
 
 /**
- * This extension's own version, as the manifest states it.
- *
- * Read off the running extension first, and off the manifest beside it
- * otherwise — never a constant in source, which would be a fourth statement of
- * a fact three files already have to agree on.
+ * This extension's own version, as the manifest states it — read off the
+ * running extension, never a constant in source, which would be a fourth
+ * statement of a fact three files already have to agree on.
  */
 export function extensionVersion(context: vscode.ExtensionContext): string | null {
   const own = context.extension?.packageJSON?.version;
-  if (typeof own === 'string') return own;
-  try {
-    const manifest = JSON.parse(fs.readFileSync(path.join(context.extensionPath, 'package.json'), 'utf8'));
-    return typeof manifest?.version === 'string' ? manifest.version : null;
-  } catch {
-    return null;
-  }
+  return typeof own === 'string' ? own : null;
 }
 
 /** The upgrade running now, which a second ask joins. */
