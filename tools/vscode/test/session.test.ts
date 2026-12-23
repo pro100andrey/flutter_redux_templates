@@ -11,7 +11,7 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
-import frx = require('../src/frx');
+import resolve = require('../src/resolve');
 import queries = require('../src/queries');
 import { ProjectSession, SessionHost } from '../src/session';
 import { FrxWatch } from '../src/watch';
@@ -84,8 +84,8 @@ function captureWatchers(): ((uri: any) => void)[] {
 }
 
 function offline(): void {
-  stub(frx, 'resolveFrx', async () => null);
-  stub(frx, 'resolveDart', async () => null);
+  stub(resolve, 'resolveFrx', async () => null);
+  stub(resolve, 'resolveDart', async () => null);
 }
 
 const context = () =>
@@ -141,8 +141,8 @@ test('closing a session stops the reads it has in flight', async () => {
   // A hung `frx graph` held the refresh behind it for good, and nothing a
   // session owned was stopped when it closed.
   captureWatchers();
-  stub(frx, 'resolveFrx', async () => FAKE_INV);
-  stub(frx, 'resolveDart', async () => null);
+  stub(resolve, 'resolveFrx', async () => FAKE_INV);
+  stub(resolve, 'resolveDart', async () => null);
   const signals: AbortSignal[] = [];
   const hang = (_inv: unknown, _root: string, signal: AbortSignal) => {
     signals.push(signal);

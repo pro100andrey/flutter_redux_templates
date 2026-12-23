@@ -1,7 +1,7 @@
 import { stub } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
-import frx = require('../src/frx');
+import resolve = require('../src/resolve');
 import queries = require('../src/queries');
 import tree = require('../src/tree');
 import feedback = require('../src/feedback');
@@ -60,7 +60,7 @@ function provider(graph: AppGraph | null): {
   reads: () => number;
 } {
   let reads = 0;
-  stub(frx, 'resolveFrx', async () => ({}));
+  stub(resolve, 'resolveFrx', async () => ({}));
   stub(queries, 'graph', async () => {
     reads++;
     // A new object per read, as a graph that changed is: the store keeps the

@@ -4,6 +4,7 @@ import { FAKE_INV, stub } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
 import frx = require('../src/frx');
+import resolve = require('../src/resolve');
 import queries = require('../src/queries');
 import { GraphStore } from '../src/graph_store';
 import type { AppGraph } from '../src/queries';
@@ -18,7 +19,7 @@ const graph = (name: string): AppGraph => ({
 /** Each `frx graph` returns a promise the test settles. */
 function scripted(): ((g: AppGraph | null) => void)[] {
   const reads: ((g: AppGraph | null) => void)[] = [];
-  stub(frx, 'resolveFrx', async () => FAKE_INV);
+  stub(resolve, 'resolveFrx', async () => FAKE_INV);
   stub(queries, 'graph', () => new Promise<AppGraph | null>((r) => reads.push(r)));
   return reads;
 }
@@ -56,7 +57,7 @@ test('a read that lands after a newer one started is not announced', async () =>
 });
 
 test('no frx is a graph of null, said to whoever listens', async () => {
-  stub(frx, 'resolveFrx', async () => null);
+  stub(resolve, 'resolveFrx', async () => null);
   const store = new GraphStore({} as any, '/repo');
   const seen: (AppGraph | null)[] = [];
   store.onDidChange((g) => seen.push(g));
@@ -91,7 +92,7 @@ test('a failed read is read again when asked, and one in flight is not doubled',
 
 test('an unchanged graph is the same object, and is not announced again', async () => {
   let name = 'a';
-  stub(frx, 'resolveFrx', async () => FAKE_INV);
+  stub(resolve, 'resolveFrx', async () => FAKE_INV);
   stub(frx, 'run', async () => ({ code: 0, stdout: JSON.stringify(graph(name)), stderr: '' }));
   const store = new GraphStore({} as any, '/repo');
   let announced = 0;

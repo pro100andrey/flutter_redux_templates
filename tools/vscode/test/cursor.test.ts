@@ -1,7 +1,7 @@
 import { stub, vscode } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
-import frx = require('../src/frx');
+import resolve = require('../src/resolve');
 import paths = require('../src/paths');
 import queries = require('../src/queries');
 import cursor = require('../src/cursor');
@@ -26,7 +26,7 @@ function documentWith(word: string, languageId = 'dart'): any {
 function open(doc: any): void {
   stub(vscode.window, 'activeTextEditor', { document: doc, selection: { active: {} } });
   stub(paths, 'findWorkspaceRoot', () => '/repo');
-  stub(frx, 'resolveFrx', async () => ({ label: 'frx' }));
+  stub(resolve, 'resolveFrx', async () => ({ label: 'frx' }));
 }
 
 test('artifactAtActiveCursor: an frx symbol resolves to its artifact', async () => {

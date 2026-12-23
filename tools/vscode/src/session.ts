@@ -17,7 +17,7 @@ import * as vscode from 'vscode';
 import { FrxCodeActionProvider } from './code_actions';
 import { FrxLensProvider } from './codelens';
 import { FrxDoctor } from './doctor';
-import * as frx from './frx';
+import * as resolve from './resolve';
 import { GraphStore } from './graph_store';
 import { RefreshScheduler, isGenerated } from './refresh';
 import { FrxRenameProvider } from './rename_provider';
@@ -101,7 +101,7 @@ export class ProjectSession implements Session {
     this.tree = new FrxTreeProvider(this.graph);
     this._refresh = new RefreshScheduler(() => Promise.all([this.graph.refresh(), this.doctor.refresh()]));
     this.doctor = new FrxDoctor(context, root, () => this.refresh(), signal);
-    this.watch = new FrxWatch(context, root, frx.resolveDart);
+    this.watch = new FrxWatch(context, root, resolve.resolveDart);
     this.watch.onBuilt = () => this._refresh.soon();
 
     this._disposables.push(
@@ -157,7 +157,7 @@ export class ProjectSession implements Session {
     // than before it: the audit is what the window opened for, and this is
     // news that can arrive a moment later. The mismatch is said, not awaited —
     // it is worth a warning, never a wait.
-    void frx
+    void resolve
       .resolveFrx(context, root)
       .then((inv) => {
         if (!inv) return;

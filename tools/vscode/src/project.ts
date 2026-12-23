@@ -6,7 +6,7 @@
 import * as vscode from 'vscode';
 
 import { MARKER_PATH } from './generated/contract';
-import * as frx from './frx';
+import * as resolve from './resolve';
 import type { Invocation } from './frx';
 import * as paths from './paths';
 import * as versions from './upgrade_check';
@@ -90,7 +90,7 @@ export async function resolveOrExplain(
   context: vscode.ExtensionContext,
   targetDir: string,
 ): Promise<Invocation | null> {
-  const inv = await frx.resolveFrx(context, targetDir);
+  const inv = await resolve.resolveFrx(context, targetDir);
   if (inv) {
     // Said, not awaited: a mismatch is worth a warning, never a wait.
     void versions.noteCompatibility(context, inv);

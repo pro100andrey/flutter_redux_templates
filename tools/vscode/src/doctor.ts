@@ -8,6 +8,7 @@ import * as vscode from 'vscode';
 import * as diag from './diagnostics';
 import { fail } from './feedback';
 import * as frx from './frx';
+import * as resolve from './resolve';
 import { EXIT } from './generated/contract';
 import * as project from './project';
 import * as queries from './queries';
@@ -60,7 +61,7 @@ export class FrxDoctor {
    */
   async refresh(): Promise<void> {
     const root = this._root;
-    const inv = await frx.resolveFrx(this._context, root);
+    const inv = await resolve.resolveFrx(this._context, root);
     if (!inv) {
       this._pending('frx not found — set `frx.path` or install the CLI');
       return;

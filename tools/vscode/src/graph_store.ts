@@ -10,6 +10,7 @@
 import * as vscode from 'vscode';
 
 import * as frx from './frx';
+import * as resolve from './resolve';
 import * as queries from './queries';
 import type { AppGraph } from './queries';
 
@@ -99,7 +100,7 @@ export class GraphStore implements vscode.Disposable {
    */
   private async _load(): Promise<AppGraph | null> {
     try {
-      const inv = await frx.resolveFrx(this._context, this.root);
+      const inv = await resolve.resolveFrx(this._context, this.root);
       return inv ? await queries.graph(inv, this.root, this._signal, this._memo) : null;
     } catch (err) {
       frx.output().appendLine(`FRX: the graph could not be read — ${err}`);

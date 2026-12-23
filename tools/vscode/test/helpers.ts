@@ -416,8 +416,9 @@ export interface FakeFrx {
  */
 export function fakeFrx(answers: FakeFrx = {}): { runs: string[][] } {
   const frx = require('../src/frx');
+  const resolve = require('../src/resolve');
   const runs: string[][] = [];
-  stub(frx, 'resolveFrx', async () => FAKE_INV);
+  stub(resolve, 'resolveFrx', async () => FAKE_INV);
   stub(frx, 'run', async (_inv: unknown, args: string[]) => {
     runs.push(args);
     const payload = args[0] === 'graph' ? answers.graph : answers.json?.[args[0]];

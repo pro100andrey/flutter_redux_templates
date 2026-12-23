@@ -11,7 +11,7 @@
 // stay in the CLI. This file only decides which word to ask about.
 import * as vscode from 'vscode';
 
-import * as frx from './frx';
+import * as resolve from './resolve';
 import * as paths from './paths';
 import * as queries from './queries';
 import type { WhichMatch } from './queries';
@@ -35,7 +35,7 @@ export async function artifactAt(
   if (!range) return null;
   const root = paths.findWorkspaceRoot();
   if (!root) return null;
-  const inv = await frx.resolveFrx(context, root);
+  const inv = await resolve.resolveFrx(context, root);
   if (!inv) return null;
   const match = await queries.which(inv, document.getText(range), root);
   return match ? { range, match } : null;

@@ -1,7 +1,7 @@
 import { reset, stub, vscode } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
-import frx = require('../src/frx');
+import resolve = require('../src/resolve');
 import project = require('../src/project');
 import queries = require('../src/queries');
 import ui = require('../src/ui');
@@ -255,7 +255,7 @@ test('pickMixins: a pick survives the pause before the next click', async () => 
 test('resolveOrExplain: comes back null without waiting for the notification to be answered', async () => {
   reset();
   // The CI runner: no binary anywhere and no dart to `dart run` with.
-  stub(frx, 'resolveFrx', async () => null);
+  stub(resolve, 'resolveFrx', async () => null);
   // A notification that offers buttons stays up until someone answers it, and
   // the promise behind it stays pending for as long as it does. Modelled as
   // never resolving, which is what a host with nobody at the keyboard is.

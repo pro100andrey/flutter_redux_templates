@@ -4,6 +4,7 @@ import { FAKE_INV, stub, vscode } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
 import frx = require('../src/frx');
+import resolve = require('../src/resolve');
 import paths = require('../src/paths');
 import { FrxDoctor } from '../src/doctor';
 import type { RunResult } from '../src/frx';
@@ -11,7 +12,7 @@ import type { RunResult } from '../src/frx';
 /** Scripts `frx doctor`'s exits in order; records the argument lists. */
 function script(answers: Partial<RunResult>[] = []): string[][] {
   const runs: string[][] = [];
-  stub(frx, 'resolveFrx', async () => FAKE_INV);
+  stub(resolve, 'resolveFrx', async () => FAKE_INV);
   stub(frx, 'runWithProgress', async (_t: string, _i: unknown, args: string[]) => {
     runs.push(args);
     return { code: 0, stdout: '', stderr: '', ...answers.shift() };

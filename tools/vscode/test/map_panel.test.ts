@@ -5,7 +5,7 @@
 import { FAKE_INV, stub, vscode } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
-import frx = require('../src/frx');
+import resolve = require('../src/resolve');
 import queries = require('../src/queries');
 import { GraphStore } from '../src/graph_store';
 import { followSession, showMap } from '../src/map';
@@ -75,7 +75,7 @@ function setup() {
   });
   const reads: ((g: AppGraph | null) => void)[] = [];
   const roots: string[] = [];
-  stub(frx, 'resolveFrx', async () => FAKE_INV);
+  stub(resolve, 'resolveFrx', async () => FAKE_INV);
   stub(queries, 'graph', (_inv: unknown, root: string) => {
     roots.push(root);
     return new Promise<AppGraph | null>((r) => reads.push(r));
