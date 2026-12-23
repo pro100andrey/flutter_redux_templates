@@ -1,4 +1,5 @@
 import 'package:analyzer/dart/analysis/utilities.dart';
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/ast/ast_edit.dart';
 import 'package:tools/src/ast/field_rename.dart';
@@ -9,14 +10,16 @@ import 'package:tools/src/ast/rename_edits.dart';
 /// replaced; these are the cases that decide whether it is right.
 void main() {
   /// The folder a substate rename moves, `/r/lib/redux/log_in` →
-  /// `/r/lib/redux/sign_in`, with its state file renamed on the way. Paths are
-  /// POSIX-shaped strings; nothing here touches a disk.
+  /// `/r/lib/redux/sign_in`, with its state file renamed on the way. Nothing
+  /// here touches a disk, but the path asked about is the platform's own: on
+  /// Windows it comes with `\`.
   String? moveLogIn(String path) {
     const from = '/r/lib/redux/log_in/';
-    if (!path.startsWith(from)) {
+    final asked = path.replaceAll(p.separator, '/');
+    if (!asked.startsWith(from)) {
       return null;
     }
-    final rest = path.substring(from.length);
+    final rest = asked.substring(from.length);
     return '/r/lib/redux/sign_in/${rest.replaceAll('log_in_state', 'sign_in_state')}';
   }
 

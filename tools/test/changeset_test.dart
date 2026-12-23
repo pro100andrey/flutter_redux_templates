@@ -128,6 +128,23 @@ void main() {
       expect(out.written, [at('deep/b.dart')]);
     });
 
+    test('a file edited and then moved is reported where it is', () async {
+      // `rename` does both to one file. Still listed under the old path, it
+      // was read there by the formatter: on Windows, where the edit and the
+      // move spelled that path differently, the run crashed over files it had
+      // already written.
+      file('a.dart').writeAsStringSync('was');
+      final transaction = commit(
+        Changeset([
+          EditFile(at('a.dart'), before: 'was', after: 'now'),
+          MoveFile(from: '${dir.path}//a.dart', path: at('b.dart')),
+        ]),
+      );
+      expect(transaction.written, [at('b.dart')]);
+      expect(transaction.edited, {at('b.dart'): 'was'});
+      expect(file('b.dart').readAsStringSync(), 'now');
+    });
+
     test('deleting what is not there is not an error', () async {
       final out = await apply(
         Changeset([DeleteFile(at('gone.dart')), DeleteDirectory(at('gone'))]),

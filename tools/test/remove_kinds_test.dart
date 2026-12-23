@@ -439,7 +439,7 @@ void main() {
   test('a name of no kind reports where it looked', () async {
     final res = await runInProcess(fx, ['remove', 'Nope', '--kind', 'model']);
     expect(res.exitCode, 70);
-    expect(res.stderr, contains('models/lib/nope.dart'));
+    expect(res.stderr, contains(p.join('models', 'lib', 'nope.dart')));
   });
 
   test('the resolver answers found, blocked or missing, and nothing else', () {

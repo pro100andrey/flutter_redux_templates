@@ -1,3 +1,4 @@
+import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/ast/source_index.dart';
 import 'package:tools/src/commands/remove/leftovers.dart';
@@ -28,7 +29,8 @@ void main() {
   Future<String> preview(List<String> args) async {
     final res = await runInProcess(fx, ['remove', ...args]);
     expect(res.exitCode, 0, reason: res.stderr);
-    return res.stdout;
+    // A plan names files the platform's way; the cases here name them one way.
+    return res.stdout.replaceAll(p.separator, '/');
   }
 
   Matcher leaves(String file, String names) =>

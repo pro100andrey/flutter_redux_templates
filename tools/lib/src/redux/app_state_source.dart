@@ -59,7 +59,8 @@ class AppStateSource extends FileSource {
   /// repo whose `AppState` is missing sends it climbing past the root it was
   /// just handed, to report the absence against some ancestor directory.
   factory AppStateSource.of(FrxWorkspace repo) {
-    final file = File(p.join(repo.root.path, _relativePath));
+    // Normalised for the reason `locateFile` gives: the constant holds `/`.
+    final file = File(p.normalize(p.join(repo.root.path, _relativePath)));
     if (!file.existsSync()) {
       // Not [locate]'s advice. "Run this from inside the monorepo, or pass
       // --root" is what you say to someone who is somewhere else; the root here

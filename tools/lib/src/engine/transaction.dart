@@ -86,9 +86,13 @@ class WriteTransaction {
             ..capture(dest)
             ..captureMove(from: c.from, to: c.path);
           final moved = File(c.from);
-          final was = written.contains(c.from)
-              ? edited.remove(c.from)
-              : _textOf(moved);
+          // Edited first, it is listed where it was: that entry goes, since no
+          // file is there any more. Compared as paths, not as text — on Windows
+          // one file can be spelled with either separator.
+          final listed = written.indexWhere((w) => p.equals(w, c.from));
+          final was = listed < 0
+              ? _textOf(moved)
+              : edited.remove(written.removeAt(listed));
           moved.renameSync(dest.path);
           written.add(c.path);
           if (was != null) {
