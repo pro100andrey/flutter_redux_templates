@@ -42,6 +42,15 @@ function leafOf(slashed: string): string {
   return slashed.slice(slashed.lastIndexOf('/') + 1);
 }
 
+/**
+ * A file under the `LAYOUT` directory `slashed`: the project it is in, captured
+ * first, then `rest`.
+ */
+function under(slashed: string, rest: string): RegExp {
+  const dir = slashed.split('/').map(escaped).join(`\\${path.sep}`);
+  return new RegExp(`^(.*)\\${path.sep}${dir}\\${path.sep}${rest}$`);
+}
+
 /** The Range of the first line `pattern` matches in `text`, or line 0 as a fallback. */
 function classRange(document: vscode.TextDocument, text: string, pattern: RegExp): vscode.Range {
   const m = pattern.exec(text);
@@ -57,39 +66,20 @@ function classPattern(namePattern: string): RegExp {
 /** Any state class — the one pattern that does not depend on the file. */
 const STATE_CLASS = classPattern('\\w+State');
 
+// The path shapes, compiled once: `provideCodeLenses` runs on every edit of
+// every Dart document. Each but the state's captures the project the file is
+// in, which is where its counterpart is — not the window's project, when two
+// are open.
+const STATE_FILE = new RegExp(
+  `\\${path.sep}${leafOf(LAYOUT.redux)}\\${path.sep}([a-z0-9_]+)\\${path.sep}${escaped(LAYOUT.stateDir)}\\${path.sep}\\1${escaped(LAYOUT.stateSuffix)}$`,
+);
+const CONNECTOR_FILE = under(LAYOUT.connectors, `(\\w+)${escaped(LAYOUT.connectorSuffix)}`);
+const WIDGET_CONNECTOR_FILE = under(LAYOUT.connectors, `(\\w+)${escaped(LAYOUT.widgetConnectorSuffix)}`);
+const PAGE_FILE = under(LAYOUT.pages, `(\\w+)${escaped(LAYOUT.pageSuffix)}`);
+/** Any Dart file of the ui package, in any folder of it. */
+const UI_FILE = under(LAYOUT.ui, `(?:.*\\${path.sep})?([^\\${path.sep}]+)\\.dart`);
+
 export class FrxLensProvider implements vscode.CodeLensProvider {
-  // The path shapes, compiled once. `provideCodeLenses` runs on every edit of
-  // every Dart document, and it used to rebuild these from `LAYOUT` on each
-  // call — the same five RegExps and the same joined paths, for a file whose
-  // shape was decided when the root was.
-  private readonly _state: RegExp;
-  private readonly _connector: RegExp;
-  private readonly _widgetConnector: RegExp;
-  private readonly _page: RegExp;
-  private readonly _uiDir: string;
-  private readonly _pagesDir: string;
-  private readonly _connectorsDir: string;
-
-  /** @param root the monorepo root */
-  constructor(private readonly root: string) {
-    const sep = path.sep;
-    this._state = new RegExp(
-      `\\${sep}${leafOf(LAYOUT.redux)}\\${sep}([a-z0-9_]+)\\${sep}${escaped(LAYOUT.stateDir)}\\${sep}\\1${escaped(LAYOUT.stateSuffix)}$`,
-    );
-    this._connector = new RegExp(
-      `\\${sep}${leafOf(LAYOUT.connectors)}\\${sep}(\\w+)${escaped(LAYOUT.connectorSuffix)}$`,
-    );
-    this._widgetConnector = new RegExp(
-      `\\${sep}${leafOf(LAYOUT.connectors)}\\${sep}(\\w+)${escaped(LAYOUT.widgetConnectorSuffix)}$`,
-    );
-    this._page = new RegExp(
-      `\\${sep}${leafOf(LAYOUT.pages)}\\${sep}(\\w+)${escaped(LAYOUT.pageSuffix)}$`,
-    );
-    this._uiDir = dirOf(root, LAYOUT.ui) + sep;
-    this._pagesDir = dirOf(root, LAYOUT.pages);
-    this._connectorsDir = dirOf(root, LAYOUT.connectors);
-  }
-
   provideCodeLenses(document: vscode.TextDocument): vscode.CodeLens[] {
     const file = document.uri.fsPath;
     // The text, read once and only on a branch that needs it. The editor joins
@@ -100,7 +90,7 @@ export class FrxLensProvider implements vscode.CodeLensProvider {
     const textOf = () => (text ??= document.getText());
 
     // Substate state model → Add action… (pre-filled with the substate).
-    const state = file.match(this._state);
+    const state = file.match(STATE_FILE);
     if (state) {
       const field = naming.camelOf(state[1]);
       const range = classRange(document, textOf(), STATE_CLASS);
@@ -119,38 +109,41 @@ export class FrxLensProvider implements vscode.CodeLensProvider {
     }
 
     // Page connector → its dumb page, plus a diagram of what it dispatches.
-    const connector = file.match(this._connector);
+    const connector = file.match(CONNECTOR_FILE);
     if (connector) {
-      const className = `${naming.pascalOf(connector[1])}PageConnector`;
-      const page = path.join(this._pagesDir, `${connector[1]}${LAYOUT.pageSuffix}`);
+      const [, root, stem] = connector;
+      const className = `${naming.pascalOf(stem)}PageConnector`;
+      const page = path.join(dirOf(root, LAYOUT.pages), `${stem}${LAYOUT.pageSuffix}`);
       const range = classRange(document, textOf(), classPattern(className));
       return [
         ...this._openLens(() => range, page, 'Open page'),
         new vscode.CodeLens(range, {
           title: '$(git-merge) Flow',
           command: 'frx.flow',
-          arguments: [{ frxName: connector[1] }],
+          arguments: [{ frxName: stem }],
         }),
       ];
     }
     // Widget connector → the widget it wraps. No Flow: `frx flow` walks a page.
     // Tested after the page connector, whose suffix this one is a tail of.
-    const widgetConnector = file.match(this._widgetConnector);
+    const widgetConnector = file.match(WIDGET_CONNECTOR_FILE);
     if (widgetConnector) {
-      const widget = this._widgetOf(textOf(), widgetConnector[1]);
+      const [, root, stem] = widgetConnector;
+      const widget = this._widgetOf(textOf(), root, stem);
       if (!widget) return [];
-      const className = `${naming.pascalOf(widgetConnector[1])}Connector`;
+      const className = `${naming.pascalOf(stem)}Connector`;
       return this._openLens(
         () => classRange(document, textOf(), classPattern(className)),
         widget,
         'Open widget',
       );
     }
-    const page = file.match(this._page);
+    const page = file.match(PAGE_FILE);
     if (page) {
-      const conn = path.join(this._connectorsDir, `${page[1]}${LAYOUT.connectorSuffix}`);
+      const [, root, stem] = page;
+      const conn = path.join(dirOf(root, LAYOUT.connectors), `${stem}${LAYOUT.connectorSuffix}`);
       return this._openLens(
-        () => classRange(document, textOf(), classPattern(`${naming.pascalOf(page[1])}Page`)),
+        () => classRange(document, textOf(), classPattern(`${naming.pascalOf(stem)}Page`)),
         conn,
         'Open connector',
       );
@@ -160,9 +153,10 @@ export class FrxLensProvider implements vscode.CodeLensProvider {
     // is what `add-connector` writes, so a widget whose class carries a kind
     // suffix (`PinFormField` for `pin`) gets no lens here — the connector's own
     // import is the only place that pairing is stated, and this file is not it.
-    if (file.startsWith(this._uiDir) && file.endsWith('.dart')) {
-      const stem = path.basename(file, '.dart');
-      const conn = path.join(this._connectorsDir, `${stem}${LAYOUT.widgetConnectorSuffix}`);
+    const ui = file.match(UI_FILE);
+    if (ui) {
+      const [, root, stem] = ui;
+      const conn = path.join(dirOf(root, LAYOUT.connectors), `${stem}${LAYOUT.widgetConnectorSuffix}`);
       return this._openLens(
         () => classRange(document, textOf(), classPattern(naming.pascalOf(stem))),
         conn,
@@ -183,12 +177,12 @@ export class FrxLensProvider implements vscode.CodeLensProvider {
    * `pin_form_field.dart` for a stem of `pin`. Two or more and none matching is
    * a guess, and the lens is not shown rather than shown wrong.
    */
-  private _widgetOf(text: string, stem: string): string | null {
+  private _widgetOf(text: string, root: string, stem: string): string | null {
     const imports = [...text.matchAll(/^import\s+'package:ui\/([^']+\.dart)'/gm)].map((m) => m[1]);
     const named = imports.find((p) => p.endsWith(`/${stem}.dart`) || p === `${stem}.dart`);
     const chosen = named ?? (imports.length === 1 ? imports[0] : undefined);
     if (!chosen) return null;
-    return path.join(dirOf(this.root, LAYOUT.ui), ...chosen.split('/'));
+    return path.join(dirOf(root, LAYOUT.ui), ...chosen.split('/'));
   }
 
   /**

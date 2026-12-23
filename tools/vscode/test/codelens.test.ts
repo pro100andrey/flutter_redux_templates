@@ -51,7 +51,7 @@ const STATE_SRC = '@freezed\nclass LogInState with _$LogInState {}\n';
 test('the state-file lenses fire commands that exist', () => {
   // The regression this file exists for: `frx.tree.addAction` was renamed to
   // `frx.addAction` and the lens kept the old id.
-  const lenses = new FrxLensProvider('/repo').provideCodeLenses(doc(STATE_FILE, STATE_SRC));
+  const lenses = new FrxLensProvider().provideCodeLenses(doc(STATE_FILE, STATE_SRC));
   assert.strictEqual(lenses.length, 2);
   for (const lens of lenses) {
     const id = lens.command!.command;
@@ -63,7 +63,7 @@ test('the state-file lenses fire commands that exist', () => {
 });
 
 test('the state-file lenses pre-fill the substate they sit on', () => {
-  const lenses = new FrxLensProvider('/repo').provideCodeLenses(doc(STATE_FILE, STATE_SRC));
+  const lenses = new FrxLensProvider().provideCodeLenses(doc(STATE_FILE, STATE_SRC));
   assert.deepStrictEqual(
     lenses.map((l) => [l.command!.command, (l.command!.arguments as any)[0]]),
     [
@@ -75,7 +75,7 @@ test('the state-file lenses pre-fill the substate they sit on', () => {
 });
 
 test('a connector fires the flow diagram, and it exists too', () => {
-  const lenses = new FrxLensProvider('/repo').provideCodeLenses(
+  const lenses = new FrxLensProvider().provideCodeLenses(
     doc('/repo/app/lib/connectors/log_in_page_connector.dart', 'class LogInPageConnector {}'),
   );
   // The counterpart page is absent here, so only the Flow lens comes back.
@@ -101,7 +101,7 @@ test('a widget connector opens the widget its import names', () => {
     'ui/lib/console/status_bar.dart': '',
     'app/lib/connectors/status_bar_connector.dart': src,
   });
-  const lenses = new FrxLensProvider(root).provideCodeLenses(
+  const lenses = new FrxLensProvider().provideCodeLenses(
     doc(path.join(root, 'app', 'lib', 'connectors', 'status_bar_connector.dart'), src),
   );
   assert.deepStrictEqual(
@@ -116,7 +116,7 @@ test('a widget file opens the connector named for it', () => {
     'ui/lib/console/status_bar.dart': 'class StatusBar {}',
     'app/lib/connectors/status_bar_connector.dart': '',
   });
-  const lenses = new FrxLensProvider(root).provideCodeLenses(
+  const lenses = new FrxLensProvider().provideCodeLenses(
     doc(path.join(root, 'ui', 'lib', 'console', 'status_bar.dart'), 'class StatusBar {}'),
   );
   assert.deepStrictEqual(
@@ -130,7 +130,7 @@ test('a widget connector with one ui import opens that, whatever it is called', 
   // `add-widget -k field` writes `pin_form_field.dart` for a stem of `pin`.
   const src = "import 'package:ui/inputs/pin_form_field.dart';\nclass PinConnector {}";
   const root = repoWith({ 'ui/lib/inputs/pin_form_field.dart': '' });
-  const lenses = new FrxLensProvider(root).provideCodeLenses(
+  const lenses = new FrxLensProvider().provideCodeLenses(
     doc(path.join(root, 'app', 'lib', 'connectors', 'pin_connector.dart'), src),
   );
   assert.deepStrictEqual(
@@ -148,7 +148,7 @@ test('a widget connector whose widget cannot be told is shown no lens', () => {
     'class ThingConnector {}',
   ].join('\n');
   assert.deepStrictEqual(
-    new FrxLensProvider('/repo').provideCodeLenses(doc('/repo/app/lib/connectors/thing_connector.dart', src)),
+    new FrxLensProvider().provideCodeLenses(doc('/repo/app/lib/connectors/thing_connector.dart', src)),
     [],
   );
 });
@@ -156,7 +156,7 @@ test('a widget connector whose widget cannot be told is shown no lens', () => {
 test('a page connector is not mistaken for a widget connector', () => {
   // `_page_connector.dart` ends in `_connector.dart` too; the page rule must win.
   const src = "import 'package:ui/pages/log_in_page.dart';\nclass LogInPageConnector {}";
-  const lenses = new FrxLensProvider('/repo').provideCodeLenses(
+  const lenses = new FrxLensProvider().provideCodeLenses(
     doc('/repo/app/lib/connectors/log_in_page_connector.dart', src),
   );
   assert.ok(!lenses.some((l) => l.command!.title.includes('Open widget')));
@@ -164,7 +164,27 @@ test('a page connector is not mistaken for a widget connector', () => {
 
 test('a file of no interest gets no lenses', () => {
   assert.deepStrictEqual(
-    new FrxLensProvider('/repo').provideCodeLenses(doc('/repo/ui/lib/widgets/button.dart', '')),
+    new FrxLensProvider().provideCodeLenses(doc('/repo/ui/lib/widgets/button.dart', '')),
     [],
   );
+});
+
+test('a counterpart is looked for in the project the file is in, whichever the window\'s', () => {
+  const other = repoWith({
+    'app/lib/connectors/home_page_connector.dart': '',
+    'app/lib/connectors/chip_connector.dart': "import 'package:ui/widgets/chip.dart';",
+    'ui/lib/widgets/chip.dart': '',
+  });
+  const provider = new FrxLensProvider();
+  const opens = (rel: string, src = '') =>
+    provider
+      .provideCodeLenses(doc(path.join(other, ...rel.split('/')), src))
+      .map((l) => (l.command!.arguments as any)[0].fsPath);
+
+  assert.deepStrictEqual(opens('ui/lib/pages/home_page.dart'), [
+    path.join(other, 'app', 'lib', 'connectors', 'home_page_connector.dart'),
+  ]);
+  assert.deepStrictEqual(opens('app/lib/connectors/chip_connector.dart', "import 'package:ui/widgets/chip.dart';"), [
+    path.join(other, 'ui', 'lib', 'widgets', 'chip.dart'),
+  ]);
 });

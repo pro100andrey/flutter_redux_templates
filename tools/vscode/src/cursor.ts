@@ -24,7 +24,9 @@ export interface CursorArtifact {
 
 /**
  * Resolve the identifier under `position` in `document` to an FRX artifact, or
- * null when it is not one (or when frx / the workspace cannot be resolved).
+ * null when it is not one (or when frx / the document's project cannot be
+ * resolved). The project is the document's own, which is the one a rename of
+ * what is found runs in — not necessarily the window's.
  */
 export async function artifactAt(
   context: vscode.ExtensionContext,
@@ -33,7 +35,7 @@ export async function artifactAt(
 ): Promise<CursorArtifact | null> {
   const range = document.getWordRangeAtPosition(position, /[A-Za-z_][A-Za-z0-9_]*/);
   if (!range) return null;
-  const root = paths.findWorkspaceRoot();
+  const root = paths.projectRootFor(document.uri.fsPath);
   if (!root) return null;
   const inv = await resolve.resolveFrx(context, root);
   if (!inv) return null;

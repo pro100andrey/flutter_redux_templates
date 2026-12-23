@@ -110,7 +110,7 @@ export class ProjectSession implements Session {
       ...this.doctor.disposables,
       vscode.languages.registerCodeLensProvider(
         { language: 'dart', scheme: 'file' },
-        new FrxLensProvider(root),
+        new FrxLensProvider(),
       ),
       // F2 on a substate/page symbol → rename the whole artifact via frx rename.
       vscode.languages.registerRenameProvider(
