@@ -4,6 +4,7 @@ import '../engine/changeset.dart';
 import '../model/artifact_files.dart';
 import '../scaffold/artifact_templates.dart';
 import '../workspace/frx_workspace.dart';
+import '../workspace/material_library.dart';
 import 'writing_command.dart';
 
 /// Scaffolds a `ThemeExtension` in `ui/lib/theme/extensions/`.
@@ -31,7 +32,10 @@ class AddThemeExtensionCommand extends WritingCommand {
       changes: Changeset([
         WriteFile(
           themeExtensionFile(repo, name),
-          ArtifactTemplates.themeExtension(name),
+          ArtifactTemplates.themeExtension(
+            name,
+            material: MaterialLibrary.of(repo.uiLib.parent),
+          ),
         ),
       ]),
       header: 'ThemeExtension "${name.pascal}"',

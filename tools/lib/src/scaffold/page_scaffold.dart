@@ -1,5 +1,6 @@
 import '../model/page_artifact.dart';
 import '../util/dart_names.dart';
+import '../workspace/material_library.dart';
 import 'artifact_templates.dart';
 
 /// A typed route parameter, e.g. `(name: 'id', type: 'int')` → `/…/:id`.
@@ -21,10 +22,20 @@ typedef PageParam = ({String name, String type});
 /// path params on the route); auto_route binds `/:id` to the `id` field by
 /// name.
 class PageScaffold {
-  const PageScaffold(this.artifact, {this.params = const []});
+  const PageScaffold(
+    this.artifact, {
+    this.params = const [],
+    this.pageMaterial = MaterialLibrary.standalone,
+    this.connectorMaterial = MaterialLibrary.standalone,
+  });
 
   final PageArtifact artifact;
   final List<PageParam> params;
+
+  /// What the page, in `ui`, and the connector, in `app`, import: two packages,
+  /// each with its own pubspec.
+  final MaterialLibrary pageMaterial;
+  final MaterialLibrary connectorMaterial;
 
   /// What a param's name would sit beside: the members every widget has, and
   /// the names the two templates bind where a param is read.
@@ -56,7 +67,7 @@ class PageScaffold {
         ? "const Center(child: Text('$_title — coming soon'))"
         : "Center(child: Text('$shown'))";
     return '''
-import 'package:flutter/material.dart';
+import '${pageMaterial.uri}';
 
 // TODO(frx): flesh out the $_title page. Keep it a dumb, store-agnostic
 // widget — wire state in through ${artifact.connectorClass} (app package).
@@ -87,7 +98,7 @@ $_fields
 import 'package:async_redux/async_redux.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:business/redux/app_state.dart';
-import 'package:flutter/material.dart';
+import '${connectorMaterial.uri}';
 import '${artifact.pageImport}';
 
 @RoutePage()

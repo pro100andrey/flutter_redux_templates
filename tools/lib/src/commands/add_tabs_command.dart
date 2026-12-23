@@ -7,6 +7,7 @@ import '../routing/routes_source.dart';
 import '../scaffold/page_scaffold.dart';
 import '../scaffold/tabs_scaffold.dart';
 import '../workspace/frx_workspace.dart';
+import '../workspace/material_library.dart';
 import 'wiring.dart';
 import 'writing_command.dart';
 
@@ -65,15 +66,22 @@ class AddTabsCommand extends WritingCommand {
     _refuseRepeats(shell, tabArtifacts);
 
     // Files: a page + @RoutePage() connector per tab, plus the shell connector.
+    final pageMaterial = MaterialLibrary.of(repo.uiLib.parent);
+    final connectorMaterial = MaterialLibrary.of(repo.appLib.parent);
     final files = <String, String>{};
     for (final a in tabArtifacts) {
-      final scaffold = PageScaffold(a);
+      final scaffold = PageScaffold(
+        a,
+        pageMaterial: pageMaterial,
+        connectorMaterial: connectorMaterial,
+      );
       files[a.pageFile(source.pagesDir).path] = scaffold.page();
       files[a.connectorFile(source.connectorsDir).path] = scaffold.connector();
     }
     files[shell.connectorFile(source.connectorsDir).path] = TabsScaffold(
       shell,
       tabArtifacts,
+      material: connectorMaterial,
     ).source();
 
     final wire = source.wireTabsRoute(

@@ -16,6 +16,7 @@ import '../model/page_artifact.dart';
 import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';
 import '../workspace/locate_file.dart';
+import '../workspace/material_library.dart';
 import 'route_entry.dart';
 import 'route_results.dart';
 import 'router_ast.dart';
@@ -199,7 +200,7 @@ class RoutesSource extends FileSource {
     required String connectorImport,
     required String path,
     required bool public,
-    bool importMaterial = false,
+    MaterialLibrary? material,
   }) {
     final (source: content, :unit) = snapshotToEdit;
     final list = _routesList(unit);
@@ -250,7 +251,7 @@ class RoutesSource extends FileSource {
     // import it.
     final added = addImports(applyEdits(content, edits), [
       connectorImport,
-      if (importMaterial) _material,
+      ?material?.uri,
     ]);
 
     return RouteWireResult(
@@ -379,12 +380,14 @@ class RoutesSource extends FileSource {
     // lint, so drop it when no route path *other than the one leaving* carries
     // a `:` segment — judged on the same tree as the edits above, with the
     // removed entry (and, for a shell, its children) left out.
-    final materialImport = importNamed(imports, _material);
-    if (materialImport != null &&
-        !identical(materialImport, imp) &&
-        !anyParamPath(list, except: outermost)) {
-      edits.add(removeDirective(content, materialImport));
-      changes.add("import '$_material'");
+    if (!anyParamPath(list, except: outermost)) {
+      for (final MaterialLibrary(:uri) in MaterialLibrary.values) {
+        final materialImport = importNamed(imports, uri);
+        if (materialImport != null && !identical(materialImport, imp)) {
+          edits.add(removeDirective(content, materialImport));
+          changes.add("import '$uri'");
+        }
+      }
     }
 
     return RouteUnwireResult(
@@ -394,8 +397,6 @@ class RoutesSource extends FileSource {
       warnings: warnings,
     );
   }
-
-  static const _material = 'package:flutter/material.dart';
 
   /// Whether [route] sits under one of [others] other than itself.
   static bool _nestedIn(PageRouteNode route, List<PageRouteNode> others) {

@@ -2,6 +2,7 @@ import 'package:test/test.dart';
 import 'package:tools/src/model/page_artifact.dart';
 import 'package:tools/src/routing/routes_source.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
+import 'package:tools/src/workspace/material_library.dart';
 
 import 'support/parses.dart';
 import 'support/temp_tree.dart';
@@ -132,7 +133,7 @@ class AppRouter extends RootStackRouter {
       connectorImport: '../connectors/item_page_connector.dart',
       path: '/item/:id',
       public: false,
-      importMaterial: true,
+      material: MaterialLibrary.flutter,
     );
     final material = r.source.indexOf(
       "import 'package:flutter/material.dart';",

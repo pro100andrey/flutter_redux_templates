@@ -6,6 +6,7 @@ import '../model/widget_artifact.dart';
 import '../scaffold/widget_scaffold.dart';
 import '../util/casing.dart';
 import '../workspace/frx_workspace.dart';
+import '../workspace/material_library.dart';
 import 'writing_command.dart';
 
 /// Scaffolds a widget in the `ui` package.
@@ -53,7 +54,11 @@ class AddWidgetCommand extends WritingCommand {
     final kind = WidgetKind.values.byName(results['kind'] as String);
     final dir = _requireDir(results['dir'] as String?, kind, repo);
 
-    final scaffold = WidgetScaffold(WidgetArtifact(name, kind), dir: dir);
+    final scaffold = WidgetScaffold(
+      WidgetArtifact(name, kind),
+      dir: dir,
+      material: MaterialLibrary.of(repo.uiLib.parent),
+    );
     if (WidgetScaffold.referencedClasses(kind).contains(scaffold.className)) {
       usageException(
         'Invalid name "${name.snake}": a ${kind.name} widget is built from '

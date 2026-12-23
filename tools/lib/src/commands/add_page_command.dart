@@ -6,6 +6,7 @@ import '../model/page_artifact.dart';
 import '../routing/routes_source.dart';
 import '../scaffold/page_scaffold.dart';
 import '../workspace/frx_workspace.dart';
+import '../workspace/material_library.dart';
 import 'wiring.dart';
 import 'writing_command.dart';
 
@@ -105,13 +106,19 @@ class AddPageCommand extends WritingCommand {
           '${a.defaultPath}${params.map((p) => '/:${p.name}').join()}',
     );
 
-    final scaffold = PageScaffold(a, params: params);
+    final connectorMaterial = MaterialLibrary.of(repo.appLib.parent);
+    final scaffold = PageScaffold(
+      a,
+      params: params,
+      pageMaterial: MaterialLibrary.of(repo.uiLib.parent),
+      connectorMaterial: connectorMaterial,
+    );
     final wire = source.wirePage(
       routeType: routeType,
       connectorImport: a.connectorImport,
       path: path,
       public: public,
-      importMaterial: params.isNotEmpty,
+      material: params.isEmpty ? null : connectorMaterial,
     );
 
     final wiring = [

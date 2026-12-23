@@ -227,8 +227,7 @@ void main() {
         isFalse,
         reason:
             'scaffolders.ts declares the "${kind.dir}" row itself. Map it out '
-            'of '
-            'PACKAGES, so a fourth package cannot be offered as three.',
+            'of PACKAGES, so a fourth package cannot be offered as three.',
       );
     }
     expect(

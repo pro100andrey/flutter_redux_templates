@@ -7,6 +7,7 @@ import '../model/widget_artifact.dart';
 import '../scaffold/artifact_templates.dart';
 import '../util/casing.dart';
 import '../workspace/frx_workspace.dart';
+import '../workspace/material_library.dart';
 import 'writing_command.dart';
 
 /// Scaffolds a `StoreConnector` for a dumb widget that already exists.
@@ -37,7 +38,11 @@ class AddConnectorCommand extends WritingCommand {
       changes: Changeset([
         WriteFile(
           connectorFile(repo, typed),
-          ArtifactTemplates.connector(name, widget),
+          ArtifactTemplates.connector(
+            name,
+            widget,
+            material: MaterialLibrary.of(repo.appLib.parent),
+          ),
         ),
       ]),
       header:

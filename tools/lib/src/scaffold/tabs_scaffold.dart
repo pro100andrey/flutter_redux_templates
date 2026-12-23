@@ -1,4 +1,5 @@
 import '../model/page_artifact.dart';
+import '../workspace/material_library.dart';
 
 /// The shell page for a tab flow: a `@RoutePage()` widget hosting auto_route's
 /// `AutoTabsScaffold` with a bottom navigation bar over the tab routes.
@@ -12,10 +13,15 @@ import '../model/page_artifact.dart';
 /// [PageArtifact.routeType], and a shell that derived its own from a name
 /// typed as `BasketPage` listed a `BasketPageRoute` nothing generates.
 class TabsScaffold {
-  const TabsScaffold(this.shell, this.tabs);
+  const TabsScaffold(
+    this.shell,
+    this.tabs, {
+    this.material = MaterialLibrary.standalone,
+  });
 
   final PageArtifact shell;
   final List<PageArtifact> tabs;
+  final MaterialLibrary material;
 
   String source() {
     final routes = tabs.map((t) => '${t.routeType}()').join(', ');
@@ -28,7 +34,7 @@ class TabsScaffold {
         .join(',\n');
     return '''
 import 'package:auto_route/auto_route.dart';
-import 'package:flutter/material.dart';
+import '${material.uri}';
 
 import '../navigation/app_router.dart';
 

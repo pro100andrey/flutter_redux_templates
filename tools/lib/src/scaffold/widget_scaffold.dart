@@ -4,6 +4,7 @@ import '../ast/source_index.dart';
 import '../model/widget_artifact.dart';
 import '../util/casing.dart';
 import '../util/dart_names.dart';
+import '../workspace/material_library.dart';
 
 export '../model/widget_artifact.dart' show WidgetKind;
 
@@ -13,12 +14,18 @@ export '../model/widget_artifact.dart' show WidgetKind;
 /// — so the file `add-widget` writes and the one `remove` looks for are read
 /// off the same object.
 class WidgetScaffold {
-  const WidgetScaffold(this.artifact, {required this.dir});
+  const WidgetScaffold(
+    this.artifact, {
+    required this.dir,
+    this.material = MaterialLibrary.standalone,
+  });
 
   final WidgetArtifact artifact;
 
   /// The folder under `ui/lib/`, e.g. `inputs`.
   final String dir;
+
+  final MaterialLibrary material;
 
   WidgetKind get kind => artifact.kind;
   String get className => artifact.className;
@@ -77,7 +84,7 @@ class WidgetScaffold {
 
   String _fieldWidget() =>
       '''
-import 'package:flutter/material.dart';
+import '${material.uri}';
 
 import '${_sibling('models', 'value_changed.dart')}';
 import '${_sibling('inputs', 'input_form_field.dart')}';
@@ -99,7 +106,7 @@ class $className extends StatelessWidget {
 
   String _choiceWidget() =>
       '''
-import 'package:flutter/material.dart';
+import '${material.uri}';
 
 import '${_sibling('models', 'value_changed.dart')}';
 import '${_sibling('inputs', 'choice_form_field.dart')}';
@@ -122,7 +129,7 @@ class $className extends StatelessWidget {
 
   String _actionWidget() =>
       '''
-import 'package:flutter/material.dart';
+import '${material.uri}';
 
 import '${_sibling('buttons', 'button.dart')}';
 
@@ -149,7 +156,7 @@ class $className extends StatelessWidget {
   String _viewWidget() =>
       '''
 import 'package:equatable/equatable.dart';
-import 'package:flutter/material.dart';
+import '${material.uri}';
 
 import '${_sibling('theme', 'spacing.dart')}';
 
@@ -199,7 +206,7 @@ class $className extends StatelessWidget {
 
   String _containerWidget() =>
       '''
-import 'package:flutter/material.dart';
+import '${material.uri}';
 
 import '${_sibling('theme', 'spacing.dart')}';
 

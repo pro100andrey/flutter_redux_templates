@@ -1,5 +1,6 @@
 import '../model/widget_artifact.dart' show LocatedWidget;
 import '../util/casing.dart';
+import '../workspace/material_library.dart';
 import '../workspace/type_imports.dart';
 import 'action_mixin.dart';
 
@@ -62,7 +63,11 @@ class _Vm extends Vm {
   /// writes takes a required view-model, callback or child, and binding those
   /// to the `_Vm` is the author's. The `TODO` sits where the arguments go, so
   /// the one edit the file needs is the one it points at.
-  static String connector(Casing n, LocatedWidget widget) {
+  static String connector(
+    Casing n,
+    LocatedWidget widget, {
+    MaterialLibrary material = MaterialLibrary.standalone,
+  }) {
     final builds =
         '${widget.className}(\n'
         '      // TODO(frx): pass what ${widget.className} takes, from the _Vm.\n'
@@ -70,7 +75,7 @@ class _Vm extends Vm {
     return '''
 import 'package:async_redux/async_redux.dart';
 import 'package:business/redux/app_state.dart';
-import 'package:flutter/material.dart';
+import '${material.uri}';
 import '${widget.import}';
 
 class ${n.pascal}Connector extends StatelessWidget {
@@ -94,9 +99,10 @@ ${viewModelSeam('${n.pascal}Connector')}''';
     //
     // `WaitingAction` goes **last**, after the behaviour mixins. Dart calls one
     // `after()` — the last mixin's — and [ActionMixin.swallowsAfter] marks a
-    // mixin that overrides it without calling `super.after()`. None does today; one that did, placed after `WaitingAction`, would
-    // keep the wait barrier up for good, in a file that compiles and analyzes
-    // clean. Last is safe whether or not such a mixin is present.
+    // mixin that overrides it without calling `super.after()`. None does today;
+    // one that did, placed after `WaitingAction`, would keep the wait barrier
+    // up for good, in a file that compiles and analyzes clean. Last is safe
+    // whether or not such a mixin is present.
     //
     // Last works only because the app's `WaitingAction` chains `super` in both
     // hooks — see `business/lib/redux/common/action.dart`, and the
@@ -340,9 +346,12 @@ abstract class ${n.pascal}Service {
 ''';
 
   /// A `ThemeExtension` (in `ui/lib/theme/extensions/`), matching `AppRadii`.
-  static String themeExtension(Casing n) =>
+  static String themeExtension(
+    Casing n, {
+    MaterialLibrary material = MaterialLibrary.standalone,
+  }) =>
       '''
-import 'package:flutter/material.dart';
+import '${material.uri}';
 import 'package:theme_extensions_builder_annotation/theme_extensions_builder_annotation.dart';
 
 part '${n.snake}.g.theme.dart';
