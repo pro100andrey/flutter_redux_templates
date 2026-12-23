@@ -1,6 +1,6 @@
 // GENERATED CODE - DO NOT MODIFY BY HAND
 // coverage:ignore-file
-// ignore_for_file: type=lint
+// ignore_for_file: type=lint, type=warning, deprecated_member_use, deprecated_member_use_from_same_package
 // ignore_for_file: unused_element, deprecated_member_use, deprecated_member_use_from_same_package, use_function_type_syntax_for_parameters, unnecessary_const, avoid_init_to_null, invalid_override_different_default_values_named, prefer_expression_function_bodies, annotate_overrides, invalid_annotation_target, unnecessary_question_mark
 
 part of 'app_state.dart';
@@ -9,6 +9,7 @@ part of 'app_state.dart';
 // FreezedGenerator
 // **************************************************************************
 
+// GENERATED CODE - DO NOT MODIFY BY HAND
 // dart format off
 T _$identity<T>(T value) => value;
 /// @nodoc
@@ -25,16 +26,21 @@ $AppStateCopyWith<AppState> get copyWith => _$AppStateCopyWithImpl<AppState>(thi
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is AppState&&(identical(other.connectivity, connectivity) || other.connectivity == connectivity)&&(identical(other.login, login) || other.login == login)&&(identical(other.registration, registration) || other.registration == registration)&&(identical(other.forgotPassword, forgotPassword) || other.forgotPassword == forgotPassword)&&(identical(other.resetPassword, resetPassword) || other.resetPassword == resetPassword)&&(identical(other.session, session) || other.session == session)&&(identical(other.theme, theme) || other.theme == theme)&&(identical(other.language, language) || other.language == language)&&(identical(other.wait, wait) || other.wait == wait));
+  final _this = this as AppState;
+  return identical(this, other) || (other.runtimeType == runtimeType&&other is AppState&&(identical(other.connectivity, _this.connectivity) || other.connectivity == _this.connectivity)&&(identical(other.login, _this.login) || other.login == _this.login)&&(identical(other.registration, _this.registration) || other.registration == _this.registration)&&(identical(other.forgotPassword, _this.forgotPassword) || other.forgotPassword == _this.forgotPassword)&&(identical(other.resetPassword, _this.resetPassword) || other.resetPassword == _this.resetPassword)&&(identical(other.session, _this.session) || other.session == _this.session)&&(identical(other.theme, _this.theme) || other.theme == _this.theme)&&(identical(other.language, _this.language) || other.language == _this.language)&&(identical(other.wait, _this.wait) || other.wait == _this.wait));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,connectivity,login,registration,forgotPassword,resetPassword,session,theme,language,wait);
+int get hashCode {
+  final _this = this as AppState;
+  return Object.hash(runtimeType,_this.connectivity,_this.login,_this.registration,_this.forgotPassword,_this.resetPassword,_this.session,_this.theme,_this.language,_this.wait);
+}
 
 @override
 String toString() {
-  return 'AppState(connectivity: $connectivity, login: $login, registration: $registration, forgotPassword: $forgotPassword, resetPassword: $resetPassword, session: $session, theme: $theme, language: $language, wait: $wait)';
+  final _this = this as AppState;
+  return 'AppState(connectivity: ${_this.connectivity}, login: ${_this.login}, registration: ${_this.registration}, forgotPassword: ${_this.forgotPassword}, resetPassword: ${_this.resetPassword}, session: ${_this.session}, theme: ${_this.theme}, language: ${_this.language}, wait: ${_this.wait})';
 }
 
 
@@ -63,7 +69,7 @@ class _$AppStateCopyWithImpl<$Res>
 /// Create a copy of AppState
 /// with the given fields replaced by the non-null parameter values.
 @pragma('vm:prefer-inline') @override $Res call({Object? connectivity = null,Object? login = null,Object? registration = null,Object? forgotPassword = null,Object? resetPassword = null,Object? session = null,Object? theme = null,Object? language = null,Object? wait = null,}) {
-  return _then(_self.copyWith(
+  return _then(AppState(
 connectivity: null == connectivity ? _self.connectivity : connectivity // ignore: cast_nullable_to_non_nullable
 as ConnectivityState,login: null == login ? _self.login : login // ignore: cast_nullable_to_non_nullable
 as LoginState,registration: null == registration ? _self.registration : registration // ignore: cast_nullable_to_non_nullable
@@ -180,16 +186,18 @@ _$AppStateCopyWith<_AppState> get copyWith => __$AppStateCopyWithImpl<_AppState>
 
 @override
 bool operator ==(Object other) {
-  return identical(this, other) || (other.runtimeType == runtimeType&&other is _AppState&&(identical(other.connectivity, connectivity) || other.connectivity == connectivity)&&(identical(other.login, login) || other.login == login)&&(identical(other.registration, registration) || other.registration == registration)&&(identical(other.forgotPassword, forgotPassword) || other.forgotPassword == forgotPassword)&&(identical(other.resetPassword, resetPassword) || other.resetPassword == resetPassword)&&(identical(other.session, session) || other.session == session)&&(identical(other.theme, theme) || other.theme == theme)&&(identical(other.language, language) || other.language == language)&&(identical(other.wait, wait) || other.wait == wait));
+    return identical(this, other) || (other.runtimeType == runtimeType&&other is _AppState&&(identical(other.connectivity, connectivity) || other.connectivity == connectivity)&&(identical(other.login, login) || other.login == login)&&(identical(other.registration, registration) || other.registration == registration)&&(identical(other.forgotPassword, forgotPassword) || other.forgotPassword == forgotPassword)&&(identical(other.resetPassword, resetPassword) || other.resetPassword == resetPassword)&&(identical(other.session, session) || other.session == session)&&(identical(other.theme, theme) || other.theme == theme)&&(identical(other.language, language) || other.language == language)&&(identical(other.wait, wait) || other.wait == wait));
 }
 
 
 @override
-int get hashCode => Object.hash(runtimeType,connectivity,login,registration,forgotPassword,resetPassword,session,theme,language,wait);
+int get hashCode {
+    return Object.hash(runtimeType,connectivity,login,registration,forgotPassword,resetPassword,session,theme,language,wait);
+}
 
 @override
 String toString() {
-  return 'AppState(connectivity: $connectivity, login: $login, registration: $registration, forgotPassword: $forgotPassword, resetPassword: $resetPassword, session: $session, theme: $theme, language: $language, wait: $wait)';
+    return 'AppState(connectivity: $connectivity, login: $login, registration: $registration, forgotPassword: $forgotPassword, resetPassword: $resetPassword, session: $session, theme: $theme, language: $language, wait: $wait)';
 }
 
 
