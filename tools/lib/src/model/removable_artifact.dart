@@ -1,5 +1,7 @@
 import 'dart:io';
 
+import 'package:path/path.dart' as p;
+
 import '../util/casing.dart';
 import '../workspace/frx_workspace.dart';
 import 'artifact_files.dart';
@@ -48,10 +50,7 @@ enum RemovableKind {
   connector,
 
   /// `business/lib/redux/services/<snake>/` — the service and its dispatcher.
-  service;
-
-  /// The spelling `--kind` takes.
-  String get flag => name;
+  service,
 }
 
 /// A located artifact: what would be deleted, and what the user should know.
@@ -119,8 +118,14 @@ final class Blocked extends RemovableLookup {
 }
 
 /// Nothing of that kind carries the name.
+///
+/// [reason] says where the resolver looked — the same stems and files, not the
+/// name re-derived. A bare "not found" leaves the user unable to tell a typo
+/// from a wrong `--kind`.
 final class Missing extends RemovableLookup {
-  const Missing();
+  const Missing(this.reason);
+
+  final String reason;
 }
 
 /// Resolves a name plus a [RemovableKind] to the files that make it up.
@@ -162,7 +167,11 @@ class RemovableResolver {
     }
 
     if (hits.isEmpty) {
-      return const Missing();
+      return Missing(
+        'No action "${name.pascal}" under '
+        '${state == null ? 'any substate' : 'substate "$state"'} '
+        '(looked for $snake.dart in redux/*/actions/).',
+      );
     }
 
     if (hits.length > 1) {
@@ -193,7 +202,10 @@ class RemovableResolver {
   RemovableLookup _model(Casing name) {
     final source = File(modelFile(repo, name));
     if (!source.existsSync()) {
-      return const Missing();
+      return Missing(
+        'No model or enum "${name.pascal}" — '
+        '${repo.rel(source.path)} does not exist.',
+      );
     }
 
     // The generated siblings go with it. Left behind they are the worse half of
@@ -231,7 +243,10 @@ class RemovableResolver {
     final hits = locateWidget(repo, name);
 
     if (hits.isEmpty) {
-      return const Missing();
+      return Missing(
+        'No widget "${name.pascal}" — no ${name.snake}.dart in any ui/lib '
+        'widget folder.',
+      );
     }
 
     if (hits.length > 1) {
@@ -285,7 +300,10 @@ class RemovableResolver {
     final snake = '${ArtifactName.connectorStem(name).snake}_connector';
     final file = File(connectorFile(repo, name));
     if (!file.existsSync()) {
-      return const Missing();
+      return Missing(
+        'No connector "${name.pascal}" — '
+        '${repo.rel(file.path)} does not exist.',
+      );
     }
 
     // A page's connector is half of the page, not a connector of its own:
@@ -327,7 +345,10 @@ class RemovableResolver {
     final stem = ArtifactName.serviceStem(name);
     final dir = serviceDir(repo, name);
     if (!dir.existsSync()) {
-      return const Missing();
+      return Missing(
+        'No service "${name.pascal}" — '
+        '${repo.rel(dir.path)}${p.separator} does not exist.',
+      );
     }
 
     final held =

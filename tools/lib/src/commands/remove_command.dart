@@ -183,15 +183,17 @@ class RemoveCommand extends WritingCommand with SelectorRemoval, FieldRemoval {
     Missing() => null,
   };
 
-  /// [_lookUp] for a kind `--kind` named, where a miss is the answer.
+  /// [_lookUp] for a kind `--kind` named, where a miss is the refusal.
   RemovableArtifact _required(
     RemovableResolver onDisk,
     RemovableKind files,
     Casing name,
     String? state,
-  ) =>
-      _lookUp(onDisk, files, name, state) ??
-      refuse(notFound(onDisk.repo, files, name, state));
+  ) => switch (onDisk.resolve(files, name, state: state)) {
+    Found(:final artifact) => artifact,
+    Blocked(:final reason) => throw AmbiguousName(reason),
+    Missing(:final reason) => refuse(reason),
+  };
 
   /// The one kind [name] is, when `--kind` does not say — with the artifact
   /// already found, for a file set.
