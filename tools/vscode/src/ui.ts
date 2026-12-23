@@ -94,6 +94,79 @@ export async function askName(title: string, placeHolder: string): Promise<strin
   return value === undefined ? undefined : value.trim();
 }
 
+/** What [askNameAndKind] asks. */
+export interface NameAndKind<K extends vscode.QuickPickItem> {
+  title: string;
+  /** An example name, shown while nothing is typed. */
+  placeHolder: string;
+  /** What Enter makes of the name — the first of them, unless another is chosen. */
+  kinds: readonly K[];
+  /** Rows that change the question instead of answering it, so they need no name. */
+  more?: readonly K[];
+  /** The name typed so far, when the question is asked again after one of [more]. */
+  name?: string;
+}
+
+/**
+ * A name and what to make under it, in one window: type, press Enter.
+ *
+ * Asked apart — a box for the name, then a list for the kind — the commonest
+ * answer cost a window it added nothing to. The kinds stand under the name as
+ * it is typed, so the first is one Enter away and another one arrow more.
+ *
+ * Returns the trimmed name and the row chosen, or undefined when cancelled. The
+ * name is valid by [nameError] unless the row is one of [NameAndKind.more].
+ */
+export function askNameAndKind<K extends vscode.QuickPickItem>(
+  ask: NameAndKind<K>,
+): Promise<{ name: string; row: K } | undefined> {
+  // Whatever is typed is the name, not a filter over the rows.
+  const shown = (rows: readonly K[]): K[] => rows.map((r) => ({ ...r, alwaysShow: true }));
+  const kinds = shown(ask.kinds);
+  const more = shown(ask.more ?? []);
+  const line = { label: '', kind: vscode.QuickPickItemKind.Separator } as K;
+  const rows = more.length ? [...kinds, line, ...more] : kinds;
+
+  return new Promise((resolve) => {
+    const qp = vscode.window.createQuickPick<K>();
+    qp.title = `FRX — ${ask.title}`;
+    qp.placeholder = `Name, any casing — ${ask.placeHolder}`;
+    qp.ignoreFocusOut = true;
+    qp.items = rows;
+
+    // A name that cannot be used says so in place of the rows it could make.
+    // Assigned only when that changes: new items put the choice back on the
+    // first row, and would do it on every letter.
+    let refused: string | undefined;
+    const check = (value: string): void => {
+      const error = value.trim() ? nameError(value) : undefined;
+      if (error === refused) return;
+      refused = error;
+      qp.items = error ? [{ label: `$(error) ${error}`, alwaysShow: true } as K] : rows;
+    };
+    qp.onDidChangeValue(check);
+
+    let answer: { name: string; row: K } | undefined;
+    qp.onDidAccept(() => {
+      const row = qp.selectedItems[0];
+      if (!row || refused !== undefined) return;
+      const name = qp.value.trim();
+      if (!name && !more.includes(row)) {
+        qp.placeholder = `Type a name first — ${ask.placeHolder}`;
+        return;
+      }
+      answer = { name, row };
+      qp.hide();
+    });
+    qp.onDidHide(() => {
+      qp.dispose();
+      resolve(answer);
+    });
+    qp.value = ask.name ?? '';
+    qp.show();
+  });
+}
+
 /** The substates a picker offers: those with a folder, which excludes async_redux's `wait`. */
 function substatesOf(graph: AppGraph | null): GraphNode[] {
   return graph?.nodes.filter((n) => n.kind === 'substate' && n.file) ?? [];

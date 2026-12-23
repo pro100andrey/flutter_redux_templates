@@ -275,7 +275,10 @@ export const vscode: VscodeStub = {
   ThemeColor: class {},
   // Keeps its id, so a test can assert which icon a row chose.
   ThemeIcon: class {
-    constructor(public id?: string) {}
+    constructor(
+      public id?: string,
+      public color?: any,
+    ) {}
   },
   // A working emitter: the session's graph tells the tree and the Map when it
   // changes, and a stub that swallowed `fire` would pass a test of a listener
@@ -298,7 +301,7 @@ export const vscode: VscodeStub = {
   TreeItem: class {
     constructor(
       public label?: any,
-      public collapsibleState?: number,
+      public collapsibleState: number = 0,
     ) {}
   },
   TreeItemCollapsibleState: { None: 0, Collapsed: 1, Expanded: 2 },
@@ -366,6 +369,18 @@ export function contextKey(key: string): unknown {
     (c) => c.id === 'setContext' && c.args[0] === key,
   );
   return calls.length ? calls[calls.length - 1].args[1] : undefined;
+}
+
+/** An extension context as far as the code under test reads one: what it remembers, kept in `kept`. */
+export function fakeContext(kept: Record<string, unknown> = {}): any {
+  return {
+    subscriptions: [],
+    extensionUri: vscode.Uri.file('/ext'),
+    workspaceState: {
+      get: (key: string, d?: unknown) => kept[key] ?? d,
+      update: async (key: string, value: unknown) => void (kept[key] = value),
+    },
+  };
 }
 
 /** What `stub` replaced, newest last, so it can be put back in reverse. */

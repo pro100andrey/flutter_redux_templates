@@ -297,3 +297,53 @@ test('reasonLines: any other failure keeps its lines, last the most telling', ()
   assert.deepStrictEqual(feedback.reasonLines({ code: 70, stdout: 'only stdout\n', stderr: '' }), ['only stdout']);
   assert.deepStrictEqual(feedback.reasonLines({ code: 1, stdout: '', stderr: '' }), []);
 });
+
+const KINDS = [{ label: 'sync' }, { label: 'async' }];
+const ask = (more?: { label: string }[], name?: string) =>
+  ui.askNameAndKind({ title: 'Add Action', placeHolder: 'fetchProfile', kinds: KINDS, more, name });
+
+test('askNameAndKind: a name and Enter answer both questions', async () => {
+  vscode._driveQuickPick = (qp: any) => {
+    qp.value = '  fetchProfile ';
+    qp.selectedItems = [qp.items[0]];
+    qp.accept();
+  };
+  const asked = await ask();
+  assert.deepStrictEqual([asked?.name, asked?.row.label], ['fetchProfile', 'sync'], 'the first kind is the default');
+  assert.ok(
+    vscode._lastCreatedQuickPick.items.every((r: any) => r.alwaysShow),
+    'what is typed is the name, not a filter over the kinds',
+  );
+});
+
+test('askNameAndKind: a name that cannot be used keeps the window, and says why', async () => {
+  const shown: string[][] = [];
+  vscode._driveQuickPick = (qp: any) => {
+    const press = () => {
+      qp.selectedItems = [qp.items[0]];
+      qp.accept();
+      shown.push(qp.items.map((r: any) => r.label));
+    };
+    press(); // nothing typed yet
+    qp.value = '--force';
+    press();
+    qp.value = 'fetchProfile';
+    press();
+  };
+  assert.strictEqual((await ask())?.name, 'fetchProfile');
+  assert.deepStrictEqual(shown[0], ['sync', 'async'], 'an empty name is not an answer');
+  assert.strictEqual(shown[1].length, 1);
+  assert.match(shown[1][0], /^\$\(error\) /);
+  assert.deepStrictEqual(shown[2], ['sync', 'async'], 'and the kinds are back once the name is good');
+});
+
+test('askNameAndKind: a row that changes the question needs no name, and keeps what was typed', async () => {
+  vscode._driveQuickPick = (qp: any) => {
+    qp.selectedItems = [qp.items.at(-1)];
+    qp.accept();
+  };
+  const asked = await ask([{ label: 'With mixins…' }], 'fetch');
+  assert.deepStrictEqual([asked?.name, asked?.row.label], ['fetch', 'With mixins…']);
+  vscode._driveQuickPick = (qp: any) => qp.hide();
+  assert.strictEqual(await ask(), undefined, 'Escape cancels');
+});

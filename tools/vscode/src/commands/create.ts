@@ -8,6 +8,7 @@ import * as vscode from 'vscode';
 import { KINDS, LAYOUT, type Kind } from '../generated/contract';
 
 import type { App } from '../app';
+import { substateOfActiveFile } from '../cursor';
 import * as project from '../project';
 import { create } from '../scaffold';
 import * as ui from '../ui';
@@ -49,19 +50,21 @@ function picks<K extends string>(
 }
 
 
-export async function addSubstate(app: App): Promise<void> {
-  const target = await project.resolveTarget(app.context);
+/**
+ * Add a substate. `root` is the project of the tree row it was asked from, for
+ * this and every command below — not the active editor's project.
+ */
+export async function addSubstate(app: App, root?: string): Promise<void> {
+  const target = await project.resolveTarget(app.context, root);
   if (!target) return;
 
-  const name = await ui.askName('Add Substate', 'myProfile');
-  if (name === undefined) return;
-
-  const kind = await ui.pickOne(
-    `Kind for "${name}"`,
-    'Substate flavour',
-    picks(KINDS.substate, SUBSTATE_BLURBS),
-  );
-  if (kind === undefined) return;
+  const asked = await ui.askNameAndKind({
+    title: 'Add Substate',
+    placeHolder: 'myProfile',
+    kinds: picks(KINDS.substate, SUBSTATE_BLURBS),
+  });
+  if (!asked) return;
+  const { name, row: kind } = asked;
 
   await create({
     app,
@@ -75,18 +78,20 @@ export async function addSubstate(app: App): Promise<void> {
   });
 }
 
-export async function addPage(app: App): Promise<void> {
-  const target = await project.resolveTarget(app.context);
+export async function addPage(app: App, root?: string): Promise<void> {
+  const target = await project.resolveTarget(app.context, root);
   if (!target) return;
 
-  const name = await ui.askName('Add Page', 'myProfile');
-  if (name === undefined) return;
-
-  const access = await ui.pickOne(`Access for "${name}"`, 'Route access', [
-    { label: 'Protected', description: 'Requires a session (default)' },
-    { label: 'Public', description: 'Reachable while logged out — added to the auth guard' },
-  ]);
-  if (access === undefined) return;
+  const asked = await ui.askNameAndKind({
+    title: 'Add Page',
+    placeHolder: 'myProfile',
+    kinds: [
+      { label: 'Protected', description: 'Requires a session' },
+      { label: 'Public', description: 'Reachable while logged out — added to the auth guard' },
+    ],
+  });
+  if (!asked) return;
+  const { name, row: access } = asked;
 
   await create({
     app,
@@ -106,13 +111,14 @@ export async function addPage(app: App): Promise<void> {
  *
  * Both pages must already be registered — `add-nav` refuses an unregistered
  * destination because auto_route generates no route class to push — so both
- * sides are picked from the app's graph rather than typed.
+ * sides are picked from the app's graph rather than typed. `page` (from a
+ * screen's tree row) skips the first.
  */
-export async function addNav(app: App): Promise<void> {
-  const target = await project.resolveTarget(app.context);
+export async function addNav(app: App, page?: string, root?: string): Promise<void> {
+  const target = await project.resolveTarget(app.context, root);
   if (!target) return;
   const graph = await app.graph(target);
-  const from = await ui.pickPage(graph, 'Navigate from', 'nothing to navigate between');
+  const from = page ?? (await ui.pickPage(graph, 'Navigate from', 'nothing to navigate between'));
   if (from === undefined) return;
   const to = await ui.pickPage(graph, `Navigate from "${from}" to`, 'nothing to navigate to');
   if (to === undefined) return;
@@ -138,48 +144,72 @@ export async function addNav(app: App): Promise<void> {
   );
 }
 
+/** The kind of action last made here, offered first the next time. */
+const LAST_ACTION_KIND = 'frx.lastActionKind';
+
+const ANOTHER_SUBSTATE = '$(database) Another substate…';
+const WITH_MIXINS = '$(extensions) With mixins…';
+
 /**
- * Add a ReduxAction into a substate: name + substate + kind. `presetState`
- * (from a tree substate item) skips the substate prompt; `root`, the row's
- * project, is where it is added — not the active editor's project.
+ * Add a ReduxAction into a substate, in one window: its name, and the kind it
+ * is — the one made last time first, so the usual action is a name and Enter.
+ *
+ * The substate is the one asked about: `presetState`, from a tree row or a
+ * lens; the one whose file is being edited; and only failing both, picked. It
+ * is in the title, with a row under the kinds to change it. The async_redux
+ * mixins are such a row too — most actions take none, and a step for them was
+ * paid by every action.
  */
 export async function addAction(app: App, presetState?: string, root?: string): Promise<void> {
   const target = await project.resolveTarget(app.context, root);
   if (!target) return;
   const { inv, targetDir } = target;
 
-  const name = await ui.askName('Add Action', 'fetchProfile');
-  if (name === undefined) return;
+  const graph = await app.graph(target);
+  const pickState = () => ui.pickSubstate(graph, 'Action — substate');
+  let state = presetState ?? substateOfActiveFile(graph, targetDir) ?? (await pickState());
+  if (state === undefined) return;
 
-  let state = presetState;
-  if (!state) {
-    state = await ui.pickSubstate(await app.graph(target), 'Action — substate');
-    if (state === undefined) return;
+  const last = app.context.workspaceState.get<string>(LAST_ACTION_KIND);
+  const kinds = picks(KINDS.action, ACTION_BLURBS)
+    .map((k) => (k.label === last ? { ...k, description: `${k.description} · last used` } : k))
+    .sort((a, b) => Number(b.label === last) - Number(a.label === last));
+
+  let name = '';
+  let mixins: string[] = [];
+  let kind: string | undefined;
+  while (kind === undefined) {
+    const asked = await ui.askNameAndKind({
+      title: `Add Action to ${state}${mixins.length ? ` with ${mixins.join(', ')}` : ''}`,
+      placeHolder: 'fetchProfile',
+      name,
+      kinds,
+      more: [
+        { label: ANOTHER_SUBSTATE, description: `now ${state}` },
+        { label: WITH_MIXINS, description: mixins.join(', ') || 'retry, debounce, check internet and the like' },
+      ],
+    });
+    if (!asked) return;
+    name = asked.name;
+    // Backing out of either list leaves the action as it was, and its window open.
+    if (asked.row.label === ANOTHER_SUBSTATE) state = (await pickState()) ?? state;
+    // Narrowed as you pick: the CLI owns the catalogue and the exclusion rule.
+    else if (asked.row.label === WITH_MIXINS) mixins = (await ui.pickMixins(inv, targetDir, 'FRX — Mixins')) ?? mixins;
+    else kind = asked.row.label;
   }
-
-  const kind = await ui.pickOne(
-    `Action kind for "${name}"`,
-    'Body shape',
-    picks(KINDS.action, ACTION_BLURBS),
-  );
-  if (kind === undefined) return;
-
-  // Optional async_redux behaviour mixins, narrowed as you pick — the CLI
-  // owns both the catalogue and the exclusion rule.
-  const mixins = await ui.pickMixins(inv, targetDir, `FRX — Mixins for "${name}" (optional)`);
-  if (mixins === undefined) return;
+  await app.context.workspaceState.update(LAST_ACTION_KIND, kind);
 
   await create({
     app,
     target,
     args: [
-      'add-action', name, '--state', state.trim(), '--kind', kind.label,
+      'add-action', name, '--state', state, '--kind', kind,
       ...mixins.flatMap((m) => ['--mixin', m]),
     ],
     title: `FRX: action ${name}…`,
     overwrite: { prompt: `Action "${name}" already exists. Overwrite?`, subject: name },
     open: '_action.dart',
-    did: `created action ${name}`,
+    did: `created action ${name} in ${state}`,
   });
 }
 
@@ -254,12 +284,12 @@ export async function addField(app: App, presetState?: string, root?: string): P
   });
 }
 
-/** Add a computed getter to a substate's Select<Pascal> selector. */
-export async function addSelector(app: App): Promise<void> {
-  const target = await project.resolveTarget(app.context);
+/** Add a computed getter to a substate's Select<Pascal> selector. `presetState` and `root` as for [addAction]. */
+export async function addSelector(app: App, presetState?: string, root?: string): Promise<void> {
+  const target = await project.resolveTarget(app.context, root);
   if (!target) return;
 
-  const state = await ui.pickSubstate(await app.graph(target), 'Add selector — substate');
+  const state = presetState ?? (await ui.pickSubstate(await app.graph(target), 'Add selector — substate'));
   if (state === undefined) return;
 
   const name = await ui.askName(`Add selector to "${state}"`, 'isValid');
