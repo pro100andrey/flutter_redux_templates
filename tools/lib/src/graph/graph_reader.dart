@@ -14,6 +14,7 @@ import '../model/placement.dart';
 import '../model/substate_artifact.dart';
 import '../redux/app_state_source.dart';
 import '../redux/state_source.dart';
+import '../util/text_search.dart';
 import '../workspace/frx_workspace.dart';
 import 'graph_builder.dart';
 import 'graph_model.dart';
@@ -428,7 +429,7 @@ class _GraphRead {
   // file under business/lib is rejected without being parsed.
   void _addPersistor() {
     for (final file in sourceIndex.filesUnder(workspace.businessLib)) {
-      final unit = sourceIndex.unitIf(file, (s) => s.contains('Persistor'));
+      final unit = sourceIndex.unitIf(file, (s) => holdsWord(s, 'Persistor'));
       if (unit == null) {
         continue;
       }

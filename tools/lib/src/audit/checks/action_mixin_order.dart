@@ -2,6 +2,7 @@ import '../../ast/mixin_chain_reader.dart';
 import '../../ast/positions.dart';
 import '../../ast/source_index.dart';
 import '../../scaffold/artifact_templates.dart';
+import '../../util/text_search.dart';
 import '../../workspace/frx_workspace.dart';
 import '../finding.dart';
 
@@ -72,7 +73,7 @@ void checkActionMixinOrder(FrxWorkspace repo, List<Finding> into) {
 
   for (final file in sourceIndex.filesUnder(repo.businessLib)) {
     final source = sourceIndex.sourceOf(file);
-    if (!names.any(source.contains)) {
+    if (!names.any((name) => holdsWord(source, name))) {
       continue;
     }
 

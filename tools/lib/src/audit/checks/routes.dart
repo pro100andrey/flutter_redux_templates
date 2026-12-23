@@ -6,6 +6,7 @@ import '../../ast/source_index.dart';
 import '../../model/page_artifact.dart';
 import '../../routing/routes_source.dart';
 import '../../util/refusal.dart';
+import '../../util/text_search.dart';
 import '../../workspace/frx_workspace.dart';
 import '../finding.dart';
 
@@ -56,7 +57,7 @@ void checkRoutesAndConnectors(FrxWorkspace repo, List<Finding> into) {
     // decides, so this check and the placement rules cannot come to differ.
     final unit = sourceIndex.unitIf(
       f,
-      (s) => s.contains('@${PageArtifact.routePageAnnotation}'),
+      (s) => holdsWord(s, '@${PageArtifact.routePageAnnotation}'),
     );
     if (unit == null || !PageArtifact.carriesRoutePage(unit)) {
       continue;

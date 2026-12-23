@@ -9,6 +9,7 @@ import '../ast/source_index.dart';
 import '../ast/workspace_uri.dart';
 import '../redux/app_state_source.dart';
 import '../util/refusal.dart';
+import '../util/text_search.dart';
 import '../workspace/frx_workspace.dart';
 import 'action_index.dart';
 import 'action_reader.dart';
@@ -467,7 +468,7 @@ class FlowReader {
   List<ExportDirective> _exportsOf(File file) =>
       _scoped.exports[sourceIndex.keyOf(file.path)] ??= [
         ...?sourceIndex
-            .unitIf(file, (s) => s.contains('export'))
+            .unitIf(file, (s) => holdsWord(s, 'export'))
             ?.directives
             .whereType<ExportDirective>(),
       ];

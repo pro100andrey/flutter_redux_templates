@@ -3,6 +3,7 @@ import 'dart:io';
 
 import '../../ast/positions.dart';
 import '../../ast/source_index.dart';
+import '../../util/text_search.dart';
 import '../../workspace/frx_workspace.dart';
 import '../finding.dart';
 import '../text_bytes.dart';
@@ -74,7 +75,7 @@ void checkSourceText(FrxWorkspace repo, List<Finding> into) {
       // this check reports, and doing it by accident is how it reached the
       // repository to begin with — three times now, counting the two while
       // this module was being written. The guard catches it every time.
-      final at = source.indexOf('\u0000');
+      final at = indexOfWord(source, '\u0000');
       if (at < 0) {
         continue;
       }

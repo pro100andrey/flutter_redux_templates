@@ -2,6 +2,7 @@ import '../../ast/positions.dart';
 import '../../ast/reducer_awaits.dart';
 import '../../ast/source_index.dart';
 import '../../model/placement.dart';
+import '../../util/text_search.dart';
 import '../../workspace/frx_workspace.dart';
 import '../finding.dart';
 import 'placement.dart';
@@ -25,9 +26,9 @@ void checkReducerAwaits(FrxWorkspace repo, List<Finding> into) {
       final unit = sourceIndex.unitIf(
         file,
         (source) =>
-            source.contains('async') &&
-            (source.contains('Future<AppState') ||
-                source.contains('FutureOr<AppState')),
+            holdsWord(source, 'async') &&
+            (holdsWord(source, 'Future<AppState') ||
+                holdsWord(source, 'FutureOr<AppState')),
       );
       if (unit == null) {
         continue;

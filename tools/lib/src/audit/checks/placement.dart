@@ -2,6 +2,7 @@ import '../../ast/positions.dart';
 import '../../ast/source_index.dart';
 import '../../ast/vm_reader.dart';
 import '../../model/placement.dart';
+import '../../util/text_search.dart';
 import '../../workspace/frx_workspace.dart';
 import '../finding.dart';
 
@@ -71,7 +72,7 @@ void checkViewModels(FrxWorkspace repo, List<Finding> into) {
       // whether to look, never what to report. A file with neither shape cannot
       // hold a view-model that states an equality.
       final source = sourceIndex.sourceOf(file);
-      if (!source.contains('equals:') && !source.contains('get props')) {
+      if (!holdsWord(source, 'equals:') && !holdsWord(source, 'get props')) {
         continue;
       }
 
