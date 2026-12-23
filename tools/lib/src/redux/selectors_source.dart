@@ -7,6 +7,7 @@ import '../ast/ast_edit.dart';
 import '../ast/declarations.dart';
 import '../ast/directives.dart';
 import '../ast/file_source.dart';
+import '../ast/import_edits.dart';
 import '../ast/import_supply.dart';
 import '../model/selector_shape.dart';
 import '../util/doc_comment.dart';

@@ -7,6 +7,7 @@ import '../ast/ast_edit.dart';
 import '../ast/construction.dart';
 import '../ast/declarations.dart';
 import '../ast/function_bodies.dart';
+import '../ast/import_edits.dart';
 import '../ast/source_index.dart';
 import '../util/refusal.dart';
 

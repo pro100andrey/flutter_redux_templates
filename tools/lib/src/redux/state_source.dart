@@ -3,6 +3,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import '../ast/ast_edit.dart';
 import '../ast/declarations.dart';
 import '../ast/file_source.dart';
+import '../ast/import_edits.dart';
 import '../util/doc_comment.dart';
 import '../util/identifier_text.dart';
 import '../util/refusal.dart';

@@ -44,6 +44,7 @@ import 'package:path/path.dart' as p;
 
 import 'ast_edit.dart';
 import 'directives.dart';
+import 'import_edits.dart';
 import 'library_resolver.dart';
 import 'source_index.dart';
 

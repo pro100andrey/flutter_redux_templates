@@ -8,6 +8,7 @@ import '../ast/construction.dart';
 import '../ast/declarations.dart';
 import '../ast/directives.dart';
 import '../ast/file_source.dart';
+import '../ast/import_edits.dart';
 import '../ast/workspace_uri.dart';
 import '../util/refusal.dart';
 import '../workspace/frx_workspace.dart';

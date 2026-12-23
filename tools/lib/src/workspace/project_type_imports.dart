@@ -3,7 +3,7 @@ import 'dart:io';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
-import '../ast/ast_edit.dart';
+import '../ast/import_edits.dart';
 import '../ast/source_index.dart';
 import 'frx_workspace.dart';
 import 'importable_package.dart';

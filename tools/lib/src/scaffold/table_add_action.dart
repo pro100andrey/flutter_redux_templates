@@ -1,4 +1,4 @@
-import '../ast/ast_edit.dart';
+import '../ast/import_edits.dart';
 import '../redux/selector_accessors.dart' show typeArgumentsOf;
 
 /// The `Add<Pascal>Action` a table substate is scaffolded with, retyped to

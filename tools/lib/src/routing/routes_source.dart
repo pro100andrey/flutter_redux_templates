@@ -9,6 +9,7 @@ import '../ast/declarations.dart';
 import '../ast/directives.dart';
 import '../ast/file_source.dart';
 import '../ast/function_bodies.dart';
+import '../ast/import_edits.dart';
 import '../ast/source_index.dart';
 import '../ast/workspace_uri.dart';
 import '../model/page_artifact.dart';
