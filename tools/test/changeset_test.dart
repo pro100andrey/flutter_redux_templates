@@ -2,8 +2,8 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
+import 'package:tools/src/engine/apply.dart';
 import 'package:tools/src/engine/changeset.dart';
-import 'package:tools/src/engine/write_path.dart';
 
 /// The planned-edits value every mutating command hands to [apply], and the
 /// properties the nine hand-rolled write paths each had to get right alone.

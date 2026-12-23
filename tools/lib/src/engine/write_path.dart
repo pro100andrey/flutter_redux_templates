@@ -4,21 +4,19 @@
 /// What happens *after* a [Changeset] exists, which is this layer's business.
 /// `WritingCommand` is the one caller of [runChangeset]: it hands over the
 /// [WritePlan] its command built and the [WriteOptions] its command line asked
-/// for, and nothing here reads a flag by name. `batch`, `create` and the
-/// audit's repairs reach [apply] and [settle] directly: none of them has a plan
-/// of its own to print.
+/// for, and nothing here reads a flag by name.
 library;
 
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
-import 'package:yaml/yaml.dart';
 
 import '../util/console.dart';
 import '../util/exit_codes.dart';
-import '../workspace/pubspec.dart';
+import 'apply.dart';
 import 'build_step.dart';
 import 'changeset.dart';
+import 'transaction.dart';
 import 'write_report.dart';
 
 /// The line that says a refusal was a collision, and nothing else.
@@ -30,15 +28,6 @@ import 'write_report.dart';
 /// said only where `--force` is the remedy, and it travels into the generated
 /// `contract.ts` so the editor keys on the CLI's own words rather than a copy.
 const kOverwriteHint = 'Use --force to overwrite.';
-
-/// Brings a derived artifact up to date once a write has landed — the
-/// `docs/flows` export is the one there is.
-///
-/// Handed in by the caller rather than called from here: what the export is,
-/// and how it is read out of the wiring, belong to the tiers above the one that
-/// applies a changeset. [report] off is a `--json` run, whose stdout is the one
-/// object a consumer parses, so whatever it says goes to stderr.
-typedef Refresh = void Function({required bool report});
 
 /// Builds the build_runner step from what was actually written.
 ///
@@ -331,7 +320,7 @@ Future<int> runChangeset(
     return 0;
   }
 
-  final transaction = _commit(changes);
+  final transaction = commit(changes);
   final outcome = await settle(
     transaction,
     format: options.format,
@@ -386,317 +375,4 @@ void printWarnings(List<String> warnings) {
     console.out.writeln('⚠ $w');
   }
   console.out.writeln();
-}
-
-/// The outcome of [apply], so a caller can report without re-deriving it.
-typedef Applied = ({List<String> written, List<String> removed});
-
-/// A changeset that did not apply — thrown by [apply] *after* it has put the
-/// tree back.
-///
-/// So a caller has nothing to clean up and one thing to report. The tree is
-/// either wholly changed or wholly untouched, and [restoreErrors] is the single
-/// exception: a rollback step that itself failed is the one case where neither
-/// is true, so it is named rather than swallowed.
-class ApplyFailure implements Exception {
-  ApplyFailure(this.cause, this.stackTrace, {this.restoreErrors = const []});
-
-  /// What went wrong while applying — normally a [FileSystemException].
-  final Object cause;
-
-  final StackTrace stackTrace;
-
-  /// Rollback steps that failed, already formatted for a reader. Empty in the
-  /// ordinary case, which is what makes the tree's state knowable.
-  final List<String> restoreErrors;
-
-  /// Whether the tree was fully restored.
-  bool get rolledBack => restoreErrors.isEmpty;
-
-  String get message => rolledBack
-      ? 'could not apply the change — nothing was written: $cause'
-      : 'could not apply the change, and the rollback did not fully '
-            'succeed: $cause\n'
-            '${restoreErrors.map((e) => '  ! $e').join('\n')}';
-
-  @override
-  String toString() => message;
-}
-
-/// Carries out [plan]: delete, move, write, then format and [refresh] what is
-/// derived from the sources.
-///
-/// [format] and [refresh] are the two cross-cutting steps every mutating
-/// command owed and not all of them paid. A caller with a workspace in hand
-/// passes the refresh unconditionally — it is a silent no-op when the repo has
-/// not opted in, and idempotent when nothing changed, so the alternative (each
-/// command deciding whether its edit could have moved a route) is the
-/// arrangement that let add and remove disagree.
-///
-/// **Applies completely or not at all.** Wiring a navigation hop is five edits
-/// across two packages, four of which alone leave code that does not compile,
-/// so a partial application is this engine's defining risk rather than a corner
-/// case. Every step records how to undo itself in the transaction's journal
-/// first; a failure unwinds that journal and throws [ApplyFailure], leaving a
-/// failed write indistinguishable from a write never attempted.
-///
-/// **The transaction covers the filesystem changeset only.** [formatFiles], the
-/// refresh and (in the caller) codegen run afterwards and roll nothing back —
-/// undoing a correct edit because a formatter failed is the worse outcome.
-/// They report their own failures instead.
-///
-/// **A transaction in effect widens the boundary rather than nesting one.**
-/// When [currentTransaction] is set, the changeset is staged into it: the post
-/// steps are the owner's to run once at the end, and a failure unwinds *the
-/// whole transaction* rather than this one changeset. See [WriteTransaction].
-///
-/// [report] off is a `--json` run: what the post steps have to say goes to
-/// stderr, and stdout stays the one object the consumer parses.
-Future<Applied> apply(
-  Changeset plan, {
-  required bool format,
-  Refresh? refresh,
-  bool report = true,
-}) async {
-  if (currentTransaction case final joined?) {
-    final before = joined.written.length;
-    final removedBefore = joined.removed.length;
-    // No catch: the batch owns the unwind, and swallowing the failure here
-    // would leave it with a half-applied transaction it was told nothing about.
-    joined.stage(plan);
-    return (
-      written: joined.written.sublist(before),
-      removed: joined.removed.sublist(removedBefore),
-    );
-  }
-
-  final transaction = _commit(plan);
-  await settle(
-    transaction,
-    format: format,
-    refresh: refresh,
-    report: report,
-  );
-
-  return (written: transaction.written, removed: transaction.removed);
-}
-
-/// [plan] carried out in a transaction of its own: the tree wholly changed,
-/// or put back and an [ApplyFailure] thrown.
-WriteTransaction _commit(Changeset plan) {
-  final transaction = WriteTransaction();
-  try {
-    transaction.stage(plan);
-  } on Object catch (error, stack) {
-    throw ApplyFailure(error, stack, restoreErrors: transaction.rollback());
-  }
-  return transaction;
-}
-
-/// What the codegen after a write came to: the report its result carries,
-/// and the exit code the run ends on.
-typedef BuildOutcome = ({BuildReport build, int code});
-
-/// Everything owed once a transaction's writes have landed, whoever committed
-/// them, in the one order that is safe: format what changed, [refresh] what
-/// derives from it, let the commands finish what they still owed
-/// ([afterApply] — `rename` prunes the folders its moves emptied), say
-/// [beforeBuild], and then the [builds].
-///
-/// One sequence for both committers. [apply] and the single-command tail
-/// commit one changeset; `batch` stages every intent and commits at the end.
-/// When each ordered the steps after this one itself, the after-steps and the
-/// codegen were two copies of one order kept in step by nobody — and the two
-/// asked "inside a transaction?" two different ways. The after-steps come
-/// before the build because a build reads the tree they tidy; the build comes
-/// last because it rolls nothing back and reports on everything before it.
-///
-/// [builds] run once per package, dependencies first, a failure stopping
-/// none of the rest — see [_runBuilds]. Null when there were none.
-Future<BuildOutcome?> settle(
-  WriteTransaction transaction, {
-  required bool format,
-  Refresh? refresh,
-  bool report = true,
-  List<Future<void> Function()> afterApply = const [],
-  void Function()? beforeBuild,
-  List<BuildStep> builds = const [],
-  bool buildRunner = false,
-}) async {
-  await formatFiles(
-    transaction.written,
-    enabled: format,
-    edited: transaction.edited,
-  );
-  refresh?.call(report: report);
-  for (final after in afterApply) {
-    await after();
-  }
-  beforeBuild?.call();
-  return _runBuilds(builds, enabled: buildRunner, report: report);
-}
-
-/// One step per package — two substates in `business` are one build, not
-/// two — with each package after the ones it depends on.
-///
-/// A package's codegen reads the packages it depends on, so `app` built
-/// before `business` reads a `business` whose generated parts are not there
-/// yet. The order the steps were asked in is the order a batch's author
-/// thought of them in, and says nothing about that; the pubspecs' `path:`
-/// dependencies do. Packages that do not depend on each other keep that
-/// order.
-List<BuildStep> _byPackage(List<BuildStep> steps) {
-  final byPackage = <String, BuildStep>{};
-  for (final step in steps) {
-    byPackage.putIfAbsent(
-      p.normalize(p.absolute(step.packageRoot)),
-      () => step,
-    );
-  }
-  final ordered = <String>[];
-  final entered = <String>{};
-  void visit(String root) {
-    // Entered once: a cycle between pubspecs is pub's to report, not a
-    // reason to recurse for ever.
-    if (!entered.add(root)) {
-      return;
-    }
-    for (final dependency in _pathDependenciesOf(root)) {
-      if (byPackage.containsKey(dependency)) {
-        visit(dependency);
-      }
-    }
-    ordered.add(root);
-  }
-
-  byPackage.keys.forEach(visit);
-  return [for (final root in ordered) byPackage[root]!];
-}
-
-/// The package roots [root]'s pubspec depends on by `path:`, normalised.
-Iterable<String> _pathDependenciesOf(String root) {
-  final YamlMap? pubspec;
-  try {
-    pubspec = pubspecIn(Directory(root));
-  } on Object {
-    // A pubspec frx cannot read: nothing to order by, and the build that
-    // follows says what is wrong with it better than this could.
-    return const [];
-  }
-  return pathDependencies(root, pubspec, const [
-    'dependencies',
-    'dev_dependencies',
-  ]);
-}
-
-/// [steps] as a planned result, so a plan and its outcome are one shape.
-///
-/// `package` and `command` name the first package's step — the human report
-/// lists every one.
-BuildReport? plannedBuilds(List<BuildStep> steps) {
-  final first = _byPackage(steps).firstOrNull;
-  return first == null ? null : plannedBuild(first);
-}
-
-/// Runs every package's build once, in dependency order, and reports what
-/// they did with the exit code of the first that failed.
-///
-/// A failure does not stop the rest. The write landed either way, and a
-/// package whose build was never attempted is one more thing to find out
-/// alone: `business` left unbuilt behind a failing `app` was a missing
-/// `cart_state.freezed.dart` that nothing mentioned. With more than one
-/// package, each one's outcome is said, so a failure in one is not read as
-/// all.
-///
-/// A failure is said here, on stderr in both modes, because this is where
-/// the one fact a failed build's own message cannot know is known: the write
-/// before it landed.
-Future<BuildOutcome?> _runBuilds(
-  List<BuildStep> steps, {
-  required bool enabled,
-  required bool report,
-}) async {
-  final byPackage = _byPackage(steps);
-  if (byPackage.isEmpty) {
-    return null;
-  }
-  // `ran` and `handedToWatch` are aggregated rather than taken from the first
-  // package, because they are the load-bearing fields: reporting the first
-  // package's outcome would say nothing was handed to a watch while another
-  // package's build had been. `package` and `command` name the first.
-  var ran = false;
-  var handedToWatch = false;
-  int? watchPid;
-  var code = 0;
-  String? error;
-  final outcomes = <String>[];
-  for (final step in byPackage) {
-    final built = await runBuild(step, enabled: enabled, report: report);
-    ran |= built.ran;
-    handedToWatch |= built.handedToWatch;
-    watchPid ??= built.watchPid;
-    final package = p.basename(step.packageRoot);
-    if (built.error case final failed?) {
-      if (error == null) {
-        code = built.code;
-        error = failed;
-      }
-      outcomes.add('✗ build failed in $package (exit ${built.code})');
-      console.err
-        ..writeln('✗ $failed.')
-        ..writeln(
-          '  The files are written; the build is what did not happen. '
-          '${built.ran ? 'Once the error above is fixed' : 'With dart on PATH'}'
-          ', run:',
-        )
-        ..writeln('    ${buildCommandLine(step)}');
-    } else if (built.ran) {
-      outcomes.add('✓ built $package');
-    }
-  }
-  if (report && enabled && byPackage.length > 1 && outcomes.isNotEmpty) {
-    console.out
-      ..writeln()
-      ..writeln(outcomes.join('\n'));
-  }
-  return (
-    build: (
-      package: byPackage.first.packageRoot,
-      command: buildCommandLine(byPackage.first),
-      ran: ran,
-      handedToWatch: handedToWatch,
-      watchPid: watchPid,
-      failed: error != null,
-      error: error,
-    ),
-    code: code,
-  );
-}
-
-/// A transaction whole commands join — what `batch` opens around its intents.
-///
-/// Joining changes what a command owes after its write as well as where the
-/// write goes: its report and its codegen step are handed over rather than
-/// printed and run, because a batch reports once and builds once. A plain
-/// [WriteTransaction] is only a rollback boundary, which is all `create` asks
-/// of one.
-class BatchTransaction extends WriteTransaction {
-  /// Build steps the staged changesets asked for, for the caller to run
-  /// **once** after the transaction closes. Codegen is not part of the
-  /// transaction: it rolls nothing back, and running it per changeset would run
-  /// it eight times.
-  final List<BuildStep> buildSteps = [];
-
-  /// Each staged changeset in the machine write format, in order — what a batch
-  /// emits as one combined plan.
-  ///
-  /// Collected by [runChangeset] rather than derived from the transaction,
-  /// because a report has to be frozen *before* its changeset is applied:
-  /// `create` vs `overwrite` and the diff are both read off the disk as it
-  /// stands.
-  final List<WriteReport> reports = [];
-
-  /// What the staged commands still have to do, for [settle] to run once the
-  /// batch commits — see [WritePlan.afterApply].
-  final List<Future<void> Function()> afterApply = [];
 }

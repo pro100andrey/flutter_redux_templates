@@ -7,8 +7,9 @@ import 'package:mold/mold.dart';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
+import '../engine/apply.dart';
 import '../engine/changeset.dart';
-import '../engine/write_path.dart';
+import '../engine/transaction.dart';
 import '../scaffold/package_scaffold.dart';
 import '../skills/skill_gen.dart';
 import '../template/template.g.dart';

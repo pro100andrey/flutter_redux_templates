@@ -9,6 +9,7 @@ import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/engine/build_step.dart';
 import 'package:tools/src/engine/dart_process.dart';
+import 'package:tools/src/engine/format.dart';
 import 'package:tools/src/util/console.dart';
 import 'package:tools/src/util/exit_codes.dart';
 

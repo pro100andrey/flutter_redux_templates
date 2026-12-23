@@ -3,8 +3,9 @@ import 'dart:io';
 
 import 'package:args/command_runner.dart';
 
-import '../engine/changeset.dart';
-import '../engine/write_path.dart';
+import '../engine/apply.dart';
+import '../engine/build_order.dart';
+import '../engine/transaction.dart';
 import '../engine/write_report.dart';
 import '../util/console.dart';
 import '../util/exit_codes.dart';

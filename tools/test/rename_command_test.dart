@@ -10,7 +10,7 @@ import 'package:tools/src/commands/rename/rename_sweep.dart';
 import 'package:tools/src/engine/build_step.dart';
 import 'package:tools/src/engine/changeset.dart';
 import 'package:tools/src/engine/dart_process.dart';
-import 'package:tools/src/engine/write_path.dart';
+import 'package:tools/src/engine/transaction.dart';
 
 import 'support/fixture.dart';
 import 'support/in_process.dart';
@@ -189,6 +189,7 @@ class Prefs {
 ''');
     const ops = '''
 import 'prefs.dart';
+import 'package:tools/src/engine/transaction.dart';
 
 String? offline(Prefs p) => p.copyWith(connectivity: 'off').connectivity;
 ''';
