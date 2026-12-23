@@ -62,7 +62,15 @@ class GraphReport {
     if (orphans.isNotEmpty) {
       console.out
         ..writeln()
-        ..writeln('⚠ ${orphans.length} artifact(s) nothing reaches');
+        // Not "nothing reaches": the graph reads source text and not types, so
+        // a use written in a shape it does not follow is one it does not see.
+        // Worded as a verdict, the list was acted on — and on a real project
+        // 28 of its 29 names were live.
+        ..writeln(
+          '? ${orphans.length} artifact(s) with no use found. frx reads text, '
+          'not types, and misses some:',
+        )
+        ..writeln('  search for the name before removing one.');
       for (final o in orphans) {
         console.out.writeln('  ${o.node.id.padRight(46)}  ${o.why}');
       }
@@ -71,7 +79,9 @@ class GraphReport {
     if (graph.unresolved.isEmpty && orphans.isEmpty) {
       console.out
         ..writeln()
-        ..writeln('✓ every reference resolved, every action reachable.');
+        ..writeln(
+          '✓ every reference resolved, a use found for every artifact.',
+        );
     }
   }
 

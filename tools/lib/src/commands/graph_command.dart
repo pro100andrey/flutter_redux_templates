@@ -24,7 +24,7 @@ import 'options.dart';
 /// knows.
 ///
 /// The output names its own blind spots. `unresolved` lists what frx saw but
-/// could not follow, `orphans` lists actions nothing dispatches: without them,
+/// could not follow, `orphans` lists what it found no use of: without them,
 /// a connection frx failed to parse looks exactly like a connection that is not
 /// there, which is the one mistake a reader cannot detect on its own.
 class GraphCommand extends Command<int> {
@@ -68,11 +68,9 @@ class GraphCommand extends Command<int> {
         'fail-on-orphans',
         negatable: false,
         help:
-            'Exit 1 when the "nothing reaches" list is not empty — a gate for '
-            'CI. Advice rather than drift, which is why doctor does not report '
-            'it: `add-action -k waiting` writes an isWaiting getter nothing '
-            "reads yet, and a check that fired on frx's own output would be "
-            'noise.',
+            'Exit 1 when the "no use found" list is not empty. It can name '
+            'live code — frx reads text, not types — so gate on it only where '
+            'the list is known to be empty.',
       )
       ..addOption('root', help: kRootHelp);
   }

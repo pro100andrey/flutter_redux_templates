@@ -351,7 +351,8 @@ class GraphFocus {
   };
 }
 
-/// One entry of [AppGraph.orphans]: the artifact, and why nothing reaches it.
+/// One entry of [AppGraph.orphans]: the artifact, and which use of it was
+/// looked for and not found.
 typedef Orphan = ({GraphNode node, String why});
 
 /// The joined graph.
@@ -471,7 +472,7 @@ class AppGraph {
         if ((n.kind == NodeKind.consumer && n.name.endsWith('Connector') ||
                 n.kind == NodeKind.service) &&
             !built.contains(n.id))
-          (node: n, why: 'no file constructs it'),
+          (node: n, why: 'no construction found'),
     ];
   }
 
@@ -523,8 +524,8 @@ class AppGraph {
           (
             node: n,
             why: usedBy.containsKey(n.id)
-                ? 'read only by selectors nothing reads'
-                : 'nothing reads it',
+                ? 'read only by selectors with no reader found'
+                : 'no reader found',
           ),
     ];
   }
@@ -609,8 +610,8 @@ class AppGraph {
             file: n.file,
           ),
           why: wholeWritten || written.contains(field)
-              ? 'written, nothing reads it'
-              : 'nothing reads it',
+              ? 'written, no reader found'
+              : 'no reader found',
         ));
       }
     }

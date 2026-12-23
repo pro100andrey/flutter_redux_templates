@@ -857,8 +857,8 @@ class ToggleAction extends Action {
         for (final o in read().orphans)
           if (o.node.kind == NodeKind.field) o.node.id: o.why,
       };
-      expect(dead['field:todos.query'], 'written, nothing reads it');
-      expect(dead['field:todos.filter'], 'nothing reads it');
+      expect(dead['field:todos.query'], 'written, no reader found');
+      expect(dead['field:todos.filter'], 'no reader found');
     });
   });
 }

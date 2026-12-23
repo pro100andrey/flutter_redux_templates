@@ -188,7 +188,7 @@ export class FrxTreeProvider implements vscode.TreeDataProvider<FrxTreeItem> {
     return item;
   }
 
-  /** One field of a substate, marked when the graph says nothing reads it. */
+  /** One field of a substate, marked when the graph found no reader of it. */
   private _fieldItem(substate: GraphNode, field: string, dead?: string): FrxTreeItem {
     const item = new FrxTreeItem(field, vscode.TreeItemCollapsibleState.None);
     item.description = dead ?? '';
@@ -219,7 +219,7 @@ export class FrxTreeProvider implements vscode.TreeDataProvider<FrxTreeItem> {
     const item = new FrxTreeItem(actionLabel(n), vscode.TreeItemCollapsibleState.None);
     item.description = actionDescription(n, orphan);
     item.contextValue = 'frxAction';
-    // A warning icon, not a squiggle: an action nothing dispatches is a fact
+    // A warning icon, not a squiggle: an action with no dispatcher found is a fact
     // worth seeing, not a defect (the dispatcher may be the code you are about
     // to write), which is why `doctor` stays quiet about it.
     item.iconPath = new vscode.ThemeIcon(orphan ? 'warning' : 'zap');
@@ -315,7 +315,7 @@ export function ownedBySubstate(graph: AppGraph): Map<string, GraphNode[]> {
 
 /**
  * The ids frx found nothing reaching, mapped to why, for per-row lookup —
- * actions nothing dispatches and selectors nothing reads.
+ * actions and selectors the graph found no use of.
  */
 function orphanReasons(graph: AppGraph): Map<string, string> {
   return new Map(graph.orphans.map((o) => [o.node, o.why]));
@@ -335,7 +335,7 @@ export function actionDescription(n: GraphNode, orphan: boolean): string {
     n.isAsync ? 'async' : null,
     ...(n.mixins ?? []),
     n.throwsUserException ? 'throws' : null,
-    orphan ? 'nothing dispatches' : null,
+    orphan ? 'no dispatcher found' : null,
   ].filter(Boolean);
   return tags.join(' · ');
 }

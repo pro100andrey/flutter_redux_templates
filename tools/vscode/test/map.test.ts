@@ -294,7 +294,7 @@ test('hygiene marks do not reach the picture', () => {
   );
   const html = buildHtml(p);
   assert.ok(!html.includes('no dispatcher found'));
-  assert.ok(!html.includes('nothing reads it'));
+  assert.ok(!html.includes('no reader found'));
 });
 
 test('the columns are ordered by their edges, not by name', () => {

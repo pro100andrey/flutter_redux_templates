@@ -98,7 +98,7 @@ test('actionDescription: how it runs, then whether anything reaches it', () => {
   );
   assert.strictEqual(
     tree.actionDescription(ACTION('session', 'SetTokenAction'), true),
-    'nothing dispatches',
+    'no dispatcher found',
   );
 });
 
@@ -177,11 +177,11 @@ test('a selector nothing reads is marked with why', async () => {
       SELECTOR('session', 'SelectSession.token'),
       SELECTOR('session', 'SelectSession.isAvailable'),
     ],
-    orphans: [{ node: 'selector:SelectSession.token', why: 'nothing reads it' }],
+    orphans: [{ node: 'selector:SelectSession.token', why: 'no reader found' }],
   }));
   const subs = await of(p, 0);
   const [dead, live] = await p.getChildren(subs[0]);
-  assert.strictEqual(dead.description, 'nothing reads it');
+  assert.strictEqual(dead.description, 'no reader found');
   assert.strictEqual((dead.iconPath as any).id, 'warning');
   assert.strictEqual(live.description, '');
   assert.strictEqual((live.iconPath as any).id, 'symbol-property');
@@ -210,7 +210,7 @@ test('a substate lists its fields after what acts on it, marking the dead', asyn
       { ...SUB('setup', 'SetupState', '/repo/setup_state.dart'), fields: ['step', 'agentErrorOn'] },
       ACTION('setup', 'CheckSetupAction'),
     ],
-    orphans: [{ node: 'field:setup.agentErrorOn', why: 'written, nothing reads it' }],
+    orphans: [{ node: 'field:setup.agentErrorOn', why: 'written, no reader found' }],
   }));
   const subs = await of(p, 0);
   const rows = await p.getChildren(subs[0]);
@@ -219,7 +219,7 @@ test('a substate lists its fields after what acts on it, marking the dead', asyn
     [
       ['CheckSetupAction', ''],
       ['step', ''],
-      ['agentErrorOn', 'written, nothing reads it'],
+      ['agentErrorOn', 'written, no reader found'],
     ],
   );
   assert.strictEqual((rows[2].iconPath as any).id, 'warning');
@@ -249,7 +249,7 @@ test('an action nothing dispatches is marked, not hidden', async () => {
   }));
   const subs = await of(p, 0);
   const [orphan, reached] = await p.getChildren(subs[0]);
-  assert.strictEqual(orphan.description, 'nothing dispatches');
+  assert.strictEqual(orphan.description, 'no dispatcher found');
   assert.strictEqual((orphan.iconPath as any).id, 'warning');
   assert.strictEqual(reached.description, '', 'the reached one carries no marker');
   assert.strictEqual((reached.iconPath as any).id, 'zap');

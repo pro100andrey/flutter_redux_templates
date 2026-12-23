@@ -104,10 +104,10 @@ FRX
 │  │  ├─ ⚡ SetEmailAction
 │  │  └─ ƒ  isWaiting
 │  ├─ session                 SessionState
-│  │  ├─ ⚡ SetTokenAction         nothing dispatches
-│  │  ├─ ƒ  token                  nothing reads it
+│  │  ├─ ⚡ SetTokenAction         no dispatcher found
+│  │  ├─ ƒ  token                  no reader found
 │  │  ├─ ▫  token
-│  │  └─ ▫  locale                 written, nothing reads it
+│  │  └─ ▫  locale                 written, no reader found
 │  └─ wait                    Wait
 └─ Routes
    ├─ SplashRoute             /splash · initial
@@ -127,20 +127,20 @@ several lands on its class the same way.
 
 The slice's own fields come last — after what acts on them, so a fifty-field
 slice does not push its actions off the screen — and carry the one thing about
-a field the source cannot say: **`written, nothing reads it`** (or `nothing
-reads it`) when the graph finds no reducer, connector or live selector reading
-it. `SelectSession.token` marked dead beside a `token` field that is not means
-a dead getter over a live field — a reducer reads `state.session.token`
-directly; `locale` marked too is a field to remove with its selector.
+a field the source cannot say: **`written, no reader found`** (or `no reader
+found`) when the graph finds no reducer, connector or used selector reading it.
+`SelectSession.token` marked beside a `token` field that is not means the field
+is read past the getter — a reducer reads `state.session.token` directly.
 
-**`nothing dispatches`** and **`nothing reads it`** mark an action frx found no
-dispatcher for and a selector it found no reader for. Both are warning icons
+**`no dispatcher found`** and **`no reader found`** mark an action frx found no
+dispatcher for and a selector it found no reader for. The graph reads text, not
+types, and misses some uses, so search for the name before removing it. Both are warning icons
 rather than Problems entries on purpose: the caller may be the code you are
 about to write, and in a template a selector can be API offered to whoever
 builds on it — so `doctor` stays quiet, and an ambient tree shows it without
-claiming a defect. A selector read only by another selector nothing reads is
-marked too (`read only by selectors nothing reads`); see
-[the CLI's notes](https://github.com/pro100andrey/flutter_redux_templates/blob/main/tools/README.md#which-selectors-nothing-reads) for how that is
+claiming a defect. A selector read only by another one with no reader is marked
+too (`read only by selectors with no reader found`); see
+[the CLI's notes](https://github.com/pro100andrey/flutter_redux_templates/blob/main/tools/README.md#what-the-graph-found-no-use-of) for how that is
 worked out and where it deliberately guesses "used".
 
 A substate only offers an expand arrow when something is under it; async_redux's
@@ -677,7 +677,7 @@ list.
 > **The picture is the relationships between what exists.**
 
 Apply it to a proposed feature by asking which of the two it is *about*. Hygiene
-marks — `nothing dispatches`, `nothing reads it` — describe an **absence of
+marks — `no dispatcher found`, `no reader found` — describe an **absence of
 relationships**, so they belong to the tree and are deliberately absent here.
 Unresolved edges describe the picture's own edges, so they are here.
 

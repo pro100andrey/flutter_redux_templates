@@ -45,10 +45,10 @@ the creation commands only — `rename` and `remove` are refused with the reason
   it once before starting and once when done and the whole middle went
   unmeasured, every finding surfacing where any of a hundred edits could have
   caused it.
-- **The graph is a gate you close as you go.** The audit and the analyzer both
-  pass on code nothing reaches: a selector no reader calls, an action no widget
-  dispatches. The moment is precise — the feature compiles, and you have not
-  started the next one.
+- **When a feature compiles, ask the graph what it left unused.** The audit and
+  the analyzer both pass on a selector no reader calls and an action no widget
+  dispatches. `frx graph` lists what it found no use of — a place to look, never
+  a list to delete: it reads text, not types, and names live code too.
 - **Deletion goes through `frx remove`, not `rm`.** It knows a substate, a page,
   an action, a model or enum, a widget, a connector and a service, and it deletes
   the *set*: a service's dispatcher, a model's `.freezed.dart` and `.g.dart`,

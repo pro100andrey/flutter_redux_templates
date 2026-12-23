@@ -2,8 +2,8 @@
 name: frx-graph
 description: >-
   What reaches what — who can change this slice, what breaks if it is
-  touched, and which selectors or actions nothing reaches at all. Answered
-  by `frx graph` (alias `g`).
+  touched, and which selectors or actions frx found no use of. Answered by
+  `frx graph` (alias `g`).
 ---
 
 # `frx graph`
@@ -21,12 +21,14 @@ frx graph [--json] [--focus <artifact>] [--direction inbound]
 - The `unresolved` section matters as much as the edges: a missing edge and
   a relation that does not exist look identical, so the gaps are named
   rather than dropped.
-- **"No dispatcher found" is not always dead code.** The walk starts at
-  connectors, actions and service dispatchers, so an action dispatched from
-  anywhere else — the boot in `run_env.dart` being the one the template
-  itself needs — is reported as reached by nobody. Check where it is
-  dispatched before deleting it; a substate's `Retrieve…Action` is the
-  expected case.
+- **"No use found" is not "unused".** The graph reads text, not types, and
+  on a real project 28 of the 29 names on that list were live. Shapes it
+  misses: an action held in a variable or passed as an argument, a named
+  constructor (`SaveAction.draft(…)`), a base class only its subclasses
+  name, a connector picked in a `switch`, a getter read by its short name
+  inside its own type or through `?.`, an action dispatched at boot. Never
+  remove a name because it is listed: search for it across the project
+  first, and let the analyzer confirm the removal.
 - **Every action class is a node**, including a private step declared
   beside the action that dispatches it. Its id is qualified by the file's
   main action — `action:setup.InstallSkillsAction._AgentWorking` — because
@@ -38,11 +40,8 @@ frx graph [--json] [--focus <artifact>] [--direction inbound]
   of it — where `--focus substate:session` on a slice with fifty fields
   returns the whole app. A `reads` edge is drawn for a direct
   `state.session.token` in a reducer or a connector as much as for a
-  selector, so a selector on the "nothing reads it" list beside a reducer
-  reading the same field is a dead selector, not a dead field — and
-  `field:setup.agentErrorOn written, nothing reads it` on the same list is
-  a field to remove along with its selector and every write of it (`frx
-  remove agentErrorOn --kind field --state setup`).
+  selector, so a selector listed with no reader found, beside a reducer
+  reading the same field, says nothing about the field.
 
 ## Flags
 
@@ -58,12 +57,12 @@ frx graph [--json] [--focus <artifact>] [--direction inbound]
 
     --depth                   With --focus: how many hops out to follow, or `all` for as far as the edges go.
                               (defaults to "1")
-    --fail-on-orphans         Exit 1 when the "nothing reaches" list is not empty — a gate for CI. Advice rather than drift, which is why doctor does not report it: `add-action -k waiting` writes an isWaiting getter nothing reads yet, and a check that fired on frx's own output would be noise.
+    --fail-on-orphans         Exit 1 when the "no use found" list is not empty. It can name live code — frx reads text, not types — so gate on it only where the list is known to be empty.
     --root                    Repo root to search from.
 ```
 
 ## After
 
 `frx doctor`, then `dart analyze`. When the feature is finished and before the
-next one starts, `frx graph` — it is the only one that names code nothing
-reaches.
+next one starts, `frx graph` — it lists what it found no use of. Search for a
+name before removing it: the list includes live code.

@@ -1120,7 +1120,7 @@ class HauntAction extends Action {
         g.orphans
             .where((o) => o.node.kind == NodeKind.consumer)
             .map((o) => '${o.node.id} ${o.why}'),
-        ['consumer:OrphanPanelConnector no file constructs it'],
+        ['consumer:OrphanPanelConnector no construction found'],
       );
     });
 
@@ -1207,7 +1207,7 @@ class HauntAction extends Action {
       final dead = g.deadSelectors.singleWhere(
         (o) => o.node.id == 'selector:SelectLogIn.password',
       );
-      expect(dead.why, 'nothing reads it');
+      expect(dead.why, 'no reader found');
     });
 
     test('reading the state behind a selector is not reading the selector', () {
@@ -1242,14 +1242,14 @@ class HauntAction extends Action {
       final dead = {for (final o in g.deadSelectors) o.node.id: o.why};
       // Nothing reads `canEnterApp`, so the two selectors only it reads are
       // dead as well — in-degree alone would call them healthy.
-      expect(dead['selector:SelectComposites.canEnterApp'], 'nothing reads it');
+      expect(dead['selector:SelectComposites.canEnterApp'], 'no reader found');
       expect(
         dead['selector:SelectSession.isAvailable'],
-        'read only by selectors nothing reads',
+        'read only by selectors with no reader found',
       );
       expect(
         dead['selector:SelectLogIn.isWaiting'],
-        'read only by selectors nothing reads',
+        'read only by selectors with no reader found',
       );
     });
 
@@ -1794,10 +1794,10 @@ class _Pong {}
         [
           // Named by no write, but the flat `copyWith(logIn: …)` replaces
           // the slice — that writes every field.
-          'field:logIn.attempts written, nothing reads it',
-          'field:registration.draft nothing reads it',
-          'field:registration.email written, nothing reads it',
-          'field:session.locale written, nothing reads it',
+          'field:logIn.attempts written, no reader found',
+          'field:registration.draft no reader found',
+          'field:registration.email written, no reader found',
+          'field:session.locale written, no reader found',
         ],
       );
     });
@@ -1954,7 +1954,7 @@ class CheckAction extends Action {
         g.orphans
             .where((o) => o.node.kind == NodeKind.service)
             .map((o) => '${o.node.id} ${o.why}'),
-        ['service:AuditDispatcher no file constructs it'],
+        ['service:AuditDispatcher no construction found'],
       );
     });
 

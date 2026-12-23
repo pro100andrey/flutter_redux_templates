@@ -626,6 +626,16 @@ changes are marked as such.
 
 ### Changed
 
+- **`graph` no longer says "nothing reaches" a name.** It reads source text and
+  not types, so a use in a shape it does not follow is one it does not see: on a
+  real project 28 of the 29 names it listed were live, and the frx-graph skill
+  sent an agent to `frx remove` them. The section is now "no use found", asks for
+  a search before a removal, and its reasons say what was looked for (`no reader
+  found`, `no construction found`). The skill lists the shapes it misses and no
+  longer advises removing. The tree's marks read the same way, `--json` keeps its
+  keys, and `--fail-on-orphans` still fails on a list that is not empty.
+  *(CLI, Extension)*
+
 - **Note for 0.3.7: `graph --fail-on-orphans` gates on more than it did.**
   0.3.7 added fields nothing reads and service dispatchers nothing constructs
   to the orphan list, and the flag fails on every entry of it — so a CI step

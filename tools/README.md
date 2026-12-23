@@ -1173,8 +1173,8 @@ single pusher, a route with no connector file, an action under a folder
 `AppState` does not compose, an `isWaitingForType` naming no single action, a
 selector body frx could follow in no way, a selector declared outside the
 facade, a file the analyzer could only recover a tree from. `orphans` lists what
-nothing reaches: actions nothing dispatches, connectors and dispatchers nothing
-constructs, [selectors and fields nothing reads](#which-selectors-nothing-reads).
+frx found no use of: actions with no dispatcher, connectors and dispatchers with
+no construction, [selectors and fields with no reader](#what-the-graph-found-no-use-of).
 
 `service`, `persistor` and `consumer` are there because none of them is a
 screen, and walking connectors alone misses all three. A dispatcher holds the
@@ -1220,7 +1220,7 @@ measured, 106 of 234 nodes for one `console`. Focused on a field, the edges *at*
 the slice are kept when their `via` names that field or the whole slice (a flat
 `copyWith(console: …)` and the persistor's restore change every field), and the
 walk goes on from what is left: 26 nodes, among them the one reducer that reads
-`console.seq` directly and the selector nothing reads. A field the state class
+`console.seq` directly and a selector with no reader. A field the state class
 does not have is refused with the ones it has — answered anyway, a typo would
 read as "only the persistor". Each substate node carries its `fields` for this.
 
@@ -1252,43 +1252,47 @@ A focused view's `unresolved` list is the focused subgraph's only: each gap
 carries the `owner` whose reading hit it, `file:<path>` for a gap that belongs
 to a whole file, which a focus drops rather than blaming whatever node was near.
 
-### Which selectors nothing reads
+### What the graph found no use of
 
-`uses` is the only edge that points *into* a selector, so it is what makes the
-question answerable:
+**A place to look, not a list to delete.** The graph reads source text, not
+types, so a use written in a shape it does not follow is one it does not see: an
+action held in a variable or passed as an argument, a named constructor
+(`SaveAction.draft(…)`), a base class only its subclasses name, a connector
+picked in a `switch`, a getter read by its short name inside its own type or
+through `?.`. On a real project 28 of the 29 names listed were live. Search for a
+name before removing it.
 
 ```bash
-frx graph                         # the ⚠ section lists them with the reason
+frx graph                         # the last section lists them with the reason
 frx graph --json                  # orphans:[{node, why}]
 frx graph --fail-on-orphans       # exit 1 when the list is not empty — a CI gate
 ```
 
-The gate is `graph`'s and not `doctor`'s on purpose. The list is advice, not
-drift: `add-action -k waiting` writes an `isWaiting` getter nothing reads yet,
-and a check that fired on frx's own output would be noise. This repository's CI
-runs the gate on the template, which had shipped seven dead selectors with
-doctor green.
+`--fail-on-orphans` holds a project whose list is empty to keeping it so, which
+is what this repository's CI does with the template. Where live code is on the
+list, the flag fails on it. `doctor` does not report the list at all:
+`add-action -k waiting` writes an `isWaiting` getter nothing reads yet, and a
+check that fired on frx's own output would be noise.
 
-Reachability, not incoming count. A selector read only by another selector that
-nothing reads is dead just the same — counting callers would report the whole
-chain as healthy:
+`uses` is the only edge that points *into* a selector. Reachability, not
+incoming count: a selector read only by another one with no reader is listed
+too, since counting callers would report the whole chain as used:
 
 ```text
-⚠ 7 artifact(s) nothing reaches
+? 4 artifact(s) with no use found. frx reads text, not types, and misses some:
+  search for the name before removing one.
   action:session.SetTokenAction            no dispatcher found
-  selector:SelectComposites.canEnterApp    nothing reads it
-  selector:SelectSession.isAvailable       read only by selectors nothing reads
-  field:setup.agentErrorOn                 written, nothing reads it
+  selector:SelectComposites.canEnterApp    no reader found
+  selector:SelectSession.isAvailable       read only by selectors with no reader found
+  field:setup.agentErrorOn                 written, no reader found
 ```
 
-**A field, too.** A dead selector says the *getter* is unused; the field behind
-it is live when something that is not itself a dead selector reads it, or when
-anything live reads the whole slice (`state.session` handed on is a read of
-every field). The persistor's reads do not count — it saves the slice rather
-than uses it. So `SelectConsole.seq` on the list with no `field:console.seq` is
-a dead selector over a live field, while `field:setup.agentErrorOn` is a field
-four actions write and nothing ever looks at. The editor's tree marks a slice's
-fields the same way.
+**A field, too.** A selector on the list is about the *getter*; the field behind
+it counts as read when something that is not itself on the list reads it, or when
+anything reads the whole slice (`state.session` handed on is a read of every
+field). The persistor's reads do not count — it saves the slice rather than uses
+it. So `SelectConsole.seq` can be listed with no `field:console.seq` beside it.
+The editor's tree marks a slice's fields the same way.
 
 A selector call is a plain getter — no dispatch, no annotation to key on — so it
 is found by shape in the AST, across **every** file of `app/`, `business/` and

@@ -296,8 +296,8 @@ extension SelectComposites on Selectors {
 
 That works because `Selectors` has every slice in scope. A `SelectX` does not
 reach its siblings, and in the whole template not one of them tried to. Write
-one only for a reader that exists: `frx graph` lists a selector nothing reads
-under "nothing reaches", and the template shipped one there for months.
+one only for a reader that exists: a selector nothing reads compiles, passes the
+audit, and the template shipped one for months.
 
 `doctor` reports a selector declared anywhere but the facade
 (`selector-outside-facade`), so the file is the convention, not a habit.
@@ -308,8 +308,8 @@ under "nothing reaches", and the template shipped one there for months.
 same name; `--type` tightens the return type from `Object?`. No codegen —
 selectors are hand code.''',
       '''
-A selector nothing reads is reported by the graph as a fact, not a defect: in
-a template it can be API for whoever builds on it.''',
+A selector the graph found no reader of is not a defect: the graph misses some
+readers, and in a template a selector can be API for whoever builds on it.''',
     ],
   ),
   'add-action': Situation.wired(
@@ -656,7 +656,7 @@ is the false positive being accepted.''',
   ),
   'graph': Situation.read(
     'What reaches what — who can change this slice, what breaks if it is '
-    'touched, and which selectors or actions nothing reaches at all.',
+    'touched, and which selectors or actions frx found no use of.',
     traps: [
       '''
 `--focus` takes a node id, a symbol or a bare name; `-d inbound` answers "what
@@ -666,11 +666,14 @@ The `unresolved` section matters as much as the edges: a missing edge and a
 relation that does not exist look identical, so the gaps are named rather than
 dropped.''',
       '''
-**"No dispatcher found" is not always dead code.** The walk starts at
-connectors, actions and service dispatchers, so an action dispatched from
-anywhere else — the boot in `run_env.dart` being the one the template itself
-needs — is reported as reached by nobody. Check where it is dispatched before
-deleting it; a substate's `Retrieve…Action` is the expected case.''',
+**"No use found" is not "unused".** The graph reads text, not types, and on a
+real project 28 of the 29 names on that list were live. Shapes it misses: an
+action held in a variable or passed as an argument, a named constructor
+(`SaveAction.draft(…)`), a base class only its subclasses name, a connector
+picked in a `switch`, a getter read by its short name inside its own type or
+through `?.`, an action dispatched at boot. Never remove a name because it is
+listed: search for it across the project first, and let the analyzer confirm the
+removal.''',
       '''
 **Every action class is a node**, including a private step declared beside
 the action that dispatches it. Its id is qualified by the file's main action —
@@ -683,11 +686,8 @@ only what touches that field — the setters writing it, the selectors and
 reducers reading it, and the persistor, which restores all of it — where
 `--focus substate:session` on a slice with fifty fields returns the whole app.
 A `reads` edge is drawn for a direct `state.session.token` in a reducer or a
-connector as much as for a selector, so a selector on the "nothing reads it"
-list beside a reducer reading the same field is a dead selector, not a dead
-field — and `field:setup.agentErrorOn  written, nothing reads it` on the same
-list is a field to remove along with its selector and every write of it
-(`frx remove agentErrorOn --kind field --state setup`).''',
+connector as much as for a selector, so a selector listed with no reader found,
+beside a reducer reading the same field, says nothing about the field.''',
     ],
   ),
   'flow': Situation.read(
