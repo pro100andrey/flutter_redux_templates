@@ -2,6 +2,7 @@ import 'package:analyzer/dart/analysis/utilities.dart';
 import 'package:test/test.dart';
 import 'package:tools/src/graph/graph_model.dart';
 import 'package:tools/src/graph/graph_reader.dart';
+import 'package:tools/src/graph/selector_uses.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
 
 import 'support/temp_tree.dart';
