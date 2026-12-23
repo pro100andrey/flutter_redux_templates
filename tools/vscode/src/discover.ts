@@ -6,22 +6,18 @@
 // The shape is ported from this author's `lake` extension
 // (`vscode/src/server/discover.ts`), which solved the same problem — a second
 // invention of it would be a second thing to keep right.
-import * as path from 'path';
+import { pathFor, type HostEnv } from './proc';
 
 /**
- * The ambient facts the search reads. Injected rather than taken from
- * `process`/`fs` directly, so a test can describe a Windows or macOS machine
- * without being on one.
+ * The ambient facts the search reads: what a spawn depends on, and where the
+ * user's own directories are. Injected rather than taken from `process`/`fs`
+ * directly, so a test can describe a Windows or macOS machine without being on
+ * one.
  */
-export interface DiscoveryEnv {
-  platform: NodeJS.Platform;
-  /** The raw `PATH` variable, unsplit. */
-  pathVar?: string;
+export interface DiscoveryEnv extends HostEnv {
   homedir: string;
   /** `%LOCALAPPDATA%`, consulted on Windows only. */
   localAppData?: string;
-  /** True when the path names an existing file. */
-  isFile: (candidate: string) => boolean;
 }
 
 /**
@@ -68,20 +64,6 @@ export function installerBinDirs(env: DiscoveryEnv): string[] {
     return env.localAppData ? [p.join(env.localAppData, 'frx', 'bin')] : [];
   }
   return [p.join(env.homedir, '.frx', 'bin')];
-}
-
-/**
- * The path flavour matching the platform being described, rather than the one
- * this process happens to run on.
- *
- * In production the two always agree — `process.platform === 'win32'` means
- * `path` already *is* `path.win32` — so this changes nothing at runtime. It
- * exists so that `DiscoveryEnv` means what it says: a test describing a Windows
- * machine gets Windows separators and `;` as the `PATH` delimiter, instead of
- * silently mixing in the host's.
- */
-function pathFor(platform: NodeJS.Platform): typeof path.posix {
-  return platform === 'win32' ? path.win32 : path.posix;
 }
 
 /**

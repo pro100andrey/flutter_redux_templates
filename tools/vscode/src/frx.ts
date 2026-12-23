@@ -175,17 +175,9 @@ async function frxVersion(cmd: string): Promise<string | null> {
 /** Binds the pure search in `discover.ts` to this machine. */
 function installedFrx(): string | undefined {
   return findInstalledFrx({
-    platform: process.platform,
-    pathVar: process.env.PATH,
+    ...proc.hostEnv(),
     homedir: os.homedir(),
     localAppData: process.env.LOCALAPPDATA,
-    isFile: (candidate) => {
-      try {
-        return fs.statSync(candidate).isFile();
-      } catch {
-        return false; // Missing, or not readable — either way, not it.
-      }
-    },
   });
 }
 

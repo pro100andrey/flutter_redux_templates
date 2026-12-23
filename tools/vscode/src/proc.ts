@@ -38,7 +38,17 @@ export function hostEnv(): HostEnv {
   };
 }
 
-function pathFor(platform: NodeJS.Platform): typeof path.posix {
+/**
+ * The path flavour matching the platform being described, rather than the one
+ * this process happens to run on.
+ *
+ * In production the two always agree — `process.platform === 'win32'` means
+ * `path` already *is* `path.win32` — so this changes nothing at runtime. It
+ * exists so that a `HostEnv` means what it says: a test describing a Windows
+ * machine gets Windows separators and `;` as the `PATH` delimiter, instead of
+ * silently mixing in the host's.
+ */
+export function pathFor(platform: NodeJS.Platform): typeof path.posix {
   return platform === 'win32' ? path.win32 : path.posix;
 }
 
