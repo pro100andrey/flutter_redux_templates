@@ -10,7 +10,6 @@ import 'package:tools/src/commands/rename/rename_sweep.dart';
 import 'package:tools/src/engine/build_step.dart';
 import 'package:tools/src/engine/changeset.dart';
 import 'package:tools/src/engine/dart_process.dart';
-import 'package:tools/src/engine/transaction.dart';
 import 'package:tools/src/workspace/frx_workspace.dart';
 
 import 'support/fixture.dart';
@@ -372,35 +371,6 @@ String? offline(Prefs p) => p.copyWith(connectivity: 'off').connectivity;
       );
     },
   );
-
-  test('inside a batch transaction it stages, and unwinds with it', () async {
-    final router = fx.read('app/lib/navigation/app_router.dart');
-    final transaction = BatchTransaction();
-
-    final res = await withTransaction(
-      transaction,
-      () => runInProcess(fx, [
-        'rename',
-        'home',
-        'dashboard',
-        '--apply',
-        '--no-format',
-      ]),
-    );
-    expect(res.exitCode, 0, reason: res.stderr);
-    expect(
-      transaction.afterApply,
-      hasLength(1),
-      reason: 'the prune and the import sort wait for the batch to settle',
-    );
-
-    expect(transaction.rollback(), isEmpty);
-    expect(fx.read('app/lib/navigation/app_router.dart'), router);
-    expect(
-      fx.file('app/lib/connectors/home_page_connector.dart').existsSync(),
-      isTrue,
-    );
-  });
 
   test('an import sort that fails is a warning carrying its output', () async {
     // `dart fix` re-sorts the directives a rename can knock out of order. Its

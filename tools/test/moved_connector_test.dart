@@ -13,8 +13,7 @@ import 'support/in_process.dart';
 /// `RoutesSource.connectorFor`, which follows the import. A command that looked
 /// only at the flat path `add-page` writes called the same page missing:
 /// `remove` left the file and a dangling import, `flow` refused a page
-/// `flow --routes` draws, and `list-routes` handed the editor a path to
-/// nothing.
+/// `flow --routes` draws, and the editor was handed a path to nothing.
 void main() {
   final fx = useFixture();
 
@@ -161,14 +160,14 @@ void main() {
     );
   });
 
-  test('list-routes --json hands the editor the file that is there', () async {
+  test('graph --json hands the editor the file that is there', () async {
     moveConnector('home');
-    final r = await runInProcess(fx, ['list-routes', '--json']);
+    final r = await runInProcess(fx, ['graph', '--json']);
     expect(r.exitCode, 0, reason: r.stderr);
-    final rows = ((jsonDecode(r.stdout) as Map)['routes'] as List)
+    final nodes = ((jsonDecode(r.stdout) as Map)['nodes'] as List)
         .cast<Map<String, Object?>>();
     expect(
-      rows.firstWhere((row) => row['route'] == 'HomeRoute')['connector'],
+      nodes.firstWhere((n) => n['route'] == 'HomeRoute')['file'],
       fx.path(moved),
     );
   });

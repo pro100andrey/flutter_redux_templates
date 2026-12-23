@@ -121,7 +121,7 @@ void main() {
     // `--build-runner` had no negation, so `"buildRunner": true` put a build
     // into every run — the editor's "never" and "Skip" included — with no
     // spelling on the command line that could take it back out.
-    for (final command in ['add-substate', 'batch']) {
+    for (final command in ['add-substate', 'remove']) {
       test('an explicit choice beats the config both ways — $command', () {
         final parser = parserOf(command);
         bool chosen(FrxConfig c, String flag) => parser
@@ -184,9 +184,7 @@ void main() {
       expect(build['ran'], isFalse);
     });
 
-    // `batch` and `new` hand the commands they build back to the runner. A
-    // default applied only to the typed command line was one the project set
-    // and a batch quietly ignored.
+    // Not only through `runFrx`, the top of the process.
     test('the runner applies them however a command reaches it', () async {
       fx.file('.frxrc').writeAsStringSync('{"substateKind": "search"}');
 
@@ -206,9 +204,8 @@ void main() {
     });
 
     test('the project written into is the one whose .frxrc applies', () async {
-      // args takes the last of two --root options, and batch appends its own
-      // after an intent's. The lookup took the first, so a command wrote into
-      // one project with another's defaults.
+      // args takes the last of two --root options. The lookup took the first,
+      // so a command wrote into one project with another's defaults.
       final other = TempTree('frx_other_')
         ..put('.frxrc', '{"substateKind": "table"}');
 
@@ -223,39 +220,6 @@ void main() {
       ]);
       expect(r.exitCode, 0, reason: r.stderr);
       expect(r.stdout, contains('kind: value'));
-    });
-
-    test('an intent in a batch gets them', () async {
-      fx.file('.frxrc').writeAsStringSync('{"substateKind": "table"}');
-      // Outside the fixture, which the batch writes into.
-      final declaration = TempTree('frx_batch_').put(
-        'batch.json',
-        '{"intents": [{"command": "add-substate", "args": ["cart"]}]}',
-      );
-
-      final r = await runInProcess(fx, [
-        'batch',
-        declaration.path,
-        '--dry-run',
-      ]);
-      expect(r.exitCode, 0, reason: r.stderr);
-      expect(
-        r.stdout,
-        contains('retrieve_cart_action.dart'),
-        reason: 'a table slice, as .frxrc asked',
-      );
-    });
-
-    test('the wizard does not ask what .frxrc has already turned on', () async {
-      // What the project has decided is not asked again.
-      fx.file('.frxrc').writeAsStringSync('{"buildRunner": true}');
-
-      // 1 substate, a name the fixture already has (so the command refuses
-      // before any codegen), the first kind — and nothing after it.
-      final r = await runInProcess(fx, ['new'], input: '1\nlog_in\n1\n');
-      expect(r.stdout, isNot(contains('build_runner')));
-      expect(r.stdout, isNot(contains('Aborted')));
-      expect(r.stdout, contains('> frx add-substate log_in --root'));
     });
   });
 }

@@ -24,11 +24,12 @@ all resolve to the same artifact.
 
 ## More than one artifact at once
 
-`frx batch` takes the intents as data and wires them in **one** transaction, in
-the order written. A shell loop over the same commands is the usual substitute
-and is not the same thing: it has no rollback boundary, so a failure at the
-fifth intent leaves the first four wired and the state half-built. Batch covers
-the creation commands only — `rename` and `remove` are refused with the reason.
+One command per artifact, a prerequisite before what needs it: the state slice,
+then the action on it; both pages, then the hop between them. Each command is
+its own transaction, so a chain that stops at the fifth leaves the first four
+wired and whole — join them with `&&`, fix the fifth and go on from there.
+Pass `-b` to the last one that writes in a package, not to each of them, and
+build a package after the ones it depends on.
 
 ## The rules that belong to no single command
 

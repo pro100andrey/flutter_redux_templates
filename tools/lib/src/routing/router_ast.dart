@@ -4,7 +4,7 @@
 /// register a page, which of them registers a given route, what the guard
 /// lets through while logged out, and what a nested `children:` list means
 /// for a child's address. `RoutesSource` reads and edits through these so
-/// that `list-routes`, `remove` and the audit cannot disagree about what a
+/// that `graph`, `remove` and the audit cannot disagree about what a
 /// route is — measured once already, when a subclass one of them did not
 /// recognise was a screen the others could not see.
 library;
@@ -24,7 +24,7 @@ import 'route_entry.dart';
 /// `MaterialRoute` / `CupertinoRoute` / `AdaptiveRoute` pick a platform
 /// transition. All five register a screen exactly as `AutoRoute` does, so
 /// matching the base class by name hid one from every reader here at once:
-/// `list-routes` omitted it, doctor called its connector unregistered, and
+/// the route list omitted it, doctor called its connector unregistered, and
 /// `flow` deleted its generated document as a page that had gone.
 ///
 /// Two subclasses are deliberately absent. `RedirectRoute` takes no `page:`

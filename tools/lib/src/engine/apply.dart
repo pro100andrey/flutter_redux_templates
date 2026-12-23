@@ -1,17 +1,18 @@
 /// Carrying a [Changeset] out: the all-or-nothing write, and everything owed
 /// once it has landed.
 ///
-/// `batch`, `create` and the audit's repairs come straight here: none of them
-/// has a plan of its own to print.
+/// The audit's repairs come straight here: they have no plan of their own to
+/// print.
 library;
 
 import 'dart:io';
 
-import 'build_order.dart';
+import '../util/console.dart';
 import 'build_step.dart';
 import 'changeset.dart';
 import 'format.dart';
 import 'transaction.dart';
+import 'write_report.dart';
 
 /// Brings a derived artifact up to date once a write has landed — the
 /// `docs/flows` export is the one there is.
@@ -75,14 +76,9 @@ class ApplyFailure implements Exception {
 /// failed write indistinguishable from a write never attempted.
 ///
 /// **The transaction covers the filesystem changeset only.** [formatFiles], the
-/// refresh and (in the caller) codegen run afterwards and roll nothing back —
+/// refresh and codegen run afterwards and roll nothing back —
 /// undoing a correct edit because a formatter failed is the worse outcome.
 /// They report their own failures instead.
-///
-/// **A transaction in effect widens the boundary rather than nesting one.**
-/// When [currentTransaction] is set, the changeset is staged into it: the post
-/// steps are the owner's to run once at the end, and a failure unwinds *the
-/// whole transaction* rather than this one changeset. See [WriteTransaction].
 ///
 /// [report] off is a `--json` run: what the post steps have to say goes to
 /// stderr, and stdout stays the one object the consumer parses.
@@ -92,18 +88,6 @@ Future<Applied> apply(
   Refresh? refresh,
   bool report = true,
 }) async {
-  if (currentTransaction case final joined?) {
-    final before = joined.written.length;
-    final removedBefore = joined.removed.length;
-    // No catch: the batch owns the unwind, and swallowing the failure here
-    // would leave it with a half-applied transaction it was told nothing about.
-    joined.stage(plan);
-    return (
-      written: joined.written.sublist(before),
-      removed: joined.removed.sublist(removedBefore),
-    );
-  }
-
   final transaction = commit(plan);
   await settle(
     transaction,
@@ -127,30 +111,26 @@ WriteTransaction commit(Changeset plan) {
   return transaction;
 }
 
-/// Everything owed once a transaction's writes have landed, whoever committed
-/// them, in the one order that is safe: format what changed, [refresh] what
-/// derives from it, let the commands finish what they still owed
-/// ([afterApply] — `rename` prunes the folders its moves emptied), say
-/// [beforeBuild], and then the [builds].
+/// What the codegen after a write came to: the report its result carries,
+/// and the exit code the run ends on.
+typedef BuildOutcome = ({BuildReport build, int code});
+
+/// Everything owed once a transaction's writes have landed, in the one order
+/// that is safe: format what changed, [refresh] what derives from it, let the
+/// command finish what it still owes ([afterApply] — `rename` prunes the
+/// folders its moves emptied), say [beforeBuild], and then the [build].
 ///
-/// One sequence for both committers. [apply] and the single-command tail
-/// commit one changeset; `batch` stages every intent and commits at the end.
-/// When each ordered the steps after this one itself, the after-steps and the
-/// codegen were two copies of one order kept in step by nobody — and the two
-/// asked "inside a transaction?" two different ways. The after-steps come
-/// before the build because a build reads the tree they tidy; the build comes
-/// last because it rolls nothing back and reports on everything before it.
-///
-/// [builds] run once per package, dependencies first, a failure stopping
-/// none of the rest — see [runBuilds]. Null when there were none.
+/// The after-step comes before the build because a build reads the tree it
+/// tidies; the build comes last because it rolls nothing back and reports on
+/// everything before it. Null when there was no [build] to run.
 Future<BuildOutcome?> settle(
   WriteTransaction transaction, {
   required bool format,
   Refresh? refresh,
   bool report = true,
-  List<Future<void> Function()> afterApply = const [],
+  Future<void> Function()? afterApply,
   void Function()? beforeBuild,
-  List<BuildStep> builds = const [],
+  BuildStep? build,
   bool buildRunner = false,
 }) async {
   await formatFiles(
@@ -159,9 +139,44 @@ Future<BuildOutcome?> settle(
     edited: transaction.edited,
   );
   refresh?.call(report: report);
-  for (final after in afterApply) {
-    await after();
-  }
+  await afterApply?.call();
   beforeBuild?.call();
-  return runBuilds(builds, enabled: buildRunner, report: report);
+  return build == null
+      ? null
+      : _build(build, enabled: buildRunner, report: report);
+}
+
+/// Runs [step] and says what became of it.
+///
+/// A failure is said here, on stderr in both modes, because this is where the
+/// one fact a failed build's own message cannot know is known: the write
+/// before it landed.
+Future<BuildOutcome> _build(
+  BuildStep step, {
+  required bool enabled,
+  required bool report,
+}) async {
+  final built = await runBuild(step, enabled: enabled, report: report);
+  if (built.error case final failed?) {
+    console.err
+      ..writeln('✗ $failed.')
+      ..writeln(
+        '  The files are written; the build is what did not happen. '
+        '${built.ran ? 'Once the error above is fixed' : 'With dart on PATH'}'
+        ', run:',
+      )
+      ..writeln('    ${buildCommandLine(step)}');
+  }
+  return (
+    build: (
+      package: step.packageRoot,
+      command: buildCommandLine(step),
+      ran: built.ran,
+      handedToWatch: built.handedToWatch,
+      watchPid: built.watchPid,
+      failed: built.error != null,
+      error: built.error,
+    ),
+    code: built.code,
+  );
 }

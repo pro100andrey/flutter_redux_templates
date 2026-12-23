@@ -80,7 +80,7 @@ class _Passes {
   void _addSubstates() {
     for (final s in substates) {
       // Non-…State framework fields (async_redux's `wait`) have no folder
-      // of ours — same rule `list-substates` applies to its `file` column.
+      // of ours.
       final file = s.isSubstate
           ? SubstateArtifact.parse(s.field).stateFile(shared.appState.reduxDir)
           : null;

@@ -32,7 +32,8 @@ class AddWidgetCommand extends WritingCommand {
         'dir',
         help:
             'Folder under ui/lib/ to write into, e.g. inputs. Required — a new '
-            'name creates the folder. Completion lists the ones in use.',
+            'name creates the folder. `frx list-widget-dirs` lists the ones '
+            'in use.',
       );
   }
 
@@ -90,7 +91,7 @@ class AddWidgetCommand extends WritingCommand {
         'A name that does not exist yet creates the folder.',
       );
     }
-    if (folderProblem(raw, kind, repo) case final problem?) {
+    if (_folderProblem(raw, kind, repo) case final problem?) {
       usageException(problem);
     }
     return raw;
@@ -98,18 +99,19 @@ class AddWidgetCommand extends WritingCommand {
 
   /// Why [raw] cannot be the folder under `ui/lib/` a [kind] widget is
   /// written into, or null when it can.
-  ///
-  /// The rule `frx new` asks too, so the wizard cannot accept a folder the
-  /// command it builds then refuses.
-  static String? folderProblem(String raw, WidgetKind kind, FrxWorkspace repo) {
+  static String? _folderProblem(
+    String raw,
+    WidgetKind kind,
+    FrxWorkspace repo,
+  ) {
     if (FrxWorkspace.notWidgetDirs.contains(raw)) {
       return '--dir "$raw" is not a widget folder. ${_whyNot(raw)}\n'
           'Name the folder the widget belongs in, e.g. '
           '${kind.homeDir ?? 'cards'}.';
     }
     // An existing folder is targetable as it is named. Only a folder about to
-    // be created has to follow the convention — otherwise completion and the
-    // picker would offer names (`myWidgets`) that this then refuses.
+    // be created has to follow the convention — otherwise the editor's picker
+    // would offer names (`myWidgets`) that this then refuses.
     if (repo.widgetDirs().contains(raw)) {
       return null;
     }

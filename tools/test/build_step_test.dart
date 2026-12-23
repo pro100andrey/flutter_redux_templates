@@ -127,7 +127,7 @@ void main() {
   }, testOn: 'posix');
 
   test("a watch in another tree is not this tree's build", () async {
-    // What a probe project measured: `frx batch -b` stood down for a watch
+    // What a probe project measured: a `-b` run stood down for a watch
     // running in a different repository two directories away, reported
     // "handing the build to it", exited 0, and generated nothing here.
     final elsewhere = TempTree('frx_other_');
@@ -204,8 +204,8 @@ void main() {
 
     test('a build is a failed result, not a throw', () async {
       // Thrown, it took the write's report with it: no `--json` object over a
-      // changeset that had landed, a batch without its combined report, and
-      // `doctor --fix` abandoning the repairs after it.
+      // changeset that had landed, and `doctor --fix` abandoning the repairs
+      // after it.
       final built = await withDartTool(
         missing,
         () => runBuild(step(), enabled: true, watching: false),

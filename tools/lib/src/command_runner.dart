@@ -16,24 +16,18 @@ import 'commands/add_substate_command.dart';
 import 'commands/add_tabs_command.dart';
 import 'commands/add_theme_extension_command.dart';
 import 'commands/add_widget_command.dart';
-import 'commands/batch_command.dart';
 import 'commands/check_command.dart';
-import 'commands/complete_command.dart';
 import 'commands/completions_command.dart';
 import 'commands/create_command.dart';
 import 'commands/doctor_command.dart';
 import 'commands/flow_command.dart';
 import 'commands/graph_command.dart';
 import 'commands/list_mixins_command.dart';
-import 'commands/list_routes_command.dart';
-import 'commands/list_substates_command.dart';
 import 'commands/list_widget_dirs_command.dart';
-import 'commands/new_command.dart';
 import 'commands/remove_command.dart';
 import 'commands/rename_command.dart';
 import 'commands/update_skills_command.dart';
 import 'commands/upgrade_command.dart';
-import 'commands/watch_command.dart';
 import 'commands/which_command.dart';
 import 'config/frx_config.dart';
 import 'engine/apply.dart';
@@ -57,9 +51,7 @@ class FrxRunner extends CommandRunner<int> {
       negatable: false,
       help: 'Print the frx version and exit.',
     );
-    addCommand(ListSubstatesCommand());
     addCommand(AddSubstateCommand());
-    addCommand(ListRoutesCommand());
     addCommand(ListWidgetDirsCommand());
     addCommand(ListMixinsCommand());
     addCommand(AddPageCommand());
@@ -76,16 +68,12 @@ class FrxRunner extends CommandRunner<int> {
     addCommand(AddThemeExtensionCommand());
     addCommand(AddPackageCommand());
     addCommand(AddTabsCommand());
-    addCommand(NewCommand());
     addCommand(CreateCommand());
-    addCommand(BatchCommand());
     addCommand(RemoveCommand());
     addCommand(RenameCommand());
     addCommand(WhichCommand());
     addCommand(UpgradeCommand());
-    addCommand(WatchCommand());
     addCommand(CompletionsCommand());
-    addCommand(CompleteCommand());
     addCommand(FlowCommand());
     addCommand(GraphCommand());
     addCommand(UpdateSkillsCommand());
@@ -140,10 +128,8 @@ class FrxRunner extends CommandRunner<int> {
 
   /// Dispatches [args] with the `.frxrc` defaults applied.
   ///
-  /// Here rather than in [runFrx], because [runFrx] is only the top of the
-  /// process: `batch` and `new` build a command line and hand it back to the
-  /// runner, and a default applied only on the way in from the shell was one
-  /// the project set and a batch quietly ignored.
+  /// Here rather than in [runFrx], which is only the top of the process: a
+  /// default belongs to the command however it is reached.
   @override
   Future<int?> run(Iterable<String> args) =>
       super.run(_withConfigDefaults(args.toList()));
@@ -171,9 +157,8 @@ class FrxRunner extends CommandRunner<int> {
   /// The `--root <dir>` / `--root=<dir>` value in [args], if any — so `.frxrc`
   /// is looked up from the same place the command searches.
   ///
-  /// The last one, as `args` reads a repeated option: `batch` appends its own
-  /// `--root` after whatever an intent carried, and the first would have
-  /// applied one project's defaults to a command writing into another.
+  /// The last one, as `args` reads a repeated option: the first would apply one
+  /// project's defaults to a command writing into another.
   static String? _rootArg(List<String> args) {
     String? root;
     for (var i = 0; i < args.length; i++) {

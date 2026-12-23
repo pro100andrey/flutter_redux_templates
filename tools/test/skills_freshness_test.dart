@@ -88,15 +88,11 @@ void main() {
         .map((n) => n.substring(4))
         .toSet();
 
-    // The four the router names instead: `create` makes the project this runs
-    // in, `new` is an interactive dialogue an agent cannot drive,
-    // `completions` configures a shell, and `update-skills` writes the skills
-    // themselves — a skill describing it would be the tree explaining how it
-    // is regenerated, and `doctor` reports staleness anyway.
+    // `create` makes the project this runs in, and `update-skills` writes the
+    // skills themselves — a skill describing it would be the tree explaining
+    // how it is regenerated, and `doctor` reports staleness anyway.
     const notReachedForMidTask = {
       'create',
-      'new',
-      'completions',
       'update-skills',
       // `check` is what the hook runs after a write, by itself. The router and
       // the `doctor` skill say it can be run by hand.

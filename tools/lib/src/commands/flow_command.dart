@@ -145,7 +145,7 @@ class FlowCommand extends Command<int> with NameArg {
       throw FrxRefusal(
         'no page "${input.camel}" — expected '
         '${artifact.connectorFile(workspace.appConnectors).path}.\n'
-        'Run `frx list-routes` to see the pages that exist.',
+        'Run `frx graph` to see the pages that exist.',
       );
     }
 

@@ -80,10 +80,9 @@ class AppStateSource extends FileSource {
   /// directory) until a `business/lib/redux/app_state.dart` is found. This lets
   /// the CLI run from anywhere inside the monorepo, or after a global install.
   ///
-  /// For a caller with **no** workspace yet — `list-substates` resolving from
-  /// the user's `--root`, and `TargetResolver` asking whether there is a
-  /// project of either kind above. A caller that already holds one uses
-  /// [AppStateSource.of]:
+  /// For a caller with **no** workspace yet — `TargetResolver` asking whether
+  /// there is a project of either kind above. A caller that already holds one
+  /// uses [AppStateSource.of]:
   /// walking up from a root already found can only return the same file, or one
   /// outside the repo, and the second is what it did.
   factory AppStateSource.locate({String? startDir}) =>

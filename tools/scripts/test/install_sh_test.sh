@@ -59,7 +59,6 @@ make_release() {
 #!/bin/sh
 case "\${1:-}" in
   --version) echo '$2' ;;
-  completions) echo "# stub completions for \${2:-}" ;;
   *) echo 'frx stub' ;;
 esac
 EOF
@@ -152,7 +151,7 @@ for s in $SHELLS; do
   echo "--- under $sh_cmd"
 
   # A good release, installed twice: the second run is the upgrade path, and
-  # must not add a second PATH line or a second completions line.
+  # must not add a second PATH line.
   h="$WORK/h$n-good"
   run_install "$sh_cmd" "$h" /bin/zsh good ''
   check "[$s] installs: exit 0" [ $? -eq 0 ]
@@ -161,7 +160,7 @@ for s in $SHELLS; do
   run_install "$sh_cmd" "$h" /bin/zsh good ''
   check "[$s] re-run: exit 0" [ $? -eq 0 ]
   check "[$s] re-run: PATH line still once" [ "$(count '# added by frx installer' "$h/.zshrc")" = 1 ]
-  check "[$s] re-run: completions line still once" [ "$(count '# frx completions' "$h/.zshrc")" = 1 ]
+  check "[$s] the PATH line is all it wrote" [ "$(command grep -c . "$h/.zshrc")" = 2 ]
 
   # A tampered archive: refused, and nothing of it left behind.
   h="$WORK/h$n-tampered"

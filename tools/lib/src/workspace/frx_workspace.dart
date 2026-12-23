@@ -261,10 +261,10 @@ class FrxWorkspace {
 
   /// Directories under `ui/lib/` that hold widgets, by folder name, sorted.
   ///
-  /// Backs both `--dir` completion and the extension's folder picker, so the
-  /// two never disagree about what exists. The list is a suggestion, not the
-  /// allowed set: `--dir` also takes a name that does not exist yet, and
-  /// creates it.
+  /// Backs both `list-widget-dirs` and what `add-widget` says of a missing
+  /// `--dir`, so the two never disagree about what exists. The list is a
+  /// suggestion, not the allowed set: `--dir` also takes a name that does not
+  /// exist yet, and creates it.
   ///
   /// Only folders that already contain a `.dart` file are offered. An empty
   /// folder is not an established home — offering `widgets/`, left behind by

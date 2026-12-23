@@ -61,8 +61,7 @@ find the repo root. Pass `--root <dir>` to override.
 
 ## Command map
 
-Every command but `create` and `completions` has a short alias, in the second
-column. `frx --help` lists the commands, and `frx <command> --help` every flag.
+Every command but `create` has a short alias, in the second column. `frx --help` lists the commands, and `frx <command> --help` every flag.
 
 | Command | | What it does |
 | --- | --- | --- |
@@ -82,16 +81,12 @@ column. `frx --help` lists the commands, and `frx <command> --help` every flag.
 | `add-connector` | `ac` | A `StoreConnector` in `app` that builds a widget `add-widget` wrote |
 | `add-nav` | `an` | Wire a navigation hop between two pages — callback, dispatch, params |
 | `add-theme-extension` | `ate` | `ThemeExtension` in `ui` |
-| `new` | `i` | Interactive wizard over all of the above |
-| `batch` | `bat` | Wire a declared list of artifacts in **one transaction** (file or stdin) |
 | **Edit existing** | | |
 | `add-field` | `af` | Add a field to a substate's `@freezed` state (+ setter) |
 | `add-selector` | `asel` | Add a computed getter to a substate's `Select<Pascal>` |
 | `rename` | `mv` | Rename a substate/page — files, classes, **every** wiring reference |
 | `remove` | `rm` | Delete any artifact — substate, page, state field, selector, action, model, widget, connector, service — **and unwire it** |
 | **Inspect** | | |
-| `list-substates` | `ls` | Substates composed into `AppState` (table or `--json`) |
-| `list-routes` | `lr` | Routes registered in `AppRouter` (table or `--json`) |
 | `list-widget-dirs` | `lwd` | The `ui/lib` folders that hold widgets — what `add-widget --dir` suggests |
 | `list-mixins` | `lm` | The action mixins, what each implies and what it excludes |
 | `which` | `w` | Resolve an identifier (class/route/field) → its artifact |
@@ -100,10 +95,8 @@ column. `frx --help` lists the commands, and `frx <command> --help` every flag.
 | `doctor` | `dr` | Audit wiring drift, codegen & placement; `--fix` auto-repairs |
 | `check` | `ck` | Whether the wiring of the given files is whole — silent when it is; what an agent's hook runs after a write |
 | **Workflow** | | |
-| `watch` | `wa` | `build_runner watch` from anywhere (workspace or `--package`) |
 | `upgrade` | `up` | Replace this binary with the newest release (`--check` asks without installing; needs `tar`) |
 | `update-skills` | `us` | Rewrite `.claude/skills/` from this frx's own commands — what `doctor --fix` runs for a stale tree |
-| `completions` | | Shell completion script for bash / zsh / fish |
 
 ---
 
@@ -118,7 +111,7 @@ column. `frx --help` lists the commands, and `frx <command> --help` every flag.
 | `--force` / `-f` | scaffolders | Overwrite existing files (`add-field -f` instead retypes a field that exists) |
 | `--apply` / `-a` | `remove` / `rename` | Carry out a destructive op (previewed by default) |
 | `--format` | everything that writes | Run `dart format` on the changed files (default **on**; `--no-format` to skip). In a file that was there before, lines the command did not write stay as they were, formatted or not |
-| `--build-runner` / `-b` | codegen artifacts, `add-field`, `rename`, `remove`, `batch` | Run `build_runner` right after — or hand it to a running watch. `--no-build-runner` says no, whatever `.frxrc` says |
+| `--build-runner` / `-b` | codegen artifacts, `add-field`, `rename`, `remove` | Run `build_runner` right after — or hand it to a running watch. `--no-build-runner` says no, whatever `.frxrc` says |
 | `--diff` | `rename`, `remove`, `add-field`, `add-selector`, `add-nav`, `update-skills` | Print a unified diff of the change |
 | `--doc` | `add-field`, `add-selector` | What the field or getter is, in words: a `///` comment above it, and for a field above its getter too. None is written without it |
 | `--no-selector` | `add-field`, `add-action -k waiting` | Skip the `Select<Pascal>` getter (on by default — a field a connector cannot read, or a waiting action a page cannot ask about, is half-wired) |
@@ -167,10 +160,6 @@ not happen, with the command to run. On Windows `dart` is
 found the way the editor extension finds it: a Flutter-only install puts a
 `dart.bat` on `PATH` that a process cannot start directly, so frx looks for
 `dart.exe`, then the SDK Flutter caches beside the batch file.
-
-[`frx batch`](#a-feature-at-a-time--frx-batch) widens the boundary rather than
-nesting one: a whole declaration of intents becomes a single transaction, so a
-failure at the fifth intent leaves nothing of the first four.
 
 ---
 
@@ -221,8 +210,7 @@ result *is* the plan plus a marker.
 - **`warnings`** is always present, empty when there is nothing to say: what
   the human report prints as `⚠` lines — a `--public` page whose guard frx
   could not find, an `add-field` step it skipped or left undone, the
-  files a `remove` leaves naming what it takes away. A batch's are every
-  intent's, in order.
+  files a `remove` leaves naming what it takes away.
 - **`build`** appears when the command's artifact needs codegen, always with the
   same seven fields. `ran`, `handedToWatch`, `watchPid`, `failed` and `error`
   describe an **event**, and a plan has had none: in the planned state they
@@ -254,10 +242,8 @@ acts rather than when it audits later. (`doctor` keeps the converse: an
 *orphaned* watch is a standing property of the machine, so it belongs to the
 audit.)
 
-**One stated exception: `frx new` has no `--json`.** It is a dialogue, and it
-prints the flag-driven command it is about to run — so a non-interactive caller
-uses *that* command, with its own `--json`, instead. Every other command that
-writes accepts the flag, and `frx_command_test.dart` fails if one does not.
+Every command that writes accepts the flag, and `frx_command_test.dart` fails if
+one does not.
 
 ---
 
@@ -405,7 +391,7 @@ derives one from its page name and frx cannot know it, so the child reads
 `…/profile` rather than a guess.
 
 `add-page` writes a plain `AutoRoute`, but everything that *reads* the router —
-`list-routes`, `doctor`, `flow`, `remove`, `rename` — also counts the four
+`graph`, `doctor`, `flow`, `remove`, `rename` — also counts the four
 transition subclasses, because auto_route spells a transition by subclassing
 rather than by argument: `CustomRoute` (a sheet over the screen behind it, via
 `opaque: false`), `MaterialRoute`, `CupertinoRoute`, `AdaptiveRoute`. Hand-edit
@@ -417,11 +403,9 @@ A connector that is not where `add-page` put it is found through the router's
 import of it — a file that declares the connector's class, not just one of its
 name — and its page is the file the connector imports that declares the page's
 class, or `ui/lib/pages/` when none does. Move both into `auth/` and `remove`,
-`rename` and `add-nav` follow them there, as `list-routes`, `flow` and `doctor`
-follow the connector; `add-nav` writes its imports relative to where the
-connector now sits.
-`list-routes --json` gives `"connector": null` for a route whose connector is
-not on disk, rather than a path to nothing.
+`rename` and `add-nav` follow them there, as `graph`, `flow` and `doctor` follow
+the connector; `add-nav` writes its imports relative to where the connector now
+sits.
 
 ### Navigation between pages
 
@@ -640,10 +624,10 @@ yield `PinFormField`.
 
 `--dir` is required. The old default filled `ui/lib/widgets/` with nothing while
 every real widget was placed by hand into a folder named for what it *is*.
-Completion and the editor's picker list the folders already in use; a name that
-does not exist yet creates one (`lower_snake_case`), and the folders that hold
-something other than widgets — `theme`, `models`, `generated`, `l10n`, `pages`
-— are refused.
+`frx list-widget-dirs` and the editor's picker list the folders already in use; a
+name that does not exist yet creates one (`lower_snake_case`), and the folders
+that hold something other than widgets — `theme`, `models`, `generated`, `l10n`,
+`pages` — are refused.
 
 **A connector builds a widget that exists**, so `add-widget` comes first.
 `add-connector` finds the widget in whichever `ui/lib/<dir>/` holds it, by the
@@ -659,101 +643,6 @@ without `ui/lib/` and `.dart`, names the widget outright:
 ```bash
 frx add-connector containers/auth_from_container   # → AuthFormContainerConnector
 ```
-
-### A feature at a time — `frx batch`
-
-```bash
-frx batch feature.json            # apply, in one transaction
-frx batch feature.json --dry-run  # the combined plan, kept out of the tree
-cat feature.json | frx batch -    # from standard input
-frx batch feature.json --json     # the combined plan in the machine write format
-```
-
-```json
-{
-  "intents": [
-    { "command": "add-substate", "args": ["cart"], "options": { "kind": "table" } },
-    { "command": "add-page", "args": ["checkout"], "options": { "public": true } },
-    { "command": "add-action", "args": ["submit"],
-      "options": { "state": "cart", "kind": "waiting" } }
-  ]
-}
-```
-
-Each intent is a command you would have typed, as data: its `command` (full
-name or the short one the shell takes — `as`, `ap`), its positional `args`, and
-its `options` (`true` → `--flag`, `false` → `--no-flag`, or nothing for a flag
-that has no negation — `"public": false` is `--public` left off — a string or
-number → `--flag value`, a list → the flag repeated). `.frxrc` defaults apply to
-each intent as they would to the command typed.
-
-**One rollback boundary where eight invocations are eight boundaries.** That is
-what a batch is for — not fewer keystrokes. A failure at the fifth intent leaves
-nothing of the first four: the whole batch is
-[one transaction](#shared-flags--conventions).
-
-**Intents apply in the order written, and fail loudly.** `add-action` refuses a
-substate that is not there and `add-nav` refuses a destination that is not
-registered, so a prerequisite has to come before what needs it. Atomicity is what
-makes the refusal free — the batch stops, nothing is written, and the author fixes
-the order. Topological sorting was rejected on **visibility** rather than
-difficulty: silently reordering would hide a prerequisite that belongs to the
-architecture, not to frx's internals.
-
-**Scope is the creation commands only.** Every `add-*`, including the field,
-selector and navigation commands — they are the ordering case and cannot be
-excluded without removing the point. `rename` and `remove` are **refused with the
-reason**: a declaration file that deletes artifacts is a different class of risk,
-nothing asked for it, and the asymmetry runs one way — widening later is additive,
-narrowing after release is a break.
-
-**The dry-run gate belongs to the batch.** An intent carrying `--dry-run`,
-`--json`, `--build-runner` or `--format` is refused — in its `options` or spelled
-into its `args`, since either reaches the command. Those flags decide *when or
-whether* the batch writes, so a per-intent one would make the batch partly a
-rehearsal. An intent asking for `--help` is refused too, pointing at `frx
-<command> --help`.
-
-Codegen runs **once** after the batch, outside the transaction, once per package
-it wrote, each package after the ones its pubspec depends on. A build that fails
-does not stop the others — a package left unbuilt behind a failing one is one
-more thing to find out alone — and the batch exits with the first failure's
-code, the transaction staying applied. The human report ends with a line per
-package; the machine result's `build` object names the **first** — its `ran`,
-`handedToWatch` and `failed` are aggregated across all of them, because those
-are what a consumer acts on and reporting only the first package's outcome
-could say nothing was handed to a watch while another package's build had been.
-
-**The dry run is the batch applied and unwound.** It has to be: `add-action`
-refuses a substate that is not there, so intent five's plan does not exist until
-intents one to four have happened. So a dry run really does touch the tree, inside
-the transaction, and restores it — the same rollback the failure path uses, with
-formatting and codegen skipped. Worth knowing rather than glossing: a dry run
-killed mid-flight leaves the tree changed, and so does an unwind that cannot
-restore a file — which says so rather than `nothing kept`, lists what is still
-in the tree, and exits `70`.
-
-**It is deliberately not the changeset format.** A changeset describes file
-operations; a batch declares intents. Feeding a changeset back in would mean
-"apply exactly these file edits", bypassing the readers that derive them — and
-deriving the edits rather than being told them is where frx's value lives. The
-appealing symmetry of "plan out, plan in" was examined and withdrawn.
-
-### Interactive wizard
-
-```bash
-frx new        # or: frx i
-```
-
-Pick an artifact, answer a few prompts; the wizard echoes the equivalent
-flag-driven command first, so it doubles as a tutor. What it asks is read off
-the command it builds — the `--kind` menus, a widget's folder after its kind
-(the kind's usual home offered first), a model's `--serializable` — and the line
-it runs gets `.frxrc` like one you typed. A default you accept is left off that
-line, so `.frxrc`'s `substateKind` still applies; a folder is checked by
-`add-widget`'s own rule, asking again with the reason; and with `"buildRunner":
-true` there it does not ask about codegen — the project has answered, and a
-typed `--no-build-runner` is how to overrule it.
 
 ---
 
@@ -877,10 +766,6 @@ frx add-field my_profile nickname:String? --diff --dry-run
 ## Inspect
 
 ```bash
-frx list-substates                # human table
-frx list-substates --json         # {substates:[{field,type,file}]}
-frx list-routes --json            # {routes:[{route,path,connector}]}
-
 frx which LogInState              # → substate  log_in (from the State suffix)
 frx which HomeRoute --json        # → {"kind":"page","name":"home","suffix":"Route",…}
 frx which SelectForgotPassword    # → substate  forgot_password (from the Select prefix)
@@ -1369,24 +1254,12 @@ just marks the row.
 
 ## Workflow
 
-### Watch codegen
+### Around a running watch
 
-```bash
-frx watch                                  # dart run build_runner watch --workspace …
-frx watch --package business               # narrow to one package (smaller builder graph)
-frx watch --print                          # show the command without running it
-```
+`dart run build_runner watch --workspace`, from the repo root, regenerates on
+every save; the editor's **Watch** starts the same one.
 
-**Stopping it.** Ctrl-C lets build_runner finish the cycle it is in and exit; a
-second Ctrl-C kills the watch and exits `130` — the way out of a wedged one,
-during a stop as before it. A `SIGTERM` or a closed terminal stops it once,
-however often it arrives — a second `SIGINT` would turn build_runner's drain
-into a hard exit, so one after a Ctrl-C only waits out the drain that Ctrl-C
-started — and a drain that takes longer than ten seconds is killed. On Windows
-the whole process tree goes with it, the build script under the launcher
-included.
-
-**Every other command stands down around a running watch.** A second
+**Every command stands down around a running watch.** A second
 build_runner asks the incumbent to exit ("Exiting as requested by another
 build_runner process"), so `-b` hands the build over instead of taking it, and
 the copy-paste hint arrives as a fallback rather than an instruction — following
@@ -1408,33 +1281,6 @@ orphan is reparented to the user manager, whose pid is not 1, and there the two
 answers swapped — a dead watch read as live and the orphan stopped being
 reported.
 
-### Shell completions
-
-The one-line installer wires these in for you — a `# frx completions` line in
-the profile it also put `PATH` into (zsh, bash), or `~/.config/fish/completions/frx.fish`
-(fish); `--no-modify-path` leaves both alone. By hand:
-
-```bash
-# bash — add to ~/.bashrc:
-source <(frx completions bash)
-# zsh — add to ~/.zshrc, after `autoload -Uz compinit && compinit`:
-source <(frx completions zsh)
-# fish — save to ~/.config/fish/completions/frx.fish:
-frx completions fish > ~/.config/fish/completions/frx.fish
-```
-
-Completes commands, a command's flags, `--kind` values, and each positional as
-what its command declares it to be — resolved live by a hidden `frx __complete`,
-so it can't drift from the CLI. A substate argument (`add-field`, `-s`) offers
-the substates; `add-nav`'s two and `flow`'s page offer the routes; `add-package`
-offers the packages; a name `remove`, `rename` or `which` looks up offers any
-artifact; and a name about to be written (`add-action <name>`) offers nothing.
-
-zsh completes only once its completion system is loaded (`compinit`), which a
-stock macOS zsh never does. Without it the script registers nothing and says
-nothing — no `command not found: compdef` at every new shell; add the
-`compinit` line above it to get completions.
-
 ---
 
 ## Project defaults — `.frxrc`
@@ -1452,9 +1298,8 @@ Drop a `.frxrc` JSON at the repo root to set the house style once:
 ```
 
 Each flag's value is applied only when the command accepts that flag and you didn't
-pass it — **an explicit CLI flag always wins** — and to every command frx runs,
-each intent of a `batch` and the line `new` builds included. Either spelling
-counts as passing it, so `--no-build-runner` beats `"buildRunner": true` as `-b`
+pass it — **an explicit CLI flag always wins**. Either spelling counts as passing
+it, so `--no-build-runner` beats `"buildRunner": true` as `-b`
 beats `false`. `false` writes the flag's negation (`"format": false` is
 `--no-format`, `"buildRunner": false` is `--no-build-runner`). With `--root`
 given more than once, `.frxrc` is read from the last, the one the command

@@ -78,8 +78,8 @@ BuildReport plannedBuild(BuildStep step) => (
 
 /// The operation [c] amounts to, by the name the machine write format emits.
 ///
-/// The one place a verb is decided, so a plan, a `--json` result and a batch's
-/// combined report cannot disagree about what happened. `create` vs
+/// The one place a verb is decided, so a plan and a `--json` result cannot
+/// disagree about what happened. `create` vs
 /// `overwrite` is read off the disk at call time, so a plan printed before
 /// applying tells the truth about what it is about to replace.
 String operationOf(Change c) => switch (c) {
@@ -122,19 +122,6 @@ class WriteReport {
     for (final c in plan.changes) _Frozen.of(c, relativeTo),
   ], warnings);
 
-  /// Merges [parts] into one result, in written order — what a batch emits.
-  ///
-  /// A batch is one changeset as far as a consumer is concerned: it applied
-  /// completely or not at all, so describing it as several results would
-  /// suggest a partial state the transaction has made impossible. Its
-  /// warnings are every intent's, in the same order.
-  factory WriteReport.batch(String command, Iterable<WriteReport> parts) =>
-      WriteReport._(
-        command,
-        [for (final p in parts) ...p._changes],
-        [for (final p in parts) ...p.warnings],
-      );
-
   final String _command;
   final List<_Frozen> _changes;
 
@@ -143,11 +130,6 @@ class WriteReport {
 
   /// The plan, one `  <verb>  <path>` line per change, paths relative to
   /// [from].
-  ///
-  /// The one rendering of a plan: a single command prints it before applying,
-  /// and `batch` prints it from the reports its intents handed over, where all
-  /// the transaction itself holds is flat lists of paths with no operation on
-  /// them.
   ///
   /// A change one of the [blocked] collisions stands in the way of says so at
   /// the end of its line, so a preview shows what the run would refuse.

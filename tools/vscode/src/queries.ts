@@ -262,11 +262,10 @@ export interface GraphMemo {
 /**
  * The whole app as one graph, or null when frx couldn't be read.
  *
- * What `list-substates` and `list-routes` answer, and more: what belongs to
- * each substate (its actions and selectors) and the facts the two list commands
- * don't carry (a route's `initial`/`public`, an action nothing dispatches). The
- * tree, the Map and the pickers all read it, once per change, through the
- * session's `GraphStore`.
+ * Every substate with what belongs to it (its actions and selectors), every
+ * route, and the facts about them (a route's `initial`/`public`, an action
+ * nothing dispatches). The tree, the Map and the pickers all read it, once per
+ * change, through the session's `GraphStore`.
  *
  * With a [memo], stdout equal to the last one read through it is answered with
  * that read's object, unparsed — so an unchanged app costs one string

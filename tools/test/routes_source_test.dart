@@ -278,7 +278,7 @@ void _routeSubclassTests() {
       // auto_route spells a transition as a subclass, not as an argument: a
       // sheet over the screen behind it is a `CustomRoute(opaque: false)`.
       // Matching the base class by name hid such a screen from every reader at
-      // once — `list-routes` omitted it, doctor called its connector
+      // once — the route list omitted it, doctor called its connector
       // unregistered, and `flow` deleted its document as a page that had gone.
       expect(routes.map((r) => r.routeType), [
         'HomeRoute',

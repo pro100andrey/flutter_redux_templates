@@ -106,9 +106,8 @@ void _optionWiringTests() {
       // Kept after the writing commands moved onto a base that declares both
       // together, because that base is not the only way into this parser.
       // Every `list-*`, `doctor`, `graph`, `flow` and `which` reads rather than
-      // writes, and `batch` and `rename` write without extending it — all of
-      // them declare `--json` and `--root` by hand, and any of them can drop
-      // one.
+      // writes: they declare `--json` and `--root` by hand, and any of them can
+      // drop one.
       //
       // The exemption is the rule's own reason read backwards: a command that
       // does not act on an existing repository has no root to be given, and
@@ -134,8 +133,8 @@ void _optionWiringTests() {
     });
 
     test('--root is described by the shared text', () {
-      // The string is shared so it cannot drift, and `list-substates` still
-      // spelled its own — the case `options.dart` names as the reason. The
+      // The string is shared so it cannot drift; one command still spelled its
+      // own — the case `options.dart` names as the reason. The
       // one command that only accepts a root says so in the other shared line.
       for (final c in commands) {
         if (c.argParser.options['root'] case final root?) {
@@ -155,14 +154,7 @@ void _optionWiringTests() {
       // already does well.
       //
       // "Writing command" is read off `--format`, which is exactly the set that
-      // changes files (`frx new` is the stated exception: it is a dialogue, and
-      // it prints the flag-driven command it would run so a non-interactive
-      // caller uses that instead).
-      //
-      // Kept for the same reason as the check above, and for two commands in
-      // particular: `rename` and `batch` declare `--format` themselves, so the
-      // pairing the base guarantees for everything else is still theirs to get
-      // right.
+      // changes files.
       for (final c in commands) {
         if (!c.argParser.options.containsKey('format')) {
           continue;

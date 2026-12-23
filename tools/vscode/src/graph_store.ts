@@ -2,11 +2,10 @@
 // everything that asks what the app contains — the tree, the Map, and the
 // pickers that offer a substate or a page.
 //
-// `frx graph --json` answers all of them — it carries the rows `list-substates`
-// and `list-routes` print, whole — so one read per change, held here, is what
-// they share, and whoever draws from it redraws when it changes. Asked
+// `frx graph --json` answers all of them, so one read per change, held here, is
+// what they share, and whoever draws from it redraws when it changes. Asked
 // separately, each change would cost a read for the tree, another for the Map,
-// and two list reads per picker.
+// and one per picker.
 import * as vscode from 'vscode';
 
 import * as frx from './frx';

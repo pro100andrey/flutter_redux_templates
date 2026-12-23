@@ -15,10 +15,9 @@
 ///
 /// Every command that writes a plan of its own is built on it — those whose
 /// whole output is new files, those that also wire what they wrote into
-/// existing source, and `remove` and `rename`, which take away and move. Two
-/// write without it: `batch`, which runs other commands inside one transaction
-/// and settles and builds once for all of them, and `create`, which unpacks a
-/// project where there is no workspace yet to plan against.
+/// existing source, and `remove` and `rename`, which take away and move. One
+/// writes without it: `create`, which unpacks a project where there is no
+/// workspace yet to plan against.
 library;
 
 import 'package:args/args.dart';
@@ -42,8 +41,8 @@ export '../engine/write_path.dart' show WritePlan;
 /// writing at all.
 ///
 /// `--format`, `--json` and `--root` are not here: every writing command takes
-/// all three, and making them optional is how `list-substates` ended up with
-/// its own drifted help text for `--root`.
+/// all three, and making them optional is how one command ended up with its own
+/// drifted help text for `--root`.
 class WriteFlags {
   /// A command that writes when it is run: `--dry-run` shows the plan instead,
   /// and [force] offers `--force` to overwrite what is already there.

@@ -51,8 +51,6 @@ class WhichCommand extends Command<int> with NameArg {
   @override
   String get invocation => 'frx which <identifier>';
 
-  /// Declared so completion knows what the argument is — a name looked up,
-  /// which may be any artifact.
   @override
   List<String> get positionals => const ['identifier'];
 

@@ -20,14 +20,13 @@ import '../workspace/frx_workspace.dart';
 
 /// The CLI's contract, emitted as TypeScript the extension imports.
 ///
-/// **Why generate rather than assert.** `completions_command` already proves
-/// the seam: it reads `option.allowed` off the parser, so shell completion
-/// cannot drift, ever. Everything the editor knows was hand-copied instead —
-/// the marker path four times, `remove --kind` in seven places, and four more
-/// `--kind` sets that no test covered at all. `extension_contract_test` stood
-/// in for the missing seam by regexing the TypeScript, and its fifth check
-/// asserts that a constant does *not* exist, which is a test whose job is to
-/// stop a duplicate coming back.
+/// **Why generate rather than assert.** A command's own parser holds what the
+/// editor has to know, and cannot drift from itself. All of it was hand-copied
+/// instead — the marker path four times, `remove --kind` in seven places, and
+/// four more `--kind` sets that no test covered at all.
+/// `extension_contract_test` stood in for the missing seam by regexing the
+/// TypeScript, and its fifth check asserts that a constant does *not* exist,
+/// which is a test whose job is to stop a duplicate coming back.
 ///
 /// The same shape as `SkillGen` and the packed template: derived from the
 /// command objects, written to disk because the consumer's CI has Node and no

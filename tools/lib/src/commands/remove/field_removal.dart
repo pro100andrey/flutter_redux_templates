@@ -189,8 +189,8 @@ mixin FieldRemoval on WritingCommand {
       // answers "not a wired frx substate or page" for every field there is,
       // which is a dead end dressed as a next step.
       refuse(
-        'No substate declares a field "$field" (see `frx list-substates` for '
-        'the slices, and `frx graph --focus <slice>` for what each holds).',
+        'No substate declares a field "$field" (see `frx graph` for the '
+        'slices, and `frx graph --focus <slice>` for what each holds).',
       );
     }
     if (owners.length > 1) {

@@ -35,10 +35,9 @@
 ///
 /// So an index must not outlive the read that made it, and nothing may write
 /// Dart inside its scope: a command *plans* in one ([inSourceIndex]) and writes
-/// after it is closed, and each intent of a batch opens its own. There is no
-/// invalidation to get wrong. Checking a file for change by its modification
-/// time was tried, and a same-length rewrite inside one timestamp tick served
-/// the stale tree about half the time.
+/// after it is closed. There is no invalidation to get wrong. Checking a file
+/// for change by its modification time was tried, and a same-length rewrite
+/// inside one timestamp tick served the stale tree about half the time.
 library;
 
 import 'dart:async';
@@ -289,7 +288,7 @@ const _zoneKey = #frxSourceIndex;
 /// for the same choice: `dart test` runs a suite's cases on one isolate, so a
 /// global is shared state between them. A process-global was tried and is the
 /// wrong shape twice over — a listing is a snapshot of a directory, and
-/// `frx batch` writes between intents.
+/// `frx doctor --fix` writes between its reads.
 ///
 /// Outside a scope every lookup gets a fresh index and therefore no caching.
 /// That is the safe default: a caller that has not said how long its snapshot

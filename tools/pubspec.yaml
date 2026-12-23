@@ -9,7 +9,7 @@ version: 0.4.0
 # stays isolated from the app's resolution and so it can be installed globally:
 #   dart install --source path tools     # exposes the `frx` executable on PATH
 # During development, from this directory:
-#   dart run frx list-substates
+#   dart run frx graph
 environment:
   sdk: ^3.14.0
 

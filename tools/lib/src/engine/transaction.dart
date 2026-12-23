@@ -2,21 +2,13 @@
 /// journal it unwinds by.
 library;
 
-import 'dart:async';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-import 'build_step.dart';
 import 'changeset.dart';
-import 'write_report.dart';
 
-/// One rollback boundary, across as many changesets as are staged into it.
-///
-/// A single `apply` is a one-changeset transaction. A batch is the reason this
-/// is a value: a batch is not merely fewer keystrokes, it is **one rollback
-/// boundary where eight invocations are eight boundaries**, and a failure at
-/// the fifth leaves the first four applied.
+/// One rollback boundary: what a changeset did to the tree, and how to undo it.
 class WriteTransaction {
   final _journal = _Journal();
 
@@ -35,9 +27,8 @@ class WriteTransaction {
 
   /// Carries out [plan], recording how to undo every step.
   ///
-  /// Throws on failure without unwinding — the owner decides, because in a
-  /// batch the failure of the fifth changeset has to take the first four with
-  /// it.
+  /// Throws on failure without unwinding: `commit` does that, and is where the
+  /// failure becomes one a reader is told about.
   void stage(Changeset plan) {
     final changes = plan.changes;
     // Deletes first: `add-substate --force` clears a folder it is about to
@@ -80,8 +71,7 @@ class WriteTransaction {
           final file = File(c.path);
           _journal.capture(file);
           file.writeAsStringSync(c.written);
-          // The first edit's `before`, whatever a batch does to the file after
-          // it; and none for a file the batch itself wrote.
+          // None for a file this transaction itself wrote.
           if (!written.contains(c.path)) {
             edited[c.path] = c.before;
           }
@@ -124,22 +114,6 @@ class WriteTransaction {
   /// is as it was.
   List<String> rollback() => _journal.rollback();
 }
-
-const _transactionKey = #frxTransaction;
-
-/// The transaction `apply` joins, or null when each changeset is its own.
-///
-/// A zone value for the reason the console is one: `apply` is reached through
-/// fifteen commands, and threading a parameter through every one of them would
-/// be a larger change than the batch it serves. A zone value is scoped to the
-/// body that asked for it and cannot leak into whatever runs next — which a
-/// mutable global would, since `dart test` runs a suite's cases on one isolate.
-WriteTransaction? get currentTransaction =>
-    Zone.current[_transactionKey] as WriteTransaction?;
-
-/// Runs [body] with every `apply` inside it staging into [transaction].
-R withTransaction<R>(WriteTransaction transaction, R Function() body) =>
-    runZoned(body, zoneValues: {_transactionKey: transaction});
 
 /// The undo log a transaction builds as it goes, unwound in reverse on
 /// failure.
@@ -279,31 +253,3 @@ class _Journal {
 
 /// One reversal: what it does, phrased for a reader, and the doing of it.
 typedef _Undo = ({String describe, void Function() run});
-
-/// A transaction whole commands join — what `batch` opens around its intents.
-///
-/// Joining changes what a command owes after its write as well as where the
-/// write goes: its report and its codegen step are handed over rather than
-/// printed and run, because a batch reports once and builds once. A plain
-/// [WriteTransaction] is only a rollback boundary, which is all `create` asks
-/// of one.
-class BatchTransaction extends WriteTransaction {
-  /// Build steps the staged changesets asked for, for the caller to run
-  /// **once** after the transaction closes. Codegen is not part of the
-  /// transaction: it rolls nothing back, and running it per changeset would run
-  /// it eight times.
-  final List<BuildStep> buildSteps = [];
-
-  /// Each staged changeset in the machine write format, in order — what a batch
-  /// emits as one combined plan.
-  ///
-  /// Collected by `runChangeset` rather than derived from the transaction,
-  /// because a report has to be frozen *before* its changeset is applied:
-  /// `create` vs `overwrite` and the diff are both read off the disk as it
-  /// stands.
-  final List<WriteReport> reports = [];
-
-  /// What the staged commands still have to do, for `settle` to run once the
-  /// batch commits — see `WritePlan.afterApply`.
-  final List<Future<void> Function()> afterApply = [];
-}

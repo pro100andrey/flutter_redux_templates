@@ -164,7 +164,6 @@ dart run bin/frx.dart <command>     # or `dart install .` to get `frx` on PATH
 
 | Command | What it scaffolds / does |
 | --- | --- |
-| `new` | **Interactive wizard** — pick an artifact, answer prompts; echoes the equivalent command |
 | `add-substate` | AsyncRedux substate (value / search / table) + AppState & selectors wiring |
 | `add-page` | Page + `@RoutePage()` connector + `AutoRoute` in `AppRouter` (`--public`, `--param`, `--path`) |
 | `add-tabs` | `AutoTabsScaffold` shell + tab pages + nested route |
@@ -178,18 +177,14 @@ dart run bin/frx.dart <command>     # or `dart install .` to get `frx` on PATH
 | `add-enum` | Plain enum in `models` (`-v` per value) |
 | `add-service` | Service + Redux dispatcher pair |
 | `add-theme-extension` | `ThemeExtension` in `ui` |
-| `batch` | Wire a declared list of artifacts (JSON file or stdin) in **one transaction** |
 | `remove` | Delete an artifact **and unwire it** — substate, page, action, model, widget, connector, service, a state field (`--kind field`, which takes its `Select` getter and setter action too), or one selector (`--kind selector`); previews first, `--apply` applies |
 | `rename` | Rename a substate/page — files, classes, **every wiring reference** (previews first) |
-| `list-substates` / `list-routes` | Inventory, human table or `--json` |
 | `list-widget-dirs` | The `ui/lib` folders that hold widgets — what `add-widget --dir` suggests |
 | `list-mixins` | The action mixins, what each implies and what it excludes |
 | `which` | Resolve an identifier (class/route/field) to its artifact (powers the editor's F2 rename) |
 | `flow` | Diagram a page's use cases (`<page>`), the whole app's navigation (`--routes`), or export both to `docs/flows/` (`--md`) |
 | `graph` | The whole app as one graph — substates, actions, pages, selectors, services and the edges between them, plus what frx **could not** resolve (`--json`, `--focus <id>`, `--fail-on-orphans` as a CI gate) |
-| `watch` | Run `build_runner watch` from anywhere (whole workspace, or one `--package`) |
 | `upgrade` | Replace the installed binary with the newest release — `--check` reports without installing |
-| `completions` | Print a shell completion script for bash / zsh / fish — `source <(frx completions zsh)` (completes commands, flags & live substate/route names) |
 | `doctor` | Audit wiring, codegen & placement drift; `--fix` auto-repairs what it can |
 
 Every generator supports `--dry-run`, `--force`, and `--format`; the ones whose
@@ -197,9 +192,8 @@ output needs codegen (substate, page, tabs, model, retrofit, theme extension,
 and `add-field`) also take `--build-runner`/`-b` to run it right after. The
 commands that edit existing files (`rename`, `remove`, `add-field`,
 `add-selector`, `add-nav`) take `--diff` to print a unified diff of the change
-alongside the plan. Everything that writes accepts `--json` — `frx new`, a
-dialogue, is the one exception — and emits the changeset in one format, marked
-applied or not; see
+alongside the plan. Everything that writes accepts `--json` and emits the
+changeset in one format, marked applied or not; see
 [the CLI README](tools/README.md#machine-readable-output).
 
 **Behaviour diagrams that can't rot.** `frx flow` reads the connectors' AST and
@@ -397,8 +391,8 @@ and leaves a `TODO` where its arguments go.
 
 `add-widget` writes the widget into `ui/lib/<dir>/`. `--dir` is required: the
 folder says what the widget *is*, and the old default left `ui/lib/widgets/`
-empty while every real widget was placed by hand. Completion lists the folders
-already in use; a new name creates one.
+empty while every real widget was placed by hand. `frx list-widget-dirs` lists
+the folders already in use; a new name creates one.
 More on connectors: [AsyncRedux documentation](https://asyncredux.com/flutter/category/connector).
 
 ### Navigation

@@ -162,9 +162,9 @@ enum ActionMixin {
 
   /// One line on what it does, for a picker or `--help`.
   ///
-  /// Here rather than in each consumer: the CLI's `allowedHelp`, the editor's
-  /// multi-select and the wizard all showed their own hand-typed copy, and two
-  /// of the three had drifted to eight of the ten mixins.
+  /// Here rather than in each consumer: the CLI's `allowedHelp` and the
+  /// editor's multi-select showed their own hand-typed copies, and one had
+  /// drifted to eight of the ten mixins.
   final String summary;
 
   /// A mixin this one is declared `on` — must be present and precede it.

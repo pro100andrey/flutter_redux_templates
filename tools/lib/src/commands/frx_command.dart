@@ -8,18 +8,16 @@ import '../util/dart_names.dart';
 /// or null when [command] is not one.
 ///
 /// The one naming rule the CLI keeps: a command that scaffolds an artifact is
-/// `add-` and the artifact. `batch` admits a command by it, and the editor's
-/// contract keys a command's `--kind` values by it, so it is stated here rather
-/// than tested in both.
+/// `add-` and the artifact. The editor's contract keys a command's `--kind`
+/// values by it.
 String? createdKindOf(String command) =>
     command.startsWith('add-') ? command.substring('add-'.length) : null;
 
 /// Every command a user can type, once each and in registration order.
 ///
 /// [CommandRunner.commands] is keyed by alias as well as by name, so its values
-/// repeat a command once per alias, and it lists `__complete`, which is the
-/// shell's rather than the user's. The skills and the completer both want the
-/// same answer, and each had spelled the walk.
+/// repeat a command once per alias, and it lists the hidden ones, which are not
+/// the user's to type.
 ///
 /// On any runner rather than on `FrxRunner`, so a command reads it off its own
 /// [Command.runner] without importing the runner that imports every command.

@@ -72,7 +72,7 @@ String renderCommandSkill(Command<int> cmd, Situation s) {
 /// a command that does not write through a plan (`doctor`, `flow`, a reader).
 ///
 /// Read off the parser, not stated once for every skill: one sentence for all
-/// of them told `remove` it had `--dry-run`, `add-nav` and `batch` they had
+/// of them told `remove` it had `--dry-run`, `add-nav` it had
 /// `--force`, and every command that a non-zero exit meant nothing landed,
 /// when a build that fails after the write exits non-zero over files that did.
 String? _writeContract(ArgParser parser) {

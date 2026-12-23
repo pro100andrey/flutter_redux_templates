@@ -50,7 +50,7 @@ extension SubstateTarget on WritingCommand {
         'Substate "${artifact.name.snake}" has no '
         '${p.relative(stateFile.path)} — is the name right? '
         '${known.isEmpty ? '' : 'Substates here: ${known.join(', ')} '}'
-        '(see `frx list-substates`).',
+        '(see `frx graph`).',
       );
     }
     return stateFile;

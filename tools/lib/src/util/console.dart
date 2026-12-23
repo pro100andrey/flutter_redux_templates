@@ -21,10 +21,9 @@ library;
 import 'dart:async';
 import 'dart:io' as io;
 
-/// The pair of sinks a command writes to, plus where it reads a piped
-/// declaration from.
+/// The pair of sinks a command writes to.
 class Console {
-  const Console(this.out, this.err, {this.input});
+  const Console(this.out, this.err);
 
   /// The real process streams.
   factory Console.standard() => Console(io.stdout, io.stderr);
@@ -35,27 +34,6 @@ class Console {
   /// Warnings and failures. Kept separate because `--json` consumers parse
   /// [out] and a warning mixed into it would break the parse.
   final StringSink err;
-
-  /// Standard input, when a test supplies one. Null means the process's own.
-  ///
-  /// Only `frx batch -` reads it, and it is here rather than read directly for
-  /// the reason the sinks are: a test that had to pipe a real stdin would need
-  /// a subprocess, which is what kept fifteen commands untested.
-  final String? input;
-
-  /// Everything on standard input, as text.
-  Future<String> stdinText() async =>
-      input ?? await io.systemEncoding.decodeStream(io.stdin);
-
-  /// One line of standard input, without its line ending, or null at the end
-  /// of it.
-  ///
-  /// What the `frx new` wizard reads its answers through. It read
-  /// `stdin.readLineSync()` directly, which is why the wizard was the one
-  /// command with no test of its own: every other command's input arrives as
-  /// arguments, and this one's arrives as a conversation. A [CapturedConsole]
-  /// answers from [input], one line per call.
-  String? readLine() => io.stdin.readLineSync();
 }
 
 const _key = #frxConsole;
@@ -75,26 +53,12 @@ R withConsole<R>(Console replacement, R Function() body) =>
 
 /// A console that keeps what was written, for tests.
 class CapturedConsole extends Console {
-  factory CapturedConsole({String? input}) =>
-      CapturedConsole._(StringBuffer(), StringBuffer(), input: input);
-  CapturedConsole._(this._out, this._err, {super.input})
-    : _lines = (input ?? '').split('\n').iterator,
-      super(_out, _err);
+  factory CapturedConsole() =>
+      CapturedConsole._(StringBuffer(), StringBuffer());
+  CapturedConsole._(this._out, this._err) : super(_out, _err);
 
   final StringBuffer _out;
   final StringBuffer _err;
-
-  /// [input] as the wizard would read it from a pipe: a line per prompt, and
-  /// the end of the text is the end of the input.
-  final Iterator<String> _lines;
-
-  @override
-  String? readLine() {
-    if (input == null || !_lines.moveNext()) {
-      return null;
-    }
-    return _lines.current;
-  }
 
   /// Everything written to [out].
   String get output => _out.toString();

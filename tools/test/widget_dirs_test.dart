@@ -6,7 +6,7 @@ import 'package:tools/src/workspace/frx_workspace.dart';
 import 'support/fixture.dart';
 import 'support/in_process.dart';
 
-/// The folder list behind `--dir` completion and the extension's picker. It is
+/// The folder list behind `list-widget-dirs` and the extension's picker. It is
 /// a suggestion, not the allowed set — `--dir` also takes a name that does not
 /// exist yet — so what matters is that it only ever suggests real homes.
 void main() {
@@ -80,7 +80,7 @@ void main() {
 
   test('an existing folder is targetable as it is named', () async {
     // widgetDirs lists basenames verbatim, so a folder that predates the
-    // convention must still be usable — otherwise completion offers a value
+    // convention must still be usable — otherwise the picker offers a value
     // the command rejects.
     put('ui/lib/myWidgets/legacy.dart');
     expect(dirs(), contains('myWidgets'));

@@ -40,7 +40,7 @@ class TargetResolver {
   /// The one place that still *walks* for these files rather than taking them
   /// from a resolved workspace, and it is asking a different question: not
   /// "where is this file inside the monorepo I have" but "is there a project of
-  /// either kind above me" — `which` and completion, which hold no workspace.
+  /// either kind above me" — `which`, which holds no workspace.
   /// A command that holds one uses [TargetResolver.of], which cannot answer
   /// with a file outside it.
   factory TargetResolver.locate(String? root) => TargetResolver(

@@ -59,8 +59,7 @@ void main() {
     // spawns a command that does not exist, frx exits 64, and the user sees
     // "FRX failed (exit 64)" with no clue which name is wrong.
     final invoked = RegExp(
-      "'(add-[a-z-]+|list-[a-z-]+|remove|rename|doctor|graph|flow|which|new"
-      "|watch)'",
+      "'(add-[a-z-]+|list-[a-z-]+|remove|rename|doctor|graph|flow|which)'",
     ).allMatches(source).map((m) => m.group(1)!).toSet();
     expect(invoked, isNotEmpty, reason: 'found no frx invocations to check');
     expect(
@@ -387,28 +386,10 @@ const _notInTheEditor = {
   // entry would be a second way to do a thing whose whole trigger is the
   // audit noticing.
   'update-skills',
-  // A stdin wizard. The editor offers each scaffolder by name instead, and a
-  // QuickPick cannot drive a prompt loop over a pipe.
-  'new',
   // It creates a *new* monorepo somewhere else. Every other command acts on the
   // project the editor has open; this one is what you run before there is one,
   // so a button inside an open monorepo would be offering to leave it.
   'create',
-  // Shell completion installer — nothing for an editor to do with it.
-  'completions',
-  // The editor runs build_runner through its own watch control, which owns the
-  // status bar item and the output channel.
-  'watch',
-  // `graph` answers both, and more: the tree, the Map and the pickers read
-  // the one graph a session holds, once per change, not two lists beside it.
-  'list-substates',
-  'list-routes',
-  // Its input is a declaration file — reviewable, diffable, committable, and
-  // written by whoever wants a feature's worth of artifacts wired at once. The
-  // editor's equivalent is the guided flows, one artifact at a time; a button
-  // that runs a file you have already got open in it adds nothing an editor is
-  // for.
-  'batch',
   // `doctor` for one file, for a hook that has a tenth of a second. The editor
   // re-audits the whole project on every save and shows all of it in Problems.
   'check',

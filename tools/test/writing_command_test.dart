@@ -26,7 +26,7 @@ import 'support/in_process.dart';
 ///
 /// Exercised through a command built on it, not in isolation: the thing worth
 /// pinning is what a *command* gets for free — the flags it did not declare,
-/// the tail it did not write, and the batch seam it does not know about.
+/// the tail it did not write.
 void main() {
   late Fixture fx;
   setUp(() => fx = Fixture.create());
@@ -344,11 +344,8 @@ void main() {
   });
 
   group('after the write', () {
-    // The steps once a write has landed were ordered twice — once in the
-    // single-command tail, once in batch — and the two asked "am I inside a
-    // transaction?" differently.
     test(
-      'format, refresh, the after-steps, then the build, in one place',
+      'format, refresh, the after-step, then the build',
       () async {
         final order = <String>[];
         final transaction = WriteTransaction()
@@ -362,84 +359,13 @@ void main() {
             transaction,
             format: false,
             refresh: ({required report}) => order.add('refresh'),
-            afterApply: [() async => order.add('after')],
+            afterApply: () async => order.add('after'),
             beforeBuild: () => order.add('announce'),
-            builds: [
-              BuildStep.build(fx.root.path, nextHint: 'generate code'),
-            ],
+            build: BuildStep.build(fx.root.path, nextHint: 'generate code'),
           ),
         );
         expect(order, ['refresh', 'after', 'announce']);
         expect(captured.output, contains('Next: generate code'));
-      },
-    );
-
-    test('a command inside a transaction that cannot take its after-steps '
-        'is an error, not an early run', () async {
-      var ran = false;
-      final plan = WritePlan(
-        changes: Changeset([
-          WriteFile(p.join(fx.root.path, 'probe.txt'), 'x\n'),
-        ]),
-        header: 'Probe',
-        afterApply: () async => ran = true,
-      );
-      final transaction = WriteTransaction();
-      await expectLater(
-        withConsole(
-          CapturedConsole(),
-          () => withTransaction(
-            transaction,
-            () => runChangeset(
-              plan,
-              const WriteOptions(command: 'probe', format: false),
-              repoRoot: fx.root,
-            ),
-          ),
-        ),
-        throwsStateError,
-      );
-      expect(ran, isFalse, reason: 'it ran before its owner had committed');
-      transaction.rollback();
-    });
-  });
-
-  group('inside a batch', () {
-    test('the write stages into the enclosing transaction, undoably', () async {
-      final transaction = BatchTransaction();
-      final file = File(p.join(fx.root.path, 'probe.txt'));
-
-      await withTransaction(transaction, () => run(_Probe(), []));
-      expect(file.existsSync(), isTrue);
-      expect(transaction.written, contains(file.path));
-      // The per-intent report the batch merges into one.
-      expect(transaction.reports, hasLength(1));
-
-      // A batch fails or lands as one: intent five failing takes the first four
-      // back with it.
-      transaction.rollback();
-      expect(file.existsSync(), isFalse);
-    });
-
-    test('the codegen step is handed over rather than run', () async {
-      final transaction = BatchTransaction();
-      await withTransaction(transaction, () => run(_Codegen(), []));
-      // Codegen is outside the transaction and runs once after it, not once
-      // per intent.
-      expect(transaction.buildSteps, hasLength(1));
-      transaction.rollback();
-    });
-
-    test(
-      'the report goes to the transaction, for the batch to merge',
-      () async {
-        // Narration is silenced by the batch's own `withConsole`, not here;
-        // what the base owes the transaction is the per-intent report it merges
-        // into one.
-        final transaction = BatchTransaction();
-        await withTransaction(transaction, () => run(_Probe(), ['--json']));
-        expect(transaction.reports, hasLength(1));
-        transaction.rollback();
       },
     );
   });

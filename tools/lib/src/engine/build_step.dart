@@ -109,8 +109,8 @@ typedef Built = ({
 ///
 /// **A failure is a result, not a throw**, because the files are written by
 /// the time a build runs: what a caller owes is the report of that write with
-/// the failure in it, and a batch or an audit repair with more to do owes the
-/// rest of its work. A build_runner that exits non-zero keeps its own code; a
+/// the failure in it, and an audit repair with more to do owes the rest of its
+/// work. A build_runner that exits non-zero keeps its own code; a
 /// `dart` that cannot be started at all is [exitFailure]. Either way [Built]
 /// carries the sentence that says which, and nothing is printed about it here
 /// — the caller knows what came before the build, and so what to say.

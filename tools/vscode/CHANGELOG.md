@@ -128,6 +128,26 @@ changes are marked as such.
   seven changed lines nobody asked for. A file that was formatted still comes
   out formatted. *(CLI)*
 
+### Removed
+
+Each with what does the same:
+
+- **`frx watch`.** The editor's **Watch**, or
+  `dart run build_runner watch --workspace` from the repo root. *(CLI)*
+
+- **`frx list-substates` and `frx list-routes`.** `frx graph` names both, and
+  `frx graph --json` carries every field they printed. *(CLI)*
+
+- **`frx new`.** A dialogue over the `add-*` commands, which stay, as does
+  `frx create`. The editor asks the same questions. *(CLI)*
+
+- **`frx batch`.** Run the `add-*` commands one after another, joined with `&&`.
+  Each is all or nothing on its own; nothing takes back the ones before. *(CLI)*
+
+- **`frx completions`.** The installer no longer touches the profile for it. The
+  two lines it added there, under `# frx completions`, are harmless and can be
+  deleted, and so can `~/.config/fish/completions/frx.fish`. *(CLI)*
+
 ### Fixed
 
 - **A new page, connector, widget or theme extension imports the Material

@@ -227,7 +227,7 @@ void main() {
     });
 
     test('and the next scope reads again, however fast the rewrite', () {
-      // The read-compute-write-reread shape a batch has: a write after one
+      // The read-compute-write-reread shape a repair has: a write after one
       // scope closes and before the next opens, inside one timestamp tick.
       final f = tree.put('a.dart', 'class A {}\n');
       for (var i = 0; i < 200; i++) {

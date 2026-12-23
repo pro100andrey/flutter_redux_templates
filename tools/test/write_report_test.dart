@@ -190,8 +190,8 @@ void main() {
       )..writeAsStringSync('sleep 30\n');
       // Started *inside the fixture*: a watch is only this build's partner
       // when it is watching this tree, and one running anywhere else is
-      // another project's — which is what `frx batch -b` used to hand the
-      // build to, reporting success and generating nothing.
+      // another project's — which a `-b` run used to hand the build to,
+      // reporting success and generating nothing.
       final decoy = await Process.start('sh', [
         script.path,
         'watch',
@@ -313,19 +313,6 @@ void main() {
         expectSameShape(planned, applied);
       },
     );
-
-    test('a batch keeps its combined report', () async {
-      final declaration = TempTree('frx_batch_').put(
-        'batch.json',
-        '{"intents": [{"command": "add-substate", "args": ["cart"]}]}',
-      );
-      final r = await build(['batch', declaration.path, '--json']);
-      expect(r.exitCode, exitFailure);
-      final out = jsonDecode(r.stdout) as Map<String, Object?>;
-      expect(out['applied'], isTrue);
-      expect(buildOf(r)['failed'], isTrue);
-      expect(r.stderr, contains('The files are written'));
-    });
   });
 
   group('what a command has to warn about travels with the result', () {

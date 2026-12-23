@@ -113,7 +113,7 @@ Future<int> dist(VerbContext context) async {
   try {
     for (final args in [
       ['--version'],
-      ['list-substates', '--root', '..'],
+      ['graph', '--root', '..'],
       ['create', 'smoke_app', '--dry-run', '--target', smoke.path],
     ]) {
       final ran = await context.run([frx, ...args]);

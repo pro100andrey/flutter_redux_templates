@@ -154,10 +154,10 @@ exception is left in it.
 ```text
 lib/src/
   util/        what knows nothing of the architecture: Casing (name
-               normalization), DartNames (can a typed name become Dart), prompt
-               (the wizard), console (the swappable stdout/stderr sink),
-               FrxRefusal, frxVersion, the exit codes, isGenerated() — which
-               paths are build_runner output
+               normalization), DartNames (can a typed name become Dart),
+               console (the swappable stdout/stderr sink), FrxRefusal,
+               frxVersion, the exit codes, isGenerated() — which paths are
+               build_runner output
   config/      FrxConfig — .frxrc loading + flag injection
   ast/         parsing and splicing Dart, without knowing which project:
                SourceIndex — read+parse a file once per scope, `unit` to read
@@ -188,14 +188,13 @@ lib/src/
   routing/     RoutesSource (and connectorFor — where the router finds a
                page's connector), NavSource, TabShellSource
   engine/      Changeset — the planned edits, a value; transaction — all of
-               them or none, the journal that undoes them, and the rollback
-               boundary a batch widens; apply — a changeset carried out and
-               what is owed after; format — `dart format` over the lines a
-               command wrote; build_order — the owed codegen, a package after
-               what it depends on; build_step — one build_runner, or the
-               hand-off to a live watch; write_path — plan, guard, apply,
-               report; WriteReport (the machine write format); dart_process —
-               how `dart` is started on this machine; watch supervision; diff
+               them or none, and the journal that undoes them; apply — a
+               changeset carried out and what is owed after; format — `dart
+               format` over the lines a command wrote; build_step — one
+               build_runner, or the hand-off to a live watch; watch_processes —
+               which watch is live; write_path — plan, guard, apply, report;
+               WriteReport (the machine write format); dart_process — how
+               `dart` is started on this machine; diff
   scaffold/    project_identity — what can name a new project;
                ArtifactTemplates + the scaffolders — string templates, run
                through `dart format` afterwards like every other write
@@ -244,7 +243,7 @@ flowchart TD
     cmd --> pre["the write path: the plan, the collision guard, --dry-run / --diff"]
     pre --> tx
 
-    subgraph tx["WriteTransaction — the rollback boundary a batch widens"]
+    subgraph tx["WriteTransaction — the rollback boundary"]
         direction TB
         t1["apply each step, recording how to undo it"]
         t1 --> t2["a delete captures its content first,<br>which is what makes delete-before-write recoverable"]
@@ -268,10 +267,8 @@ leaves the change in place. A build that fails or cannot start is the one that
 changes the exit code, because it is the one a script has to act on — see
 [Machine-readable output](README.md#machine-readable-output).
 
-`batch`, `create` and `doctor --fix`'s repairs reach `apply` directly (a batch
-`settle` too), because none of them has a plan of its own to print. They still
-hand their changeset to the one applier, and a batch's report is assembled from
-the same `WriteReport` and `plannedBuild` pieces rather than a second time.
+`doctor --fix`'s repairs reach `apply` directly, because they have no plan of
+their own to print. They still hand their changeset to the one applier.
 
 ---
 

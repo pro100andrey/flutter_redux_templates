@@ -58,7 +58,7 @@ enum WidgetKind {
   /// the name is usually typed — but never appended.
   final List<String>? alsoStrips;
 
-  /// The folder this kind usually lives in, offered first by completion.
+  /// The folder this kind usually lives in, named when `--dir` is missing.
   /// `view` has none: a card, a tile, a row and a header are all views.
   final String? homeDir;
 }

@@ -291,17 +291,6 @@ Future<ProcessResult> runFrx(Fixture fixture, List<String> args) async =>
       stderrEncoding: utf8,
     );
 
-/// Runs the CLI with `Directory.current` set to the fixture root (for commands
-/// that resolve by cwd, like `__complete`). No `--root` is appended.
-Future<ProcessResult> runFrxIn(Fixture fixture, List<String> args) async =>
-    Process.run(
-      'dart',
-      [await _snapshot(), ...args],
-      workingDirectory: fixture.root.path,
-      stdoutEncoding: utf8,
-      stderrEncoding: utf8,
-    );
-
 /// The CLI compiled to a kernel snapshot, built once and reused.
 ///
 /// The suite shells out ~36 times, and `dart run bin/frx.dart` re-compiles the

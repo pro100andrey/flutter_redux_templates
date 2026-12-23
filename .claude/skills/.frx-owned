@@ -21,16 +21,12 @@ frx-add-substate
 frx-add-tabs
 frx-add-theme-extension
 frx-add-widget
-frx-batch
 frx-doctor
 frx-flow
 frx-graph
 frx-list-mixins
-frx-list-routes
-frx-list-substates
 frx-list-widget-dirs
 frx-remove
 frx-rename
-frx-watch
 frx-which
 wiring-artifacts

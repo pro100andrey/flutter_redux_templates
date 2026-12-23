@@ -92,8 +92,8 @@ before it is handed over.
 ''';
 
 /// Authored: how each job sounds in the moment, plus what its help omits.
-/// `create`, `new` and `completions` are deliberately absent — they are not
-/// reached for mid-task, and the router names them.
+/// `create` is deliberately absent — it is not reached for mid-task, and the
+/// router names it.
 ///
 /// `add-package` joins outside the literal: its skill carries a table of the
 /// packages it can create, rendered from [PackageKind.values], which no
@@ -566,28 +566,6 @@ with the line that puts it back, `frx add-package models`.''',
     'Theme values the design needs — colours, sizes, spacing read off the '
     'theme.',
   ),
-  'batch': Situation.wired(
-    "Several artifacts at once — a whole feature's worth of state, screens "
-    'and actions, wired together.',
-    traps: [
-      '''
-One rollback boundary where eight invocations are eight boundaries: a failure
-at the fifth intent leaves nothing of the first four.''',
-      '''
-Intents apply **in the order written** and fail loudly — `add-action` refuses
-a substate that is not there — so a prerequisite comes first. Nothing is
-reordered for you, on purpose.''',
-      '''
-Creation commands only. `rename` and `remove` are refused, and an intent
-carrying `--dry-run`, `--json`, `--build-runner` or `--format` is refused too:
-those decide whether the batch writes. `false` for a flag with no negation
-means the flag left off.''',
-      '''
-With `-b`, every package it wrote is built once, dependencies first, and a
-failed build does not stop the rest: the report says how each went, and the
-exit is the first failure's code over files that stay written.''',
-    ],
-  ),
   'remove': Situation.wired(
     'Deleting any artifact — a state slice, a field on one, a screen, an '
     'action, a model, a widget, a connector, a service — with everything that '
@@ -708,19 +686,12 @@ what it writes.''',
     'What artifact a class, route or field belongs to — and the canonical name '
     'to hand `rename`.',
   ),
-  'list-substates': Situation.read(
-    'What state slices exist and are composed into `AppState`.',
-  ),
-  'list-routes': Situation.read('What routes the router registers.'),
   'list-widget-dirs': Situation.read(
     'Where widgets already live, before inventing a folder for a new one.',
   ),
   'list-mixins': Situation.read(
     'Which action mixins imply what, and which exclude which — before passing '
     'a second `--mixin`.',
-  ),
-  'watch': Situation.read(
-    'Running codegen continuously while working, instead of after each write.',
   ),
 };
 

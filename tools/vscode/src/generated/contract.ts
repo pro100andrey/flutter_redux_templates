@@ -71,7 +71,7 @@ export const OVERWRITE_HINT = 'Use --force to overwrite.';
  * The editor adds the flag to these and to no others; which
  * package, and how, is the CLI's.
  */
-export const BUILD_COMMANDS = ['add-substate', 'add-page', 'add-field', 'add-model', 'add-retrofit', 'add-theme-extension', 'add-tabs', 'batch', 'remove', 'rename'] as const;
+export const BUILD_COMMANDS = ['add-substate', 'add-page', 'add-field', 'add-model', 'add-retrofit', 'add-theme-extension', 'add-tabs', 'remove', 'rename'] as const;
 
 /**
  * The optional workspace members `add-package` creates.

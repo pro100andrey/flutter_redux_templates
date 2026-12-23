@@ -172,7 +172,7 @@ class SelectorsSource extends FileSource {
     if (ext == null) {
       throw FrxRefusal(
         '$selectorType not found in ${file.path} — is the substate wired? '
-        '(see `frx list-substates`).',
+        '(see `frx graph`).',
       );
     }
 

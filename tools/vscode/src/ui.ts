@@ -412,7 +412,7 @@ export async function pickDir(
  * new-folder rule to everything made the picker stricter than the CLI — it
  * would list a `myWidgets` returned by `list-widget-dirs` and then refuse the
  * pick, silently, by resolving undefined. add_widget_command.dart says so at
- * the point it decides: "otherwise completion and the picker would offer names
+ * the point it decides: "otherwise the editor's picker would offer names
  * (`myWidgets`) that this then refuses".
  */
 function dirError(value: string, existing: readonly string[] = []): string | undefined {

@@ -25,48 +25,6 @@ void main() {
     return jsonDecode(r.stdout) as Map<String, Object?>;
   }
 
-  group('list-substates', () {
-    test('--json names every wired substate with its file', () async {
-      final out = await json(['list-substates', '--json']);
-      final rows = (out['substates']! as List).cast<Map<String, Object?>>();
-      expect(
-        rows.map((r) => r['field']),
-        containsAll(['connectivity', 'logIn']),
-      );
-      for (final r in rows.where((r) => r['file'] != null)) {
-        expect(
-          File(r['file']! as String).existsSync(),
-          isTrue,
-          reason: '${r['field']} points at a file that is not there',
-        );
-      }
-    });
-
-    test('the table names the same substates as the JSON', () async {
-      // The two renderings drifting apart is the failure worth pinning: the
-      // table is what a human reads and the JSON is what the editor reads.
-      final rows =
-          ((await json(['list-substates', '--json']))['substates']! as List)
-              .cast<Map<String, Object?>>();
-      final table = await runInProcess(fx, ['list-substates']);
-      for (final r in rows) {
-        expect(table.stdout, contains(r['field']! as String));
-      }
-    });
-  });
-
-  group('list-routes', () {
-    test('--json names every registered route and its path', () async {
-      final out = await json(['list-routes', '--json']);
-      final rows = (out['routes']! as List).cast<Map<String, Object?>>();
-      expect(rows.map((r) => r['route']), contains('LogInRoute'));
-      expect(
-        rows.firstWhere((r) => r['route'] == 'LogInRoute')['path'],
-        '/log-in',
-      );
-    });
-  });
-
   group('list-widget-dirs', () {
     // The fixture has `ui/lib/widgets/.keep` and no .dart anywhere, which is
     // deliberately the empty case: a folder with no widget in it is not an
@@ -994,9 +952,7 @@ class SetLanguageAction extends Action {
     // ways and require the same answer. The one subprocess in this file, and
     // the point of it: the other side of the comparison is the real binary.
     for (final args in [
-      ['list-substates'],
-      ['list-substates', '--json'],
-      ['list-routes', '--json'],
+      ['graph'],
       ['list-mixins', '--json'],
       ['graph', '--json'],
       ['which', 'LogInRoute', '--json'],

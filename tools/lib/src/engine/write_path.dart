@@ -16,7 +16,6 @@ import '../util/exit_codes.dart';
 import 'apply.dart';
 import 'build_step.dart';
 import 'changeset.dart';
-import 'transaction.dart';
 import 'write_report.dart';
 
 /// The line that says a refusal was a collision, and nothing else.
@@ -108,8 +107,7 @@ class WritePlan {
   /// folders its moves emptied and re-sorts the imports it renamed.
   ///
   /// Outside the transaction, like the formatter: it rolls nothing back. Run
-  /// by [settle], in its place in the order, for a single command and for a
-  /// batch alike — a batch collects every intent's and settles once.
+  /// by [settle], in its place in the order.
   final Future<void> Function()? afterApply;
 
   /// What the command has to say that the reader must not miss: something
@@ -184,8 +182,7 @@ class WriteOptions {
 /// `build.error` saying why, and the human report keeps its closing line and
 /// adds a `✗` line saying the build is what did not happen, with the command
 /// that runs it. The exit is non-zero — build_runner's own code when it ran,
-/// [exitFailure] when `dart` could not be started — and `batch` ends the same
-/// way over its combined report.
+/// [exitFailure] when `dart` could not be started.
 ///
 /// **A preview that the run would refuse is refused.** The collision guard
 /// runs in both, and a preview that passed what `--apply` then refused was a
@@ -201,20 +198,6 @@ Future<int> runChangeset(
   final relativeTo = plan.relativeTo;
   final asJson = options.json;
   final build = plan.build;
-  // Inside a transaction someone else owns, everything after the write is
-  // the owner's — this command's report, its after-steps and its codegen —
-  // and the only owner that can take them is a batch. The same test [apply]
-  // makes, so the two cannot disagree about whether the write is staged or
-  // committed: a command that ran its after-steps inside a plain transaction
-  // would run them before anything was committed.
-  final owner = currentTransaction;
-  if (owner != null && owner is! BatchTransaction) {
-    throw StateError(
-      'A writing command ran inside a transaction that cannot take its '
-      'report, its after-steps and its codegen.',
-    );
-  }
-  final batch = owner as BatchTransaction?;
 
   if (!asJson) {
     console.out
@@ -280,7 +263,6 @@ Future<int> runChangeset(
     refusal.forEach(console.err.writeln);
     return exitFailure;
   }
-  batch?.reports.add(report);
 
   if (options.preview case final notice?) {
     // The planned state carries the build step too, so the two states really
@@ -299,34 +281,19 @@ Future<int> runChangeset(
     return 0;
   }
 
-  if (batch != null) {
-    // Staged, and everything after it handed over: the batch settles once
-    // for all its intents, and builds once per package.
-    final done = await apply(changes, format: options.format);
-    if (plan.afterApply case final after?) {
-      batch.afterApply.add(after);
-    }
-    if (build != null && done.written.isNotEmpty) {
-      batch.buildSteps.add(build);
-    }
-    return 0;
-  }
-
   final transaction = commit(changes);
   final outcome = await settle(
     transaction,
     format: options.format,
     refresh: refresh,
     report: !asJson,
-    afterApply: [?plan.afterApply],
+    afterApply: plan.afterApply,
     beforeBuild: asJson
         ? null
         : () => console.out.writeln(
             plan.closing ?? '✓ Wrote ${transaction.written.length} file(s).',
           ),
-    builds: [
-      if (build != null && transaction.written.isNotEmpty) build,
-    ],
+    build: transaction.written.isEmpty ? null : build,
     buildRunner: options.buildRunner,
   );
 
