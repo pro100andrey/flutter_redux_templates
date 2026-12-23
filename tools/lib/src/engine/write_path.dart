@@ -16,6 +16,7 @@ import 'package:yaml/yaml.dart';
 
 import '../util/console.dart';
 import '../util/exit_codes.dart';
+import '../workspace/pubspec.dart';
 import 'build_step.dart';
 import 'changeset.dart';
 import 'write_report.dart';
@@ -573,27 +574,19 @@ List<BuildStep> _byPackage(List<BuildStep> steps) {
 }
 
 /// The package roots [root]'s pubspec depends on by `path:`, normalised.
-Iterable<String> _pathDependenciesOf(String root) sync* {
-  final Object? doc;
+Iterable<String> _pathDependenciesOf(String root) {
+  final YamlMap? pubspec;
   try {
-    doc = loadYaml(File(p.join(root, 'pubspec.yaml')).readAsStringSync());
+    pubspec = pubspecIn(Directory(root));
   } on Object {
-    // No pubspec, or one frx cannot read: nothing to order by, and the build
-    // that follows says what is wrong with it better than this could.
-    return;
+    // A pubspec frx cannot read: nothing to order by, and the build that
+    // follows says what is wrong with it better than this could.
+    return const [];
   }
-  if (doc is! YamlMap) {
-    return;
-  }
-  for (final section in const ['dependencies', 'dev_dependencies']) {
-    if (doc[section] case final YamlMap entries) {
-      for (final spec in entries.values) {
-        if (spec case {'path': final String path}) {
-          yield p.normalize(p.join(root, path));
-        }
-      }
-    }
-  }
+  return pathDependencies(root, pubspec, const [
+    'dependencies',
+    'dev_dependencies',
+  ]);
 }
 
 /// [steps] as a planned result, so a plan and its outcome are one shape.

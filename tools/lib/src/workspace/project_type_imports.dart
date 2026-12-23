@@ -7,6 +7,7 @@ import '../ast/ast_edit.dart';
 import '../ast/source_index.dart';
 import 'frx_workspace.dart';
 import 'importable_package.dart';
+import 'pubspec.dart';
 
 /// Imports for types *this project* defines, resolved from the filesystem.
 ///
@@ -185,38 +186,20 @@ final class ImportablePackages {
   /// names to imports that do not compile — the one failure mode this module
   /// promises not to have.
   static List<Directory> _pathDeps(Directory dir) {
-    final pubspec = File(p.join(dir.path, 'pubspec.yaml'));
-    if (!pubspec.existsSync()) {
-      return const [];
-    }
-    final Object? doc;
+    final YamlMap? pubspec;
     try {
-      doc = loadYaml(pubspec.readAsStringSync());
+      pubspec = pubspecIn(dir);
     } on YamlException {
       // A pubspec frx cannot parse is the user's problem to fix, and not one
       // worth failing `add-field` over: the resolution degrades to `models`.
       return const [];
     }
-    if (doc is! YamlMap) {
-      return const [];
-    }
-
-    final deps = <Directory>[];
-    for (final section in const ['dependencies', 'dependency_overrides']) {
-      final entries = doc[section];
-      if (entries is! YamlMap) {
-        continue;
-      }
-      for (final spec in entries.values) {
-        if (spec is! YamlMap) {
-          continue;
-        }
-        final path = spec['path'];
-        if (path is String) {
-          deps.add(Directory(p.normalize(p.join(dir.path, path))));
-        }
-      }
-    }
-    return deps;
+    return [
+      for (final path in pathDependencies(dir.path, pubspec, const [
+        'dependencies',
+        'dependency_overrides',
+      ]))
+        Directory(path),
+    ];
   }
 }

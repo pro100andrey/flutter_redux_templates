@@ -8,6 +8,7 @@ import '../config/frx_config.dart';
 import '../util/ancestors.dart';
 import '../util/paths.dart';
 import '../util/refusal.dart';
+import 'pubspec.dart';
 
 /// Walks up from [startDir] (or the current directory) until an ancestor
 /// containing [marker] (a repo-relative path) is found, returning that ancestor
@@ -426,23 +427,14 @@ class FrxWorkspace {
 
   /// The package names [dir]'s pubspec depends on, dev dependencies included.
   static Set<String> _dependencyNamesIn(Directory dir) {
-    final pubspec = File(p.join(dir.path, 'pubspec.yaml'));
-    if (!pubspec.existsSync()) {
-      return const {};
-    }
-    final Object? doc;
     try {
-      doc = loadYaml(pubspec.readAsStringSync());
+      return dependencyNames(pubspecIn(dir), const [
+        'dependencies',
+        'dev_dependencies',
+      ]);
     } on YamlException {
       return const {};
     }
-    return {
-      if (doc is YamlMap)
-        for (final section in const ['dependencies', 'dev_dependencies'])
-          if (doc[section] case final YamlMap deps)
-            for (final name in deps.keys)
-              if (name is String) name,
-    };
   }
 
   /// Walks up from [filePath] to the nearest directory containing a
