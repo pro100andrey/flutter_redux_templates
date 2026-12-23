@@ -24,7 +24,7 @@ import * as path from 'path';
 import * as vscode from 'vscode';
 
 import type { App } from './app';
-import * as config from './config';
+import { askCodegen, codegenMode } from './codegen_choice';
 import { fail, open, warnWithOutput } from './feedback';
 import * as frx from './frx';
 import type { Invocation, RunResult } from './frx';
@@ -192,40 +192,20 @@ const NO_BUILD = '--no-build-runner';
  * Nothing for a command that cannot take it (`BUILD_COMMANDS`). Otherwise
  * always one flag, `-b` or `--no-build-runner`, and never left to the CLI: a
  * `.frxrc` can default the build on, and a decision not to build — the
- * setting, a Skip, a running watch — would have been overruled by it with the
+ * setting, a Never, a running watch — would have been overruled by it with the
  * flag merely absent. Not while the project's watch is running, which
- * regenerates on its own; otherwise as `frx.runBuildRunner` says. In `ask`
- * mode that means asking now, before anything is written, so the answer rides
- * on the one run: the same question at the same moment for every command that
- * builds, a scaffold, a field, a rename or a removal.
- *
- * The question is modal. The command waits on it, and a notification can be
- * hidden — Do Not Disturb, or just a busy corner — which left the command
- * doing nothing, with no progress shown, until someone found the bell.
+ * regenerates on its own; otherwise as the project's answer says. A project
+ * that has not been asked yet is asked now, before anything is written, so the
+ * answer rides on the one run: the same question at the same moment for every
+ * command that builds, a scaffold, a field, a rename or a removal.
  */
 export async function buildFlag(app: App, command: string, root: string): Promise<string[] | null> {
   if (!builds(command)) return [];
   if (watchBuilds(app, root)) return [NO_BUILD];
-  switch (config.runBuildRunner()) {
-    case 'never':
-      return [NO_BUILD];
-    case 'always':
-      return ['-b'];
-    case 'ask': {
-      const pick = await vscode.window.showInformationMessage(
-        `FRX: run build_runner after ${command}?`,
-        {
-          modal: true,
-          detail:
-            'It regenerates the code the change needs. Set frx.runBuildRunner to always or never to stop asking.',
-        },
-        'Run build_runner',
-        'Skip',
-      );
-      if (pick === undefined) return null;
-      return pick === 'Run build_runner' ? ['-b'] : [NO_BUILD];
-    }
-  }
+  const mode = codegenMode(app.context, root);
+  const generate = mode === 'ask' ? await askCodegen(app.context, root) : mode === 'always';
+  if (generate === undefined) return null;
+  return generate ? ['-b'] : [NO_BUILD];
 }
 
 /** What became of the build, from the changeset's own account of it. */

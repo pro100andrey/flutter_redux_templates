@@ -3,7 +3,7 @@
 // The two commands each kept a copy of it, differing in their titles and in the
 // removal's usage-error branch — and, less visibly, in their build policy:
 // `rename` built only on `always`, so `ask` meant never.
-import { FAKE_INV, stub, vscode } from './helpers';
+import { FAKE_INV, fakeContext, stub, vscode } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
 import artifact = require('../src/commands/artifact');
@@ -37,7 +37,7 @@ function script(answers: RunResult[], go = true) {
 }
 
 function app() {
-  const a = { context: {} as any, watch: null, doctor: null, refreshes: 0, refresh: () => {}, graph: async () => null };
+  const a = { context: fakeContext(), watch: null, doctor: null, refreshes: 0, refresh: () => {}, graph: async () => null };
   a.refresh = () => void a.refreshes++;
   return a;
 }
@@ -52,7 +52,7 @@ function buildMode(mode: 'always' | 'ask' | 'never', answer?: string): void {
 }
 
 test('a rename previews, asks over its plan, then applies — building in ask mode when told to', async () => {
-  buildMode('ask', 'Run build_runner');
+  buildMode('ask', 'Always');
   const { runs, asked } = script([{ code: 0, stdout: PLAN, stderr: '' }]);
   const a = app();
 

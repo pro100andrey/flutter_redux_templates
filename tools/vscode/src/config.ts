@@ -28,7 +28,8 @@ export const binPath = (): string => frxConfig().get('path', '').trim();
 
 /**
  * Whether to run build_runner after scaffolding — the default for a value
- * that is not one of the three.
+ * that is not one of the three. `ask` leaves it to the project's own answer:
+ * read it through `codegen_choice.codegenMode`, not from here.
  *
  * `get` returns what `settings.json` holds, checked against nothing: the
  * manifest's enum only draws the Settings UI's dropdown, and a hand-typed

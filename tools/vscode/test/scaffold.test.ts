@@ -5,7 +5,7 @@
 // keyed on the collision guard's own sentence — anything else sent a refusal
 // like "Create it with `frx add-package models`" round the "already exists.
 // Overwrite?" modal and back through `--force`.
-import { stub, vscode } from './helpers';
+import { fakeContext, stub, vscode } from './helpers';
 import { test } from 'node:test';
 import * as assert from 'node:assert';
 import frx = require('../src/frx');
@@ -53,7 +53,7 @@ function buildMode(mode: string): void {
 /** An app whose watch is [watching] — over `/p`, the project `opts` writes to — counting refreshes. */
 function app(watching = false, watchRoot = '/p') {
   const a = {
-    context: {} as any,
+    context: fakeContext(),
     watch: { running: watching, root: watchRoot } as any,
     doctor: null,
     refreshes: 0,
@@ -173,7 +173,7 @@ test('a setting that is not one of the three is the default, not a crash', async
   // iterable" from every command that builds.
   buildMode('Always');
   let asked = 0;
-  stub(vscode.window, 'showInformationMessage', async () => (asked++, 'Skip'));
+  stub(vscode.window, 'showInformationMessage', async () => (asked++, 'Never'));
   assert.deepStrictEqual(await scaffold.buildFlag(app(), 'add-model', '/p'), ['--no-build-runner']);
   assert.strictEqual(asked, 1, 'asked, as the default says');
 });
@@ -205,13 +205,34 @@ test('cancelling the build question cancels the command', async () => {
   assert.deepStrictEqual(runs, []);
 });
 
-test('Skip is said to the CLI, not left to its defaults', async () => {
+test('a project is asked once: Always and Never are kept, for it and not for another', async () => {
+  // A modal over the editor at every scaffold, field, rename and removal.
   buildMode('ask');
-  const { runs } = scriptRuns([]);
-  stub(vscode.window, 'showInformationMessage', async () => 'Skip');
-  await scaffold.runScaffold(opts());
-  assert.ok(runs[0].includes('--no-build-runner'));
-  assert.ok(!runs[0].includes('-b'));
+  for (const [answer, flag] of [['Always', '-b'], ['Never', '--no-build-runner']]) {
+    let asked = 0;
+    stub(vscode.window, 'showInformationMessage', async () => (asked++, answer));
+    const a = app();
+    assert.deepStrictEqual(await scaffold.buildFlag(a, 'add-model', '/p'), [flag], 'said to the CLI either way');
+    assert.deepStrictEqual(await scaffold.buildFlag(a, 'rename', '/p'), [flag]);
+    assert.strictEqual(asked, 1, `${answer} is remembered`);
+    await scaffold.buildFlag(a, 'add-model', '/other');
+    assert.strictEqual(asked, 2, 'another project has not answered');
+  }
+});
+
+test('Just This Once builds and asks again; the setting overrules a kept answer', async () => {
+  buildMode('ask');
+  let asked = 0;
+  stub(vscode.window, 'showInformationMessage', async () => (asked++, 'Just This Once'));
+  const a = app();
+  assert.deepStrictEqual(await scaffold.buildFlag(a, 'add-model', '/p'), ['-b']);
+  await scaffold.buildFlag(a, 'add-model', '/p');
+  assert.strictEqual(asked, 2);
+
+  stub(vscode.window, 'showInformationMessage', async () => 'Never');
+  await scaffold.buildFlag(a, 'add-model', '/p');
+  buildMode('always');
+  assert.deepStrictEqual(await scaffold.buildFlag(a, 'add-model', '/p'), ['-b']);
 });
 
 test('a build that fails after the write is still a write — refreshed, and reported as failed', async () => {
