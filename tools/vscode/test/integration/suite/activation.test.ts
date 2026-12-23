@@ -30,6 +30,14 @@ suite('FRX in a real VS Code', () => {
     assert.deepStrictEqual(missing, [], 'contributed but never registered');
   });
 
+  test("both sections of the panel are there to be shown", async () => {
+    // The editor makes a `<view>.focus` command for every view it accepted; a
+    // section put in a container that is not there is dropped with a log line.
+    for (const view of ['frx.tree', 'frx.health']) {
+      await vscode.commands.executeCommand(`${view}.focus`);
+    }
+  });
+
   test('frx.doctor runs to completion', async () => {
     // The audit needs an `frx` — installed, or `dart run` from tools/ — and a
     // runner may have neither. What is asserted is therefore the shape, not the
