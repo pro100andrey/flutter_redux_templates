@@ -47,7 +47,7 @@ const PAGE = (name: string, extra: Partial<GraphNode> = {}): GraphNode => ({
  * A graph literal with the sections a tree test does not care about filled in.
  *
  * The tree reads nodes and orphans; `edges` and `unresolved` are the structural
- * picture's business (see map.ts). Defaulted here so a test says only what it is
+ * picture's business (see map/picture.ts). Defaulted here so a test says only what it is
  * about.
  */
 function graphOf(partial: Partial<AppGraph>): AppGraph {

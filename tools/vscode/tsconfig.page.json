@@ -1,10 +1,10 @@
 {
-  // The FRX Map's page script: a plain browser script, compiled from
-  // `src/page/map.ts` to `media/map/map.js`, which the webview loads by URI.
-  // Its own project because it is the one file in the extension that runs in a
-  // browser and not in Node: `lib` is the DOM, `types` is nothing, and the
-  // output is a script — no `require`, no `exports`. The `.d.ts` files beside
-  // it are read and never emitted, so the page's build leaves exactly one file.
+  // The FRX Map's page: plain browser scripts, compiled from `src/page/*.ts`
+  // to `media/map/`, which the webview loads by URI. Its own project because it
+  // is the one code in the extension that runs in a browser and not in Node:
+  // `lib` is the DOM, `types` is nothing, and the output is scripts — no
+  // `require`, no `exports`. The `.d.ts` files beside them are read and never
+  // emitted, so the page's build leaves one file per source.
   "compilerOptions": {
     "target": "ES2024",
     "lib": ["ES2024", "DOM", "DOM.Iterable"],

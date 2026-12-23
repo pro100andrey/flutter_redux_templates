@@ -4,7 +4,7 @@ import * as assert from 'node:assert';
 import * as fs from 'node:fs';
 import * as path from 'node:path';
 import * as vm from 'node:vm';
-import { buildHtml as htmlOf } from '../src/map/html';
+import { PAGE_SCRIPTS, buildHtml as htmlOf } from '../src/map/html';
 import { picture } from '../src/map/picture';
 import type { AppGraph, GraphEdge, GraphNode } from '../src/queries';
 import type { Picture, PictureNode } from '../src/map/picture';
@@ -17,7 +17,8 @@ import type { Picture, PictureNode } from '../src/map/picture';
  */
 const MEDIA = path.join(__dirname, '..', '..', 'media', 'map');
 const CLIENT_CSS = fs.readFileSync(path.join(MEDIA, 'map.css'), 'utf8');
-const CLIENT_JS = fs.readFileSync(path.join(MEDIA, 'map.js'), 'utf8');
+const PAGE_FILES = PAGE_SCRIPTS.map((name) => fs.readFileSync(path.join(MEDIA, name), 'utf8'));
+const CLIENT_JS = PAGE_FILES.join('\n');
 
 /** The whole page as text: the skeleton `buildHtml` builds plus the two files it loads. */
 const buildHtml = (p: Picture): string => htmlOf(p) + '\n' + CLIENT_CSS + '\n' + CLIENT_JS;
@@ -637,7 +638,7 @@ test('the page\'s script is JavaScript that actually parses', () => {
   // (src/page/map.ts), compiled to the file the page loads, and this parses
   // that file: the one thing a type check of the source cannot say about
   // its output.
-  assert.doesNotThrow(() => new vm.Script(CLIENT_JS), 'media/map/map.js must parse');
+  PAGE_FILES.forEach((js, i) => assert.doesNotThrow(() => new vm.Script(js), `media/map/${PAGE_SCRIPTS[i]} must parse`));
   // And the page reaches it: the data block it reads, and the script itself.
   const html = htmlOf(
     picture(
@@ -662,12 +663,13 @@ test('the page loads its stylesheet and script by the URIs it is given, under th
   const p = picture(graphOf({ nodes: [SUB('logIn', 'LogInState'), PAGE('logIn', '/login')] }));
   const assets = {
     css: 'vscode-resource://ext/media/map/map.css',
-    js: 'vscode-resource://ext/media/map/map.js',
+    js: ['vscode-resource://ext/media/map/state.js', 'vscode-resource://ext/media/map/map.js'],
     cspSource: 'vscode-resource://ext',
   };
   const html = htmlOf(p, assets, 'N0NCE');
   assert.strictEqual(html, htmlOf(p, assets, 'N0NCE'), 'pure');
   assert.match(html, /<link rel="stylesheet" href="vscode-resource:\/\/ext\/media\/map\/map\.css" \/>/);
+  assert.match(html, /<script nonce="N0NCE" src="vscode-resource:\/\/ext\/media\/map\/state\.js"><\/script>/);
   assert.match(html, /<script nonce="N0NCE" src="vscode-resource:\/\/ext\/media\/map\/map\.js"><\/script>/);
   assert.match(html, /style-src vscode-resource:\/\/ext;/, 'the stylesheet origin is allowed by the policy');
   assert.match(html, /script-src 'nonce-N0NCE';/);

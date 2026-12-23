@@ -18,10 +18,16 @@ export function unreadableHtml(): string {
 </html>`;
 }
 
-/** The URIs the page loads its stylesheet and script from, as the webview sees them. */
+/**
+ * The page's scripts under `media/map/`, in the order they load: they share one
+ * global scope, and the last one draws.
+ */
+export const PAGE_SCRIPTS = ['state.js', 'rows.js', 'wires.js', 'pane.js', 'map.js'];
+
+/** The URIs the page loads its stylesheet and scripts from, as the webview sees them. */
 export interface PageAssets {
   css: string;
-  js: string;
+  js: readonly string[];
   /**
    * The origin the webview may load resources from — `webview.cspSource`. Empty
    * in a test, where nothing is loaded; the policy still names it.
@@ -42,14 +48,14 @@ export function drawable(data: Picture): Drawable {
  * Build the webview HTML: two columns of nodes with the relations drawn between,
  * and a pane beside them that says in words what the focused row's lines mean.
  *
- * The page's stylesheet and script are files under `media/map/`, loaded by URI;
+ * The page's stylesheet and scripts are files under `media/map/`, loaded by URI;
  * this builds the skeleton they attach to and hands them the picture as a JSON
  * block. Pure: the same picture, assets and nonce give the same page, which is
  * what lets a test read it. The nonce is generated when the caller passes none.
  */
 export function buildHtml(
   data: Picture,
-  assets: PageAssets = { css: 'map.css', js: 'map.js', cspSource: '' },
+  assets: PageAssets = { css: 'map.css', js: PAGE_SCRIPTS, cspSource: '' },
   nonce: string = crypto.randomBytes(16).toString('base64'),
 ): string {
   // Embed as JSON, with `<` neutralized so a value can never close the block.
@@ -84,7 +90,7 @@ export function buildHtml(
   </div>
   <div id="gaps"></div>
   <script type="application/json" id="picture" nonce="${nonce}">${json}</script>
-  <script nonce="${nonce}" src="${assets.js}"></script>
+  ${assets.js.map((src) => `<script nonce="${nonce}" src="${src}"></script>`).join('\n  ')}
 </body>
 </html>`;
 }

@@ -48,7 +48,7 @@ import type { GraphStore } from '../graph_store';
 import * as project from '../project';
 import type { AppGraph } from '../queries';
 import type { EditorMessage } from '../page/picture';
-import { buildHtml, drawable, unreadableHtml } from './html';
+import { PAGE_SCRIPTS, buildHtml, drawable, unreadableHtml } from './html';
 import { picture } from './picture';
 
 let panel: vscode.WebviewPanel | null = null;
@@ -163,7 +163,7 @@ function draw(context: vscode.ExtensionContext, view: vscode.WebviewPanel, graph
       view.webview.asWebviewUri(vscode.Uri.joinPath(context.extensionUri, 'media', 'map', name)).toString();
     view.webview.html = buildHtml(drawn, {
       css: asset('map.css'),
-      js: asset('map.js'),
+      js: PAGE_SCRIPTS.map(asset),
       cspSource: view.webview.cspSource,
     });
   }

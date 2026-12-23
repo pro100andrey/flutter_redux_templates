@@ -49,10 +49,18 @@ test("nothing is vendored — mermaid is the platform's", () => {
     : [];
   assert.deepStrictEqual(strays, [], 'media/ holds artwork and the map page only');
   const page = path.join(media, 'map');
+  // The stylesheet, and one script per source under src/page — nothing else.
+  const own = new Set([
+    'map.css',
+    ...fs
+      .readdirSync(path.join(ROOT, 'src', 'page'))
+      .filter((f) => f.endsWith('.ts') && !f.endsWith('.d.ts'))
+      .map((f) => f.replace(/\.ts$/, '.js')),
+  ]);
   const vendored = fs.existsSync(page)
-    ? fs.readdirSync(page).filter((f) => /\.min\.|mermaid|vendor/i.test(f) || !/^map\.(css|js)$/.test(f))
+    ? fs.readdirSync(page).filter((f) => /\.min\.|mermaid|vendor/i.test(f) || !own.has(f))
     : [];
-  assert.deepStrictEqual(vendored, [], 'media/map/ is the page itself: map.css and map.js, nothing shipped in');
+  assert.deepStrictEqual(vendored, [], 'media/map/ is the page itself: map.css and its compiled scripts, nothing shipped in');
 
   const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
   // 1.121 is the release that merged `mermaid-markdown-features` in; below it

@@ -24,7 +24,6 @@ import type { AppGraph, GraphEdge, GraphNode } from '../src/queries';
 /// refresh remembers. Placement stays a browser's to check.
 
 const MEDIA = path.join(__dirname, '..', '..', 'media', 'map');
-const CLIENT_JS = fs.readFileSync(path.join(MEDIA, 'map.js'), 'utf8');
 
 function graphOf(partial: Partial<AppGraph>): AppGraph {
   return { nodes: [], edges: [], unresolved: [], orphans: [], ...partial };
@@ -89,7 +88,10 @@ function load(graph: AppGraph, state: any = null): { window: any; document: any;
   html = html
     .replace(/<meta http-equiv="Content-Security-Policy"[\s\S]*?\/>/, '')
     .replace(/<link rel="stylesheet"[^>]*\/>/, '')
-    .replace(/<script nonce="[^"]*" src="map\.js"><\/script>/, () => `<script>${CLIENT_JS}</script>`);
+    // One inline script per file, sharing a global scope as the loaded ones do.
+    .replace(/<script nonce="[^"]*" src="([^"]+)"><\/script>/g, (_tag, name: string) => {
+      return `<script>${fs.readFileSync(path.join(MEDIA, name), 'utf8')}</script>`;
+    });
   const dom = new JSDOM(html, {
     runScripts: 'dangerously',
     pretendToBeVisual: true,

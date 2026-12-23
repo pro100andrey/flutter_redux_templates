@@ -1,4 +1,4 @@
-/* FRX Map — the page's stylesheet. Loaded by URI from map.ts; the CSP allows
+/* FRX Map — the page's stylesheet. Loaded by URI from map/panel.ts; the CSP allows
    the webview's own resource origin and nothing else, so nothing here is
    inline. The colour variables come from the editor's chart palette, so the
    picture follows the theme. */

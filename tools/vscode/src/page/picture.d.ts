@@ -1,5 +1,5 @@
-// What the FRX Map draws — the contract between `src/map.ts`, which folds the
-// wiring graph into it, and `src/page/map.ts`, the page script that draws it.
+// What the FRX Map draws — the contract between `src/map/`, which folds the
+// wiring graph into it, and `src/page/`, the page scripts that draw it.
 //
 // A declaration file rather than a module with code, because it is read by two
 // programs that emit to different places: the extension (CommonJS, into `out/`)
@@ -61,7 +61,7 @@ export interface PictureEdge {
   /**
    * `across` the middle, or out into the margin on its own side.
    *
-   * Decided in `map.ts` rather than in the webview so it can be tested, and so
+   * Decided in `map/picture.ts` rather than in the webview so it can be tested, and so
    * the drawing stays a drawing. An edge joining two nodes of one column has no
    * business crossing the middle: drawn straight it leaves a node's right edge
    * and enters a neighbour's left edge in the *same* column, looping across the

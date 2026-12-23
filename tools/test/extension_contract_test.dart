@@ -246,7 +246,7 @@ void main() {
     final expectations = {
       'queries.ts': ['kind: NodeKind;', 'kind: EdgeKind;', 'op: ChangeOp;'],
       'plan_markdown.ts': ['Record<ChangeOp,'],
-      p.join('page', 'map.ts'): ['Record<EdgeKind,'],
+      p.join('page', 'state.ts'): ['Record<EdgeKind,'],
       'refresh.ts': ['GENERATED_SUFFIXES'],
     };
     for (final MapEntry(key: file, value: needles) in expectations.entries) {
