@@ -75,6 +75,22 @@ void main() {
       await ok(['add-substate', 'tasks', '-k', 'table', '--no-format']);
     }
 
+    /// The line `add-substate` put above `byId` until it stopped writing what
+    /// the signature says; projects made before still have it.
+    void documentById(String type) {
+      const path = 'business/lib/redux/selectors.dart';
+      final getter = '  $type byId(int id)';
+      fx.put(
+        path,
+        fx
+            .read(path)
+            .replaceFirst(
+              getter,
+              '  /// Returns [$type] value by id\n$getter',
+            ),
+      );
+    }
+
     test(
       'byId carries the map value type, and its parameter the key',
       () async {
@@ -181,6 +197,7 @@ void main() {
 
     test('and so does the doc line above it', () async {
       await tableSubstate();
+      documentById('Object');
       await ok([
         'add-field',
         'tasks',
@@ -244,9 +261,9 @@ void main() {
                     'IMap<int, Object> get table',
                     'IMap<int, int> get table',
                   )
-                  .replaceFirst('[Object] value by id', '[int] value by id')
                   .replaceFirst('Object byId(int id)', 'int byId(int id)'),
             );
+        documentById('int');
 
         final res = await runInProcess(fx, [
           'add-field',
@@ -362,15 +379,17 @@ void main() {
   });
 
   test('a getter doc that names no type is left as written', () async {
-    // `add-selector` writes `/// Returns <getter>`, with no `[…]` reference.
-    // Matched as a bare substring, retyping `points` from `int` to `double`
-    // turned it into `/// Returns podoubles`.
+    // `/// Returns points` has no `[…]` reference in it. Matched as a bare
+    // substring, retyping `points` from `int` to `double` turned it into
+    // `/// Returns podoubles`.
     await ok([
       'add-field',
       'log_in',
       'points:int',
       '-d',
       '0',
+      '--doc',
+      'Returns points',
       '--no-format',
     ]);
     await ok([

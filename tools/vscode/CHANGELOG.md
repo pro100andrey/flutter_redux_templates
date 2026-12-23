@@ -7,6 +7,46 @@ editor reads the CLI's contract out of generated constants, so a version pair
 that can drift will. Entries here therefore cover both halves, and CLI-only
 changes are marked as such.
 
+## Unreleased
+
+### Added
+
+- **`--doc` on `add-field` and `add-selector`.** It says what the thing is, and
+  the text is written as a `///` comment above the field and above its getter.
+  *(CLI)*
+
+### Changed
+
+- **No more `/// Returns email` over `get email`.** Every getter frx wrote
+  carried a line repeating its name, and replacing or deleting it was a fifth
+  of the hand edits one project made to its facade. Without `--doc` there is no
+  comment; `add-substate` and the template's own facade lost theirs too.
+  *(CLI, Repository)*
+
+- **`dart format` stays out of lines a command did not write.** The whole file
+  was formatted, so in one with a layout of its own two new fields came with
+  seven changed lines nobody asked for. A file that was formatted still comes
+  out formatted. *(CLI)*
+
+### Fixed
+
+- **What frx inserts is laid out like its neighbours.** With `--no-format`
+  three `add-field` in a row put three fields on one line and their getters in
+  one block. A new element now gets a line, an indentation and a comma like
+  the ones beside it, and a new getter the blank line they have. An insertion
+  no longer lands between an element and the comment about it. *(CLI)*
+
+- **`remove` takes the blank line along.** A removed getter left two blank
+  lines, or one above the `}`; and a comment at the end of a removed line
+  stayed behind to describe the next. *(CLI)*
+
+- **`add-field --force` keeps the field's comment.** Retyping a field deleted
+  the `///` lines above it. *(CLI)*
+
+- **A build is no longer handed to a watch that has just stopped.** A
+  `build_runner watch` that exited while frx was looking at it counted as this
+  repository's, and the build was skipped. Linux only. *(CLI)*
+
 ## 0.4.0
 
 ### Fixed

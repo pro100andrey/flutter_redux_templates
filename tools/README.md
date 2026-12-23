@@ -116,9 +116,10 @@ column. `frx --help` lists the commands, and `frx <command> --help` every flag.
 | `--dry-run` | every writing command but `remove` / `rename` | Print the plan, write nothing |
 | `--force` / `-f` | scaffolders | Overwrite existing files (`add-field -f` instead retypes a field that exists) |
 | `--apply` / `-a` | `remove` / `rename` | Carry out a destructive op (previewed by default). `--force` is still accepted, undocumented, for scripts written before the rename |
-| `--format` | everything that writes | Run `dart format` on the changed files (default **on**; `--no-format` to skip) |
+| `--format` | everything that writes | Run `dart format` on the changed files (default **on**; `--no-format` to skip). In a file that was there before, lines the command did not write stay as they were, formatted or not |
 | `--build-runner` / `-b` | codegen artifacts, `add-field`, `rename`, `remove`, `batch` | Run `build_runner` right after — or hand it to a running watch. `--no-build-runner` says no, whatever `.frxrc` says |
 | `--diff` | `rename`, `remove`, `add-field`, `add-selector`, `add-nav`, `update-skills` | Print a unified diff of the change |
+| `--doc` | `add-field`, `add-selector` | What the field or getter is, in words: a `///` comment above it, and for a field above its getter too. None is written without it |
 | `--no-selector` | `add-field`, `add-action -k waiting` | Skip the `Select<Pascal>` getter (on by default — a field a connector cannot read, or a waiting action a page cannot ask about, is half-wired) |
 | `--json` | everything that reads, everything that writes | Machine-readable output — findings for a read, the changeset for a write (see [Machine-readable output](#machine-readable-output)) |
 | `--root <dir>` | all | Repo root to resolve from (default: walk up from cwd) |
@@ -766,13 +767,16 @@ frx add-field my_profile nickname:String?              # nullable field
 frx add-field my_profile count:int --default 0         # non-nullable → needs a @Default
 frx add-field my_profile tags:'IList<String>' --default 'IListConst([])'
 frx add-field my_profile email:String? --action -b     # also scaffold SetEmailAction
+frx add-field my_profile lockedAt:DateTime? --doc 'When sign-in opens again; null when it is open.'
 ```
 
 The field is spliced into the `@freezed` factory via AST. A non-nullable type
 requires `--default` (a state is constructed with no args). `IList`/`IMap`/`ISet`
 types auto-import `fast_immutable_collections`. `--action` scaffolds a
 `Set<Field>Action` (never clobbers an existing one) whose payload is `value`, as
-every setter's is. What it skips or leaves undone is a `⚠` line, and a `--json`
+every setter's is. `--doc` writes the comment above the field and above its
+getter, wrapped to 80 columns; retyping with `--force` keeps the comment that is
+there unless a new one is given. What it skips or leaves undone is a `⚠` line, and a `--json`
 warning.
 
 ### Add a computed selector
@@ -783,7 +787,9 @@ frx add-selector session isSignedIn --type bool --expr '_state.session.token != 
 ```
 
 Adds a getter to the substate's `Select<Pascal>` block. `--expr` defaults to
-reading the state field of the same name. No codegen — selectors are hand code.
+reading the state field of the same name, and `--doc` puts a comment above it. No
+codegen — selectors are hand code. It takes one expression: a selector with
+parameters or a body of its own is written by hand, in `selectors.dart`.
 
 ### Rename & remove
 

@@ -109,7 +109,9 @@ class NavSource {
       throw const FrxRefusal('`_Vm` has no constructor to add the callback to');
     }
     edits
-      ..add(insertNamedParameter(ctor.parameters, 'required this.$callback'))
+      ..addAll(
+        insertNamedParameter(ctor.parameters, 'required this.$callback'),
+      )
       ..add(appendMember(vm.body, '\nfinal $signature $callback;'));
     changes.add('_Vm.$callback ($signature)');
 
@@ -224,7 +226,7 @@ class NavSource {
     return Edited(
       source: applyEdits(content, [
         // Before `super.key`, which convention keeps last.
-        insertNamedParameter(
+        ...insertNamedParameter(
           ctor.parameters,
           'required this.$callback',
           before: parameterNamed(ctor.parameters, 'key'),

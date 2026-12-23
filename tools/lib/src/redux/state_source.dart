@@ -3,6 +3,7 @@ import 'package:analyzer/dart/ast/ast.dart';
 import '../ast/ast_edit.dart';
 import '../ast/declarations.dart';
 import '../ast/file_source.dart';
+import '../util/doc_comment.dart';
 import '../util/identifier_text.dart';
 import '../util/refusal.dart';
 import '../workspace/type_imports.dart';
@@ -18,8 +19,11 @@ class StateSource extends FileSource {
   /// are added (sorted) when the type needs them (e.g.
   /// fast_immutable_collections for an `IList`).
   ///
+  /// [doc] is what the field is, in words, and goes above it as `///` lines.
+  ///
   /// A field of that name already there is left alone unless [retype], which
-  /// rewrites its declaration to the one asked for.
+  /// rewrites its declaration to the one asked for — and its comment only when
+  /// there is a [doc] to put there.
   ///
   /// **Why retyping belongs here at all.** `add-substate --kind table`
   /// scaffolds `IMap<int, Object>` on purpose — the element type is not known
@@ -35,6 +39,7 @@ class StateSource extends FileSource {
     required String type,
     String? defaultExpr,
     List<String> imports = const [],
+    String? doc,
     bool retype = false,
   }) {
     final (source: content, :unit) = snapshotToEdit;
@@ -43,11 +48,15 @@ class StateSource extends FileSource {
     final existing = parameterNamed(params, name);
     if (existing != null) {
       final wanted = _declaration(type, name, defaultExpr);
-      if (!retype || existing.toSource() == wanted) {
+      final redoc = retype ? docEdit(content, existing, doc) : null;
+      if (!retype || (existing.toSource() == wanted && redoc == null)) {
         return Edited.nothing(content);
       }
 
-      final edits = <Edit>[Edit.replace(existing.offset, existing.end, wanted)];
+      final edits = <Edit>[
+        ?redoc,
+        Edit.replace(declarationStart(existing), existing.end, wanted),
+      ];
       // The new type may need an import the old one did not.
       final added = addImports(
         applyEdits(content, edits),
@@ -61,7 +70,7 @@ class StateSource extends FileSource {
     }
 
     final decl = _declaration(type, name, defaultExpr);
-    final edits = <Edit>[insertNamedParameter(params, decl)];
+    final edits = insertNamedParameter(params, '${docComment(doc)}$decl');
 
     // Imports the field's type needs, each in sorted position in its section.
     final added = addImports(

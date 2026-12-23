@@ -206,9 +206,12 @@ list.
 where it sits:
 
 ```dart
-/// Returns dueAt
 DateTime? get dueAt => _state.todos.dueAt;
 ```
+
+`--doc "…"` writes what the field is as a `///` comment above the field and
+above the getter. Say what the name does not — a unit, who sets it, what null
+means; without the flag there is no comment, which is right for `email`.
 
 `--no-selector` skips it. Rarely what you want: a field a connector cannot read
 is half-wired, and it is this getter that makes the read visible to `frx graph`.
@@ -266,10 +269,8 @@ one is a field access, and all of them live in a single file,
 
 ```dart
 extension type SelectLogin(AppState _state) {
-  /// Returns email value
   String? get email => _state.login.email;
 
-  /// Returns password value
   String? get password => _state.login.password;
 }
 ```
@@ -305,8 +306,8 @@ audit, and the template shipped one for months.
     traps: [
       '''
 `--expr` is the getter body and defaults to reading the state field of the
-same name; `--type` tightens the return type from `Object?`. No codegen —
-selectors are hand code.''',
+same name; `--type` tightens the return type from `Object?`; `--doc` puts a
+comment above it. No codegen — selectors are hand code.''',
       '''
 A selector the graph found no reader of is not a defect: the graph misses some
 readers, and in a template a selector can be API for whoever builds on it.''',

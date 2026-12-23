@@ -181,7 +181,6 @@ extension type SelectCart(AppState _state) {}
       r.source,
       contains(
         'extension type SelectCart(AppState _state) {\n'
-        '  /// Returns total\n'
         '  int get total => _state.cart.total;\n'
         '}\n',
       ),

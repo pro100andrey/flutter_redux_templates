@@ -56,6 +56,12 @@ class AddFieldCommand extends WritingCommand {
             'A `@Default(<expr>)` for the field. Required for a non-nullable '
             'type (a state field must be nullable or defaulted).',
       )
+      ..addOption(
+        'doc',
+        help:
+            'What the field is, in words: written as a `///` comment above it '
+            'and above its selector getter. None is written without it.',
+      )
       ..addFlag(
         'action',
         abbr: 'a',
@@ -97,6 +103,7 @@ class AddFieldCommand extends WritingCommand {
     );
 
     final defaultExpr = results['default'] as String?;
+    final doc = requireDoc(results);
     // A freezed state is constructed with no args (`XState()`), so every field
     // must be nullable or carry a default — refuse a bare non-nullable one.
     if (!type.endsWith('?') && defaultExpr == null) {
@@ -144,6 +151,7 @@ class AddFieldCommand extends WritingCommand {
         ...TypeImports.forAll([type, defaultExpr]),
         ...ProjectTypeImports.forAll(repo, [type, defaultExpr]),
       ],
+      doc: doc,
       retype: retype,
     );
 
@@ -181,6 +189,7 @@ class AddFieldCommand extends WritingCommand {
               ...TypeImports.forType(type),
               ...typeImportsFromProject,
             ],
+            doc: doc,
             retype: retype,
           )
         : null;

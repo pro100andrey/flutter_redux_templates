@@ -42,9 +42,12 @@ list.
 where it sits:
 
 ```dart
-/// Returns dueAt
 DateTime? get dueAt => _state.todos.dueAt;
 ```
+
+`--doc "…"` writes what the field is as a `///` comment above the field and
+above the getter. Say what the name does not — a unit, who sets it, what null
+means; without the flag there is no comment, which is right for `email`.
 
 `--no-selector` skips it. Rarely what you want: a field a connector cannot read
 is half-wired, and it is this getter that makes the read visible to `frx graph`.
@@ -96,6 +99,7 @@ spelled — not `state.copyWith(todos: state.todos.copyWith(…))`.
     --root                 Repo root to search from.
 -b, --[no-]build-runner    Run build_runner in the artifact's package after writing.
 -d, --default              A `@Default(<expr>)` for the field. Required for a non-nullable type (a state field must be nullable or defaulted).
+    --doc                  What the field is, in words: written as a `///` comment above it and above its selector getter. None is written without it.
 -a, --action               Also scaffold a Set<Field>Action setter in the substate.
 -f, --force                When the field already exists, rewrite its declaration to this type (and its selector getter to match).
     --[no-]selector        Also add a getter for the field to the substate's Select<Pascal> in selectors.dart.

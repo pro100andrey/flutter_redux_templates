@@ -177,6 +177,13 @@ class WriteTransaction {
   /// Files that exist afterwards, in the order they were written.
   final List<String> written = [];
 
+  /// What each file that was here before the transaction held, by the path it
+  /// is at now — an edited one, or a moved one. A file it created or wrote over
+  /// is not in it: nothing in that one is anybody else's.
+  ///
+  /// What tells the formatter whose lines are whose.
+  final Map<String, String> edited = {};
+
   /// Paths removed, in the order they were removed.
   final List<String> removed = [];
 
@@ -222,10 +229,16 @@ class WriteTransaction {
             ..capture(file);
           file.writeAsStringSync(c.content);
           written.add(c.path);
+          edited.remove(c.path);
         case EditFile():
           final file = File(c.path);
           _journal.capture(file);
           file.writeAsStringSync(c.written);
+          // The first edit's `before`, whatever a batch does to the file after
+          // it; and none for a file the batch itself wrote.
+          if (!written.contains(c.path)) {
+            edited[c.path] = c.before;
+          }
           written.add(c.path);
         case MoveFile():
           final dest = File(c.path);
@@ -236,13 +249,29 @@ class WriteTransaction {
             // unwind puts the move back before restoring what it displaced.
             ..capture(dest)
             ..captureMove(from: c.from, to: c.path);
-          File(c.from).renameSync(dest.path);
+          final moved = File(c.from);
+          final was = written.contains(c.from)
+              ? edited.remove(c.from)
+              : _textOf(moved);
+          moved.renameSync(dest.path);
           written.add(c.path);
+          if (was != null) {
+            edited[c.path] = was;
+          }
         case DeleteFile():
         case DeleteDirectory():
           break;
       }
     }
+  }
+
+  /// What [file] says, or null when it is not text — a font moved along with
+  /// the folder it is in.
+  static String? _textOf(File file) {
+    if (p.extension(file.path) != '.dart') {
+      return null;
+    }
+    return file.readAsStringSync();
   }
 
   /// Puts everything back. Returns the steps that failed — empty when the tree

@@ -522,7 +522,11 @@ Future<BuildOutcome?> settle(
   List<BuildStep> builds = const [],
   bool buildRunner = false,
 }) async {
-  await formatFiles(transaction.written, enabled: format);
+  await formatFiles(
+    transaction.written,
+    enabled: format,
+    edited: transaction.edited,
+  );
   refresh?.call(report: report);
   for (final after in afterApply) {
     await after();

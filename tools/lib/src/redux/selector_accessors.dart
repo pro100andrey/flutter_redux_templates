@@ -91,7 +91,7 @@ List<Edit> accessorRetypeEdits(
       carry(parameter.type, oldKey, newKey);
     }
 
-    // The doc line names the type too — `/// Returns [Object] value by id` —
+    // A doc line can name the type too — `/// Returns [Object] value by id` —
     // and the type it names is the value's: what the accessor returns. Only
     // that pass runs. A key pass as well found the same `[int]` when both
     // halves were `int`, and two replacements over one range wrote
@@ -108,7 +108,7 @@ List<Edit> accessorRetypeEdits(
 /// Edits that rewrite the first `[from]` reference on each line of [doc] to
 /// `[to]`.
 ///
-/// The doc line `add-substate` writes names the type — `/// Returns
+/// A doc line `add-substate` used to write names the type — `/// Returns
 /// [IMap<int, Object>] table`, `/// Returns [Object] value by id`. Left alone
 /// after a retype it says the opposite of the signature under it, which is
 /// worse than saying nothing.

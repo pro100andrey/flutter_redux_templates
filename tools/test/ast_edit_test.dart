@@ -142,7 +142,70 @@ void main() {
     });
 
     test('appends after a last element that has one', () {
-      expect(intoList('var x = [\n  a,\n];', 'b'), 'var x = [\n  a, b,\n];');
+      expect(intoList('var x = [a,];', 'b'), 'var x = [a, b,];');
+    });
+
+    group('beside an element on a line of its own, on a line of its own', () {
+      // Appended to that line, three `add-field --no-format` in a row came out
+      // as three fields on one line.
+      test('at the end', () {
+        expect(
+          intoList('var x = [\n  a,\n];', 'b'),
+          'var x = [\n  a,\n  b,\n];',
+        );
+      });
+
+      test('at the end, where the last one has no comma', () {
+        expect(
+          intoList('var x = [\n  a\n];', 'b'),
+          'var x = [\n  a,\n  b\n];',
+        );
+      });
+
+      test('below the comment that ends the last line', () {
+        expect(
+          intoList('var x = [\n  a, // why a\n];', 'b'),
+          'var x = [\n  a, // why a\n  b,\n];',
+        );
+        expect(
+          intoList('var x = [\n  a // why a\n];', 'b'),
+          'var x = [\n  a, // why a\n  b\n];',
+        );
+      });
+
+      test('ahead of one that has to stay last', () {
+        const src =
+            'class S {\n  const factory S({\n    int? a,\n    int? wait,\n'
+            '  }) = _S;\n}\n';
+        expect(
+          intoParams(src, 'int? b', before: 'wait'),
+          contains('    int? a,\n    int? b,\n    int? wait,\n'),
+        );
+      });
+
+      test('ahead of the comment about that one, not between them', () {
+        const src =
+            'class S {\n  const factory S({\n    int? a, // why a\n'
+            '    // Kept last:\n    // the barrier reads it.\n'
+            '    int? wait,\n  }) = _S;\n}\n';
+        expect(
+          intoParams(src, 'int? b', before: 'wait'),
+          contains(
+            '    int? a, // why a\n    int? b,\n    // Kept last:\n'
+            '    // the barrier reads it.\n    int? wait,\n',
+          ),
+        );
+      });
+
+      test('ahead of one with a doc comment, above the doc', () {
+        const src =
+            'class S {\n  const factory S({\n    int? a,\n'
+            '    /// The barrier.\n    int? wait,\n  }) = _S;\n}\n';
+        expect(
+          intoParams(src, 'int? b', before: 'wait'),
+          contains('    int? b,\n    /// The barrier.\n    int? wait,\n'),
+        );
+      });
     });
 
     test('an empty list inserts before the closer', () {
@@ -428,14 +491,18 @@ void main() {
     FormalParameterList listOf(String src) =>
         _firstOf<FormalParameterList>(src);
 
-    String insert(String params, {String? before}) {
+    String insert(
+      String params, {
+      String? before,
+      String element = 'int? x',
+    }) {
       final src = 'class C { C$params; }\n';
       final list = listOf(src);
       final anchor = before == null
           ? null
           : list.parameters.firstWhere((p) => p.name?.lexeme == before);
       final out = applyEdits(src, [
-        insertNamedParameter(list, 'int? x', before: anchor),
+        ...insertNamedParameter(list, element, before: anchor),
       ]);
       expectParses(out);
       return out.substring('class C { C'.length, out.length - '; }\n'.length);
@@ -478,6 +545,39 @@ void main() {
         expect(
           insert('({int? a, int? key})', before: 'key'),
           '({int? a, int? x, int? key})',
+        );
+      });
+
+      test('a commented one opens a one-line group up', () {
+        // After `int? a, ` a `///` reads as a remark on `a`.
+        const element = '/// Why.\nint? x';
+        expect(
+          insert('({int? a, int? b})', element: element),
+          '({\n  int? a,\n  int? b,\n  /// Why.\n  int? x,\n})',
+        );
+        expect(
+          insert('({int? a, int? key})', element: element, before: 'key'),
+          '({\n  int? a,\n  /// Why.\n  int? x,\n  int? key,\n})',
+        );
+        expect(insert('()', element: element), '({\n  /// Why.\n  int? x,\n})');
+        expect(
+          insert('(int id)', element: element),
+          '(int id, {\n  /// Why.\n  int? x,\n})',
+        );
+      });
+
+      test('one the line has no room for opens it up too', () {
+        expect(
+          insert('({required int first, required int second, int? third})'),
+          '({required int first, required int second, int? third, int? x})',
+        );
+        expect(
+          insert(
+            '({required int firstOfAllThem, required int secondOfAllThem})',
+          ),
+          '({\n  required int firstOfAllThem,\n'
+          '  required int secondOfAllThem,\n'
+          '  int? x,\n})',
         );
       });
 
@@ -538,6 +638,34 @@ class C {
       expect(out, contains('int b'));
       expect(out, isNot(contains('\n\n  });')));
     });
+
+    test('takes one of the blank lines around it', () {
+      const src =
+          'class C {\n  C({\n    /// A.\n    int? a,\n\n    /// B.\n'
+          '    int? b,\n\n    /// C.\n    int? c,\n  });\n}\n';
+      final ctor = _firstOf<ConstructorDeclaration>(src);
+      String without(int i) => applyEdits(src, [
+        removeListItem(src, ctor.parameters.parameters[i]),
+      ]);
+      expect(
+        without(1),
+        'class C {\n  C({\n    /// A.\n    int? a,\n\n    /// C.\n'
+        '    int? c,\n  });\n}\n',
+      );
+      expect(without(0), startsWith('class C {\n  C({\n    /// B.\n'));
+      expect(without(2), endsWith('    int? b,\n  });\n}\n'));
+    });
+
+    test('takes the comment at the end of its line with it', () {
+      // Left there, `// cents` moved up and described the element above.
+      const src =
+          'class C {\n  C({\n    int? a, // cents\n    int? b,\n  });\n}\n';
+      final f = firstParam(src);
+      expect(
+        applyEdits(f.src, [removeListItem(f.src, f.node)]),
+        'class C {\n  C({\n    int? b,\n  });\n}\n',
+      );
+    });
   });
 
   group('appendMember', () {
@@ -558,7 +686,29 @@ class C {
       const src = 'class A {\n  int a = 0;\n}\n';
       expect(
         append(src, '/// Returns x\nint get x => 1;'),
-        'class A {\n  int a = 0;\n  /// Returns x\n  int get x => 1;\n}\n',
+        'class A {\n  int a = 0;\n\n  /// Returns x\n  int get x => 1;\n}\n',
+      );
+    });
+
+    test('spaced as the members above it are', () {
+      expect(
+        append('class A {\n  int a = 0;\n  int b = 0;\n}\n', 'int c = 0;'),
+        'class A {\n  int a = 0;\n  int b = 0;\n  int c = 0;\n}\n',
+      );
+      expect(
+        append('class A {\n  int a = 0;\n\n  int b = 0;\n}\n', 'int c = 0;'),
+        'class A {\n  int a = 0;\n\n  int b = 0;\n\n  int c = 0;\n}\n',
+      );
+      expect(
+        append('class A {\n  void f() {}\n}\n', 'int c = 0;'),
+        'class A {\n  void f() {}\n\n  int c = 0;\n}\n',
+      );
+    });
+
+    test('a blank line already above the brace is not doubled', () {
+      expect(
+        append('class A {\n  void f() {}\n\n}\n', 'int c = 0;'),
+        'class A {\n  void f() {}\n\n  int c = 0;\n}\n',
       );
     });
 
@@ -586,6 +736,78 @@ class C {
       final out = append('class A { /* end */ }\n', 'int get x => 1;');
       expect(out, contains('/* end */'));
       expectParses(out);
+    });
+  });
+
+  group('removeDeclarations', () {
+    const spaced =
+        'class A {\n  int a = 0;\n\n  int b = 0;\n\n  int c = 0;\n\n'
+        '  int d = 0;\n}\n';
+
+    String without(String src, List<int> indices) {
+      final members = _firstOf<BlockClassBody>(src).members;
+      final out = applyEdits(
+        src,
+        removeDeclarations(src, [for (final i in indices) members[i]]),
+      );
+      expectParses(out);
+      return out;
+    }
+
+    test('one blank line goes with each, wherever it was', () {
+      expect(
+        without(spaced, [1]),
+        'class A {\n  int a = 0;\n\n  int c = 0;\n\n  int d = 0;\n}\n',
+      );
+      expect(
+        without(spaced, [0]),
+        'class A {\n  int b = 0;\n\n  int c = 0;\n\n  int d = 0;\n}\n',
+      );
+      expect(
+        without(spaced, [3]),
+        'class A {\n  int a = 0;\n\n  int b = 0;\n\n  int c = 0;\n}\n',
+      );
+    });
+
+    test('neighbours share the line between them', () {
+      expect(
+        without(spaced, [1, 2]),
+        'class A {\n  int a = 0;\n\n  int d = 0;\n}\n',
+      );
+      expect(
+        without(spaced, [2, 3]),
+        'class A {\n  int a = 0;\n\n  int b = 0;\n}\n',
+      );
+      expect(
+        without(spaced, [0, 2]),
+        'class A {\n  int b = 0;\n\n  int d = 0;\n}\n',
+      );
+      expect(without(spaced, [0, 1, 2, 3]), 'class A {\n}\n');
+    });
+
+    test('a run with no blank lines keeps having none', () {
+      const run = 'class A {\n  int a = 0;\n  int b = 0;\n  int c = 0;\n}\n';
+      expect(without(run, [1]), 'class A {\n  int a = 0;\n  int c = 0;\n}\n');
+      expect(without(run, [2]), 'class A {\n  int a = 0;\n  int b = 0;\n}\n');
+    });
+
+    test('its comments go, and the next one keeps its own', () {
+      expect(
+        without(
+          'class A {\n  /// A.\n  int a = 0; // cents\n\n  /// B.\n'
+          '  int b = 0;\n}\n',
+          [0],
+        ),
+        'class A {\n  /// B.\n  int b = 0;\n}\n',
+      );
+    });
+
+    test('in a file of windows line endings', () {
+      expect(
+        without(spaced.replaceAll('\n', '\r\n'), [1]),
+        'class A {\n  int a = 0;\n\n  int c = 0;\n\n  int d = 0;\n}\n'
+            .replaceAll('\n', '\r\n'),
+      );
     });
   });
 

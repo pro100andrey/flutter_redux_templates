@@ -32,16 +32,9 @@ void main() {
         'String?',
       ]);
       expect(res.exitCode, 0, reason: res.stderr);
-      expect(selectors(), contains('String? get value => _state.logIn.value;'));
-      // Carrying the `///` its neighbours all carry — the four hand-written in
-      // the template and every one `add-substate` scaffolds. A bare getter was
-      // this command disagreeing with the file it writes into.
       expect(
         selectors(),
-        contains(
-          '  /// Returns value\n'
-          '  String? get value => _state.logIn.value;',
-        ),
+        contains('\n  String? get value => _state.logIn.value;\n'),
       );
     },
   );

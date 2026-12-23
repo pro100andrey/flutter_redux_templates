@@ -117,7 +117,6 @@ class SubstateScaffold {
       case SubstateKind.value:
         return (
           block: wrap(
-            '  /// Returns value\n'
             '  String? get value => _state.$_camel.value;\n',
           ),
           imports: const [],
@@ -125,9 +124,7 @@ class SubstateScaffold {
       case SubstateKind.search:
         return (
           block: wrap(
-            '  /// Returns search query string\n'
             '  String? get query => _state.$_camel.query;\n\n'
-            '  /// Returns search results view\n'
             '  IList<int> get view => _state.$_camel.view;\n',
           ),
           imports: const [_fic],
@@ -135,20 +132,16 @@ class SubstateScaffold {
       case SubstateKind.table:
         return (
           block: wrap(
-            '  /// Returns waiting value\n'
             '  bool get isWaiting =>\n'
             '      '
             '_state.wait.isWaitingForType<${artifact.retrieveActionClass}>();'
             '\n\n'
-            '  /// Returns [IMap<int, Object>] table\n'
             '  IMap<int, Object> get table => _state.$_camel.table;\n\n'
-            '  /// Returns [Object] value by id\n'
             '  Object byId(int id) => table[id]!;\n\n'
             // The state declares `view`, and without a getter here the one
             // ordering a table has would be reachable only as
             // `state.<slice>.view` — the spelling this architecture's own rule
             // forbids, and the one a reducer written to that rule cannot use.
-            '  /// Returns the ordered view of the table\n'
             '  IList<int> get view => _state.$_camel.view;\n',
           ),
           imports: [

@@ -8,6 +8,7 @@ import '../util/console.dart';
 import '../util/exit_codes.dart';
 import '../workspace/frx_workspace.dart';
 import 'dart_process.dart';
+import 'format_edited.dart';
 import 'watch_processes.dart';
 
 export 'watch_processes.dart'
@@ -29,18 +30,27 @@ export 'watch_processes.dart'
 /// The files go to as many `dart format` runs as it takes to keep each one's
 /// command line within what Windows accepts ([DartTool.batches]); elsewhere
 /// that is one run.
+///
+/// [edited] is what the files that were here before held, by path: in those
+/// the formatter's changes stay where the edit is — see
+/// [formattedWhereEdited] — and everywhere else the lines are as they were.
 Future<void> formatFiles(
   Iterable<String> written, {
   required bool enabled,
+  Map<String, String> edited = const {},
 }) async {
   if (!enabled) {
     return;
   }
 
-  final dart = written.where((f) => f.endsWith('.dart')).toList();
+  final dart = {...written.where((f) => f.endsWith('.dart'))}.toList();
   if (dart.isEmpty) {
     return;
   }
+  final asEdited = {
+    for (final path in dart)
+      if (edited.containsKey(path)) path: File(path).readAsStringSync(),
+  };
 
   for (final run in dartTool.batches(const ['format'], dart)) {
     final ProcessResult res;
@@ -58,6 +68,64 @@ Future<void> formatFiles(
       console.err.writeln('⚠ dart format failed:\n${res.stderr}');
     }
   }
+
+  await Future.wait([
+    for (final MapEntry(key: path, value: text) in asEdited.entries)
+      _keepOthersLines(path, before: edited[path]!, edited: text),
+  ]);
+}
+
+/// Puts back what `dart format` changed in the file at [path] beyond the edit
+/// that took it from [before] to [edited].
+///
+/// The formatter is asked what it makes of [before] only when it changed
+/// anything at all, which after an edit laid out like its neighbours it
+/// usually has not.
+Future<void> _keepOthersLines(
+  String path, {
+  required String before,
+  required String edited,
+}) async {
+  final file = File(path);
+  final formatted = file.readAsStringSync();
+  if (formatted == edited) {
+    return;
+  }
+  final formattedBefore = await _formatted(before, path: path);
+  if (formattedBefore == null) {
+    return;
+  }
+  final kept = formattedWhereEdited(
+    before: before,
+    formattedBefore: formattedBefore,
+    edited: edited,
+    formatted: formatted,
+  );
+  if (kept != formatted) {
+    file.writeAsStringSync(kept);
+  }
+}
+
+/// [source] as `dart format` lays out the file at [path] — its page width, its
+/// language version — or null when it cannot.
+Future<String?> _formatted(String source, {required String path}) async {
+  final Process process;
+  try {
+    process = await startDart(['format', '--stdin-name', path]);
+  } on ProcessException {
+    return null;
+  }
+  final out = process.stdout.transform(utf8.decoder).join();
+  final done = process.stderr.drain<void>();
+  try {
+    process.stdin.add(utf8.encode(source));
+    await process.stdin.close();
+  } on IOException {
+    // It exited without reading; its exit code says so below.
+  }
+  final text = await out;
+  await done;
+  return await process.exitCode == 0 ? text : null;
 }
 
 /// A build_runner plan: the [packageRoot] to run in, the [commands] to run in

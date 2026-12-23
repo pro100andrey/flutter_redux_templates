@@ -28,10 +28,8 @@ one is a field access, and all of them live in a single file,
 
 ```dart
 extension type SelectLogin(AppState _state) {
-  /// Returns email value
   String? get email => _state.login.email;
 
-  /// Returns password value
   String? get password => _state.login.password;
 }
 ```
@@ -67,8 +65,8 @@ audit, and the template shipped one for months.
 ## Before you run it
 
 - `--expr` is the getter body and defaults to reading the state field of
-  the same name; `--type` tightens the return type from `Object?`. No
-  codegen — selectors are hand code.
+  the same name; `--type` tightens the return type from `Object?`; `--doc`
+  puts a comment above it. No codegen — selectors are hand code.
 - A selector the graph found no reader of is not a defect: the graph misses
   some readers, and in a template a selector can be API for whoever builds
   on it.
@@ -86,6 +84,7 @@ audit, and the template shipped one for months.
 -t, --type           The getter return type. Tighten it from the default.
                      (defaults to "Object?")
 -e, --expr           The getter body expression. Defaults to reading the state field of the same name (`_state.<substate>.<name>`).
+    --doc            What the getter answers, in words: written as a `///` comment above it. None is written without it.
 ```
 
 `--dry-run` prints the plan and keeps nothing; `--json` prints the

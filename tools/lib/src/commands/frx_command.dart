@@ -158,6 +158,18 @@ mixin NameArg on Command<int> {
     return names;
   }
 
+  /// The `--doc` text, or null when none was given.
+  ///
+  /// A blank one is refused rather than read as none: it is what an unset
+  /// variable in a script comes to, and the comment would silently be missing.
+  String? requireDoc(ArgResults results) {
+    final doc = results['doc'] as String?;
+    if (doc != null && doc.trim().isEmpty) {
+      usageException('--doc is empty. Say what it is, or leave the flag out.');
+    }
+    return doc;
+  }
+
   /// The positional argument at [at], split on its single `:` into a name and
   /// the text after it — `total:int`, `id:String?`. See [parseSpec].
   (Casing, String) requireSpec(

@@ -9,6 +9,7 @@ import '../ast/directives.dart';
 import '../ast/file_source.dart';
 import '../ast/import_supply.dart';
 import '../model/selector_shape.dart';
+import '../util/doc_comment.dart';
 import '../util/identifier_text.dart';
 import '../util/refusal.dart';
 import '../workspace/type_imports.dart';
@@ -148,6 +149,10 @@ class SelectorsSource extends FileSource {
   /// already present. Throws [FrxRefusal] when the type isn't there (the
   /// substate isn't wired).
   ///
+  /// [doc] is what it answers, in words, and goes above it as `///` lines.
+  /// Without one there is none: a line saying `Returns email` over
+  /// `get email` was the first thing taken out by whoever read it.
+  ///
   /// [imports] are whatever [returnType] needs to resolve here. A getter is
   /// written into a different library than the state it reads, so a type that
   /// the state file imports — `IList` and friends — is undefined in this one
@@ -158,6 +163,7 @@ class SelectorsSource extends FileSource {
     required String returnType,
     required String expr,
     List<String> imports = const [],
+    String? doc,
     bool retype = false,
   }) {
     final (source: content, :unit) = snapshotToEdit;
@@ -176,7 +182,10 @@ class SelectorsSource extends FileSource {
       // reverted to the generated one just because its field changed type, and
       // the field's own read (`_state.<field>.<name>`) is unaffected anyway.
       final declared = existing.returnType?.toSource();
-      if (!retype || declared == null || declared == returnType) {
+      final redoc = retype ? docEdit(content, existing, doc) : null;
+      if (!retype ||
+          declared == null ||
+          (declared == returnType && redoc == null)) {
         return SelectorsAddResult(
           source: content,
           changes: const [],
@@ -185,18 +194,19 @@ class SelectorsSource extends FileSource {
       }
 
       final edits = <Edit>[
+        ?redoc,
         Edit.replace(
           existing.returnType!.offset,
           existing.returnType!.end,
           returnType,
         ),
       ];
-      // The doc line `add-substate` writes names the type —
-      // `/// Returns [IMap<int, Object>] table`. Left alone it says the
-      // opposite of the signature above it, which is worse than saying nothing.
-      final doc = existing.documentationComment;
-      if (doc != null) {
-        edits.addAll(docRetypeEdits(doc, from: declared, to: returnType));
+      // A doc line can name the type — `/// Returns [IMap<int, Object>] table`
+      // is what `add-substate` used to write. Left alone it says the opposite
+      // of the signature under it, which is worse than saying nothing.
+      final standing = existing.documentationComment;
+      if (standing != null && redoc == null) {
+        edits.addAll(docRetypeEdits(standing, from: declared, to: returnType));
       }
 
       edits.addAll(
@@ -219,18 +229,10 @@ class SelectorsSource extends FileSource {
     }
 
     // The type's last member, as [wire] adds the facade getters.
-    //
-    // With the `///` line: every other getter in the facade carries one — the
-    // four written by hand in the template and every one `add-substate`
-    // scaffolds — and a getter arriving bare was this command disagreeing with
-    // its own neighbours. No `[…]` reference in it, because
-    // `comment_references` is on and a return type like `DateTime?` is not a
-    // resolvable one.
     final edits = <Edit>[
       appendMember(
         ext.body,
-        '/// Returns $getterName\n'
-        '$returnType get $getterName => $expr;',
+        '${docComment(doc)}$returnType get $getterName => $expr;',
       ),
     ];
 
@@ -295,7 +297,6 @@ class SelectorsSource extends FileSource {
   }) {
     final (source: content, :unit) = snapshotToEdit;
 
-    final edits = <Edit>[];
     final changes = <String>[];
     // What the removal takes away, read while it is still there: the imports
     // this file no longer needs are the ones whose only reason was one of these
@@ -317,7 +318,6 @@ class SelectorsSource extends FileSource {
       if (getter == null || !taken.add(getter)) {
         continue;
       }
-      edits.add(removeDeclaration(content, getter));
       changes.add('$selectorType.$getterName');
       removed.addAll(namesIn(getter));
 
@@ -331,15 +331,15 @@ class SelectorsSource extends FileSource {
         if (!taken.add(member)) {
           continue;
         }
-        edits.add(removeDeclaration(content, member));
         changes.add('$selectorType.${member.name.lexeme}()');
         removed.addAll(namesIn(member));
       }
     }
-    if (edits.isEmpty) {
+    if (taken.isEmpty) {
       return Unwired.absent(content);
     }
 
+    final edits = removeDeclarations(content, taken);
     final pruned = pruneImports(applyEdits(content, edits), prune);
     final unused = pruneUnusedImports(
       pruned.source,
@@ -371,7 +371,7 @@ class SelectorsSource extends FileSource {
       return Unwired.absent(content);
     }
 
-    final edits = <Edit>[removeDeclaration(content, existing)];
+    final gone = <AstNode>[existing];
     final changes = <String>['extension type $type'];
     final removed = {...namesIn(existing)};
 
@@ -385,10 +385,12 @@ class SelectorsSource extends FileSource {
       if (select != null) ?getterNamed(select.body, field),
       if (selectors != null) ?getterNamed(selectors.body, field),
     ]) {
-      edits.add(removeDeclaration(content, getter));
+      gone.add(getter);
       changes.add('getter $field');
       removed.addAll(namesIn(getter));
     }
+
+    final edits = removeDeclarations(content, gone);
 
     // The model import, scoped to this substate's folder (`<snake>/models/…`).
     // Match the leading folder segment, not any segment — a substate named for

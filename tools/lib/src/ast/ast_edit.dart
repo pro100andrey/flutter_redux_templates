@@ -7,7 +7,9 @@ library;
 
 import 'package:analyzer/dart/ast/ast.dart';
 import 'package:analyzer/dart/ast/token.dart';
+import 'package:analyzer/source/line_info.dart';
 
+import '../util/doc_comment.dart';
 import '../util/refusal.dart';
 import 'directives.dart';
 import 'source_index.dart';
@@ -84,6 +86,11 @@ String applyEdits(String source, List<Edit> edits) {
 /// Pass [before] to insert ahead of a particular element instead, for a list
 /// with a member that has to stay last (`wait` on `AppState`).
 ///
+/// Laid out as the neighbour is. Beside an element on a line of its own the new
+/// one gets a line of its own too, at the same indentation; appended to that
+/// line instead, three fields in a row came out as one line of three, for
+/// whoever writes with `--no-format`.
+///
 /// This rule was discovered independently three times and missed twice before
 /// it lived here; [removeListItem] is its inverse.
 Edit insertIntoList({
@@ -93,13 +100,106 @@ Edit insertIntoList({
   AstNode? before,
 }) {
   if (before != null) {
-    return Edit.insert(before.offset, '$element, ');
+    final indent = _ownLineIndent(before);
+    return Edit.insert(
+      indent == null ? before.offset : _aboveComments(before),
+      indent == null ? '$element, ' : '${_indented(element, indent)},\n$indent',
+    );
   }
   final last = elements.isEmpty ? null : elements.last;
-  return last == null
-      ? Edit.insert(closer.offset, '$element,')
-      : Edit.insert(last.end, ', $element');
+  if (last == null) {
+    return Edit.insert(closer.offset, '$element,');
+  }
+  final indent = _ownLineIndent(last);
+  if (indent == null) {
+    return Edit.insert(last.end, ', $element');
+  }
+
+  final lines = _linesOf(last);
+  final line = '\n$indent${_indented(element, indent)}';
+  // Below any comment the last element's line ends with: spliced in at the
+  // element, the new one came out between it and the comment written about it.
+  final comma = last.endToken.next!;
+  if (comma.lexeme == ',') {
+    return Edit.insert(_endOfLine(comma, lines), '$line,');
+  }
+  final comments = _commentsEndingLine(last.endToken, lines);
+  return comments.isEmpty
+      ? Edit.insert(last.end, ',$line')
+      : Edit.replace(
+          last.end,
+          comments.last.end,
+          ', ${comments.map((c) => c.lexeme).join(' ')}$line',
+        );
 }
+
+/// The indentation of the line [node] opens, or null when something precedes it
+/// there.
+String? _ownLineIndent(AstNode node) {
+  final lines = _linesOf(node);
+  final start = lines.getLocation(node.offset);
+  // What ends last before the node: a comment above it, or the last token.
+  final first = _firstTokenOf(node);
+  var before = first.previous;
+  for (Token? c = first.precedingComments; c != null; c = c.next) {
+    if (c.offset < node.offset) {
+      before = c;
+    }
+  }
+  final opens =
+      before == null ||
+      before.end <= 0 ||
+      lines.getLocation(before.end).lineNumber < start.lineNumber;
+  return opens ? ' ' * (start.columnNumber - 1) : null;
+}
+
+/// The first token of [node] itself: `beginToken` is the doc comment, when
+/// there is one, and a comment is not in the chain its neighbours are.
+Token _firstTokenOf(AstNode node) => switch (node.beginToken) {
+  CommentToken(:final parent?) => parent,
+  final token => token,
+};
+
+/// Where [node]'s line begins being its own: above the `//` lines that sit on
+/// it, which are about it. Spliced in below them, a new element took over the
+/// comment saying why the one after it stays last.
+int _aboveComments(AstNode node) {
+  final lines = _linesOf(node);
+  final first = _firstTokenOf(node);
+  final previous = first.previous;
+  var at = node.offset;
+  var line = lines.getLocation(node.offset).lineNumber;
+  final above = [
+    for (Token? c = first.precedingComments; c != null; c = c.next)
+      if (c.offset < node.offset) c,
+  ];
+  for (final c in above.reversed) {
+    final trails = previous != null && _sameLine(previous, c, lines);
+    if (trails || lines.getLocation(c.end).lineNumber != line - 1) {
+      break;
+    }
+    at = c.offset;
+    line = lines.getLocation(c.offset).lineNumber;
+  }
+  return at;
+}
+
+/// The indentation of the line [token] is on, whatever opens it.
+String _lineIndent(Token token, LineInfo lines) {
+  var first = token;
+  while (first.previous != null &&
+      first.previous!.end > 0 &&
+      _sameLine(first.previous!, first, lines)) {
+    first = first.previous!;
+  }
+  final column = lines.getLocation(first.offset).columnNumber;
+  return ' ' * (column - 1);
+}
+
+/// [text] with every line after its first at [indent] — a doc comment above a
+/// field, say. The first goes where the caller puts it.
+String _indented(String text, String indent) =>
+    text.split('\n').join('\n$indent');
 
 /// Removes [node] from a comma-separated list (formal parameters, arguments, or
 /// collection/set elements), taking one adjacent comma with it so the list
@@ -149,21 +249,48 @@ List<Edit> removeListItems(String source, Iterable<AstNode> nodes) {
 /// [before] puts it ahead of a named parameter that has to stay last —
 /// `super.key`, `wait`.
 ///
+/// An [element] of several lines — a field under its doc comment — or one the
+/// line has no room for opens a one-line group up, a parameter to a line. A
+/// `///` spliced in after `int? a, ` reads as a remark on `a`.
+///
 /// Throws [FrxRefusal] for a list with an `[optional]` group: Dart allows that
 /// or a named one, never both, so there is no place the parameter could go.
-Edit insertNamedParameter(
+List<Edit> insertNamedParameter(
   FormalParameterList params,
   String element, {
   FormalParameter? before,
 }) {
   final named = params.parameters.where((p) => p.isNamed).toList();
+  final lines = _linesOf(params);
+  final outer = _lineIndent(params.leftParenthesis, lines);
+  final inner = '$outer  ';
+  final manyLines = element.contains('\n');
+  final group = manyLines
+      ? '{\n$inner${_indented(element, inner)},\n$outer}'
+      : '{$element}';
   if (named.isNotEmpty) {
-    return insertIntoList(
-      elements: named,
-      closer: params.rightDelimiter!,
-      element: element,
-      before: before != null && before.isNamed ? before : null,
-    );
+    final anchor = before != null && before.isNamed ? before : null;
+    final onOneLine = named.every((p) => _ownLineIndent(p) == null);
+    if (onOneLine &&
+        (manyLines || !_fits(params.rightDelimiter!, element, lines)) &&
+        named.every((p) => _firstTokenOf(p).precedingComments == null)) {
+      return _oneToALine(
+        params,
+        named,
+        element,
+        before: anchor,
+        outer: outer,
+        inner: inner,
+      );
+    }
+    return [
+      insertIntoList(
+        elements: named,
+        closer: params.rightDelimiter!,
+        element: element,
+        before: anchor,
+      ),
+    ];
   }
   if (params.parameters.any((p) => p.isOptionalPositional)) {
     throw FrxRefusal(
@@ -174,13 +301,58 @@ Edit insertNamedParameter(
 
   final last = params.parameters.lastOrNull;
   if (last == null) {
-    return Edit.insert(params.rightParenthesis.offset, '{$element}');
+    return [Edit.insert(params.rightParenthesis.offset, group)];
   }
   // A comma may already follow it, and one after the group does not parse.
   final comma = last.endToken.next!;
-  return comma.lexeme == ','
-      ? Edit.insert(comma.end, ' {$element}')
-      : Edit.insert(last.end, ', {$element}');
+  return [
+    if (comma.lexeme == ',')
+      Edit.insert(comma.end, ' $group')
+    else
+      Edit.insert(last.end, ', $group'),
+  ];
+}
+
+/// The width a line of generated code is kept to — `dart format`'s default.
+const _pageWidth = 80;
+
+/// Whether the line [closer] is on has room for `, [element]` before it.
+bool _fits(Token closer, String element, LineInfo lines) {
+  var last = closer;
+  while (last.next!.type != TokenType.EOF &&
+      _sameLine(last, last.next!, lines)) {
+    last = last.next!;
+  }
+  final end = lines.getLocation(last.end).columnNumber - 1;
+  return end + ', '.length + element.length <= _pageWidth;
+}
+
+/// [params]' named group opened up, a parameter to a line, with [element] in
+/// its place among them.
+List<Edit> _oneToALine(
+  FormalParameterList params,
+  List<FormalParameter> named,
+  String element, {
+  required FormalParameter? before,
+  required String outer,
+  required String inner,
+}) {
+  final added = '\n$inner${_indented(element, inner)},';
+  final last = named.last.endToken;
+  final comma = last.next!.lexeme == ',' ? last.next! : null;
+  return [
+    for (final p in named)
+      Edit.replace(
+        _firstTokenOf(p).previous!.end,
+        p.offset,
+        '${identical(p, before) ? added : ''}\n$inner',
+      ),
+    Edit.replace(
+      (comma ?? last).end,
+      params.rightDelimiter!.offset,
+      '${comma == null ? ',' : ''}${before == null ? added : ''}\n$outer',
+    ),
+  ];
 }
 
 /// Removes [param] from [params], and with it the `{…}` or `[…]` it was the
@@ -225,7 +397,7 @@ Edit _removeRun(String source, AstNode first, AstNode last) {
   var start = first.offset;
   var end = last.end;
   final after = last.endToken.next;
-  final before = first.beginToken.previous;
+  final before = _firstTokenOf(first).previous;
   if (after != null && after.lexeme == ',') {
     end = after.end;
   } else if (before != null && before.lexeme == ',') {
@@ -233,20 +405,19 @@ Edit _removeRun(String source, AstNode first, AstNode last) {
   }
 
   // If nothing but whitespace precedes [start] and follows [end] on their
-  // lines, the element stood alone — swallow that whole line.
+  // lines, the element stood alone — swallow that whole line, and a comment at
+  // the end of it: left there, it becomes a remark on the element below. A
+  // blank line goes too where there would be two: `dart format` puts one above
+  // each parameter with a doc comment.
   final lineStart = indentationStart(source, start);
   final atLineStart = lineStart == 0 || source[lineStart - 1] == '\n';
-  var lineEnd = end;
-  while (lineEnd < source.length &&
-      (source[lineEnd] == ' ' || source[lineEnd] == '\t')) {
-    lineEnd++;
-  }
+  final lineEnd = _restOfLine(source, end);
   final atLineEnd =
       lineEnd >= source.length ||
       source[lineEnd] == '\n' ||
       source[lineEnd] == '\r';
   if (atLineStart && atLineEnd) {
-    return Edit.replace(lineStart, _pastLineBreak(source, lineEnd), '');
+    return _removeLines(source, start, end);
   }
   return Edit.replace(start, end, '');
 }
@@ -256,14 +427,20 @@ Edit _removeRun(String source, AstNode first, AstNode last) {
 ///
 /// [member] is written unindented, lines joined by `\n`: a doc line and the
 /// getter under it, say. Each line is indented one level; an empty one stays
-/// empty, so a leading blank line sets a field apart from the methods above.
+/// empty.
+///
+/// Set apart by a blank line where the body does that — see [_wantsBlank]. A
+/// leading blank line in [member] asks for one whatever the body does.
 ///
 /// The `}` is not always on a line of its own — `mixin Selectors {}` — and
 /// text written as if it were lands as `{  X get x;\n}`, which `--no-format`
 /// then keeps. Where the `}` shares a line with what precedes it, the member
 /// opens a new line after that and the `}` gets one of its own.
 Edit appendMember(ClassBody body, String member) {
-  final lines = member
+  final asked = member.startsWith('\n');
+  final text = asked ? member.substring(1) : member;
+  final apart = asked || _wantsBlank(body, text);
+  final lines = text
       .split('\n')
       .map((line) => line.isEmpty ? line : '  $line')
       .join('\n');
@@ -279,13 +456,41 @@ Edit appendMember(ClassBody body, String member) {
   for (Token? c = close.precedingComments; c != null; c = c.next) {
     before = c.end;
   }
-  final lineInfo = (body.root as CompilationUnit).lineInfo;
-  final lineStart = lineInfo.getOffsetOfLine(
-    lineInfo.getLocation(close.offset).lineNumber - 1,
-  );
+  final lineInfo = _linesOf(body);
+  final closeLine = lineInfo.getLocation(close.offset).lineNumber;
+  final lineStart = lineInfo.getOffsetOfLine(closeLine - 1);
+  // One is there already when a line stands empty above the `}`.
+  final gap = closeLine - lineInfo.getLocation(before).lineNumber;
+  final blank = apart && body.members.isNotEmpty && gap < 2 ? '\n' : '';
   return before <= lineStart
-      ? Edit.insert(lineStart, '$lines\n')
-      : Edit.replace(before, close.offset, '\n$lines\n');
+      ? Edit.insert(lineStart, '$blank$lines\n')
+      : Edit.replace(before, close.offset, '\n$blank$lines\n');
+}
+
+/// Whether [member], appended to [body], is set apart by a blank line.
+///
+/// Always when it carries a doc comment, or when it or the member above has a
+/// body in braces, which `dart format` insists on. Otherwise as the last two
+/// members are: a run of one-line getters stays a run, and a facade that spaces
+/// them stays spaced.
+bool _wantsBlank(ClassBody body, String member) {
+  if (body is! BlockClassBody || body.members.isEmpty) {
+    return false;
+  }
+  final last = body.members.last;
+  if (member.startsWith('///') ||
+      member.endsWith('}') ||
+      last.endToken.lexeme == '}') {
+    return true;
+  }
+  if (body.members.length < 2) {
+    return last.documentationComment != null;
+  }
+  final above = body.members[body.members.length - 2];
+  final lines = _linesOf(body);
+  return lines.getLocation(last.offset).lineNumber -
+          lines.getLocation(above.end).lineNumber >
+      1;
 }
 
 /// Removes a whole top-level [directive] (e.g. an `import`), consuming the line
@@ -306,9 +511,32 @@ Edit removeDirective(String source, Directive directive) => Edit.replace(
 /// `offset` is the doc comment's, and a doc on the first directive of a file
 /// with no `library;` is the library's doc: dartdoc reads it that way, and an
 /// edit anchored there splices above or through it.
-int directiveStart(Directive directive) =>
-    directive.metadata.firstOrNull?.offset ??
-    directive.firstTokenAfterCommentAndMetadata.offset;
+int directiveStart(Directive directive) => declarationStart(directive);
+
+/// Where [node] itself begins — its annotations included, the doc comment
+/// above it not.
+int declarationStart(AnnotatedNode node) =>
+    node.metadata.firstOrNull?.offset ??
+    node.firstTokenAfterCommentAndMetadata.offset;
+
+/// The edit that makes [doc] the comment above [node], or null when there is
+/// no [doc] or it is there already.
+///
+/// Apart from an edit of [node] itself, which begins at [declarationStart]: a
+/// retyped field lost the comment somebody had written above it, because a
+/// node's own offset is its comment's.
+Edit? docEdit(String source, AnnotatedNode node, String? doc) {
+  if (doc == null) {
+    return null;
+  }
+  final start = declarationStart(node);
+  final indent = source.substring(indentationStart(source, start), start);
+  final wanted = _indented(docComment(doc), indent);
+  final standing = node.documentationComment?.offset ?? start;
+  return source.substring(standing, start) == wanted
+      ? null
+      : Edit.replace(standing, start, wanted);
+}
 
 /// Where the last line of [node] stops being [node]'s: past any comment that
 /// begins on that line.
@@ -316,31 +544,129 @@ int directiveStart(Directive directive) =>
 /// What an insertion after a directive anchors on. At `end` the new line came
 /// out between `import 'a.dart';` and its `// ignore: …`, and the comment then
 /// annotated the import that arrived instead of the one it was written for.
-int _endOfLastLine(CompilationUnit unit, AstNode node) {
-  final lines = unit.lineInfo;
-  final line = lines.getLocation(node.end).lineNumber;
-  var end = node.end;
-  for (
-    Token? c = node.endToken.next?.precedingComments;
-    c != null;
-    c = c.next
-  ) {
-    if (lines.getLocation(c.offset).lineNumber != line) {
-      break;
+int _endOfLastLine(AstNode node) => _endOfLine(node.endToken, _linesOf(node));
+
+/// [_endOfLastLine], of a [token].
+int _endOfLine(Token token, LineInfo lines) =>
+    _commentsEndingLine(token, lines).lastOrNull?.end ?? token.end;
+
+/// The comments after [token] that begin on its line.
+List<Token> _commentsEndingLine(Token token, LineInfo lines) => [
+  for (Token? c = token.next?.precedingComments; c != null; c = c.next)
+    if (_sameLine(token, c, lines)) c,
+];
+
+/// Whether [b] begins on the line [a] ends on.
+bool _sameLine(Token a, Token b, LineInfo lines) =>
+    lines.getLocation(a.end).lineNumber ==
+    lines.getLocation(b.offset).lineNumber;
+
+/// Where the lines of the file [node] was parsed from begin.
+LineInfo _linesOf(AstNode node) => (node.root as CompilationUnit).lineInfo;
+
+/// Removes whole declarations — class members, or top-level ones — each with
+/// its line, and the blank line that set it apart.
+///
+/// One blank line and not both. A member between two of them left two behind,
+/// and the last one left one above the `}`: `dart format` tidied that, and with
+/// `--no-format` nine edits in a row to one project's facade did nothing else.
+///
+/// For several at once and not one call apiece, for [removeListItems]' reason:
+/// neighbours share the blank line between them, and two splices would each
+/// claim it. A run of neighbours goes as one removal.
+List<Edit> removeDeclarations(String source, Iterable<AstNode> nodes) {
+  final sorted = {...nodes}.toList()
+    ..sort((a, b) => a.offset.compareTo(b.offset));
+  final edits = <Edit>[];
+  for (var first = 0; first < sorted.length;) {
+    var last = first;
+    while (last + 1 < sorted.length &&
+        source
+            .substring(
+              _restOfLine(source, sorted[last].end),
+              indentationStart(source, sorted[last + 1].offset),
+            )
+            .trim()
+            .isEmpty) {
+      last++;
     }
-    end = c.end;
+    edits.add(_removeLines(source, sorted[first].offset, sorted[last].end));
+    first = last + 1;
+  }
+  return edits;
+}
+
+/// [removeDeclarations], of one.
+Edit removeDeclaration(String source, AstNode node) =>
+    _removeLines(source, node.offset, node.end);
+
+/// Removes what [from] to [to] covers with the rest of its lines, and one of
+/// the blank lines beside it.
+Edit _removeLines(String source, int from, int to) {
+  var start = indentationStart(source, from);
+  var end = _pastLineBreak(source, _restOfLine(source, to));
+  final ownLines =
+      (start == 0 || source[start - 1] == '\n') &&
+      (end == source.length || source[end - 1] == '\n');
+  if (!ownLines) {
+    return Edit.replace(start, end, '');
+  }
+
+  final above = source.substring(0, start).trimRight();
+  final below = source.substring(end).trimLeft();
+  final afterBlank = _pastBlankLine(source, end);
+  final beforeBlank = _beforeBlankLine(source, start);
+  final opens = above.isEmpty || '{[('.contains(above[above.length - 1]);
+  final closes = below.isEmpty || '}])'.contains(below[0]);
+  if (afterBlank != end && (beforeBlank != start || opens)) {
+    end = afterBlank;
+  } else if (beforeBlank != start && closes) {
+    start = beforeBlank;
+  }
+  return Edit.replace(start, end, '');
+}
+
+/// The offset past the blank line that begins at [at], or [at] when the line
+/// there is not blank.
+int _pastBlankLine(String source, int at) {
+  final end = _pastSpaces(source, at);
+  final next = _pastLineBreak(source, end);
+  return next == end ? at : next;
+}
+
+/// The offset where the blank line ending at [at] begins, or [at] when the
+/// line above is not blank.
+int _beforeBlankLine(String source, int at) {
+  if (at == 0 || source[at - 1] != '\n') {
+    return at;
+  }
+  var end = at - 1;
+  if (end > 0 && source[end - 1] == '\r') {
+    end--;
+  }
+  final start = indentationStart(source, end);
+  return start == 0 || source[start - 1] == '\n' ? start : at;
+}
+
+/// [at] moved past the spaces after it, and past a `//` comment if that is what
+/// they lead to — a remark on what ends at [at], which goes when it does.
+int _restOfLine(String source, int at) {
+  final end = _pastSpaces(source, at);
+  if (!source.startsWith('//', end)) {
+    return end;
+  }
+  final newline = source.indexOf('\n', end);
+  final lineEnd = newline < 0 ? source.length : newline;
+  return source[lineEnd - 1] == '\r' ? lineEnd - 1 : lineEnd;
+}
+
+int _pastSpaces(String source, int at) {
+  var end = at;
+  while (end < source.length && (source[end] == ' ' || source[end] == '\t')) {
+    end++;
   }
   return end;
 }
-
-/// Removes a whole declaration [node] (a class member or a top-level
-/// declaration) along with the indentation before it on its line and the line
-/// break after it, so it lifts out without leaving a blank line.
-Edit removeDeclaration(String source, AstNode node) => Edit.replace(
-  indentationStart(source, node.offset),
-  _pastLineBreak(source, node.end),
-  '',
-);
 
 /// The offset where the spaces and tabs running up to [at] begin — [at] itself
 /// when nothing but text precedes it.
@@ -399,7 +725,7 @@ Edit _importInsertion(CompilationUnit unit, String uri) {
   // Otherwise after the last import already in our section.
   if (section.isNotEmpty) {
     return Edit.insert(
-      _endOfLastLine(unit, section.last),
+      _endOfLastLine(section.last),
       "\nimport '$uri';",
     );
   }
@@ -412,7 +738,7 @@ Edit _importInsertion(CompilationUnit unit, String uri) {
 
   return incomingIsPackage
       ? Edit.insert(directiveStart(imports.first), "import '$uri';\n")
-      : Edit.insert(_endOfLastLine(unit, imports.last), "\n\nimport '$uri';");
+      : Edit.insert(_endOfLastLine(imports.last), "\n\nimport '$uri';");
 }
 
 /// Where the first import of [unit] goes: after its `library` directive and
@@ -432,7 +758,7 @@ Edit _firstImport(CompilationUnit unit, String uri) {
   }
   final leader = directives.lastOrNull;
   if (leader != null) {
-    return Edit.insert(_endOfLastLine(unit, leader), "\n\nimport '$uri';");
+    return Edit.insert(_endOfLastLine(leader), "\n\nimport '$uri';");
   }
   final preamble = _preambleEnd(unit);
   return preamble == 0

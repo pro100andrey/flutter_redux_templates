@@ -49,6 +49,12 @@ class AddSelectorCommand extends WritingCommand {
         help:
             'The getter body expression. Defaults to reading the state field '
             'of the same name (`_state.<substate>.<name>`).',
+      )
+      ..addOption(
+        'doc',
+        help:
+            'What the getter answers, in words: written as a `///` comment '
+            'above it. None is written without it.',
       );
   }
 
@@ -79,6 +85,7 @@ class AddSelectorCommand extends WritingCommand {
       getterName: getter.camel,
       returnType: returnType,
       expr: expr ?? '_state.${artifact.name.camel}.${getter.camel}',
+      doc: requireDoc(results),
       // `--type 'IList<String>'` names a package type in a library that need
       // not already import it — the same hole `add-field --action` had — and
       // `--type 'Task?'` a type this repository declares, which only the

@@ -134,7 +134,7 @@ class AppStateSource extends FileSource {
 
     // 1) factory parameter, before `wait` (kept last) or appended — opening
     // the named group when an empty `AppState()` has none.
-    edits.add(
+    edits.addAll(
       insertNamedParameter(
         params,
         'required $type $field',
