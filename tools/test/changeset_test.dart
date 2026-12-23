@@ -128,7 +128,7 @@ void main() {
       expect(out.written, [at('deep/b.dart')]);
     });
 
-    test('a file edited and then moved is reported where it is', () async {
+    test('a file edited and then moved is reported where it is', () {
       // `rename` does both to one file. Still listed under the old path, it
       // was read there by the formatter: on Windows, where the edit and the
       // move spelled that path differently, the run crashed over files it had
