@@ -152,7 +152,8 @@ The view draws from **one `frx graph --json` per session** — the read the
 drops. The session reads it again after every add/remove, on external edits to
 any package's `lib/` the graph reads — the persistor, the pages and widgets in
 `ui`, consumers anywhere in `app` (file-watcher, debounced) — when `frx.path`
-changes, or on the title-bar ↻, and whatever draws from it redraws; expanding
+changes, or on the title-bar ↻, and whatever draws from it redraws when the
+answer differs from the last one; expanding
 rows costs nothing. A read that failed is not kept as the answer: the next
 thing that asks — the Map, a picker — reads again, so a window opened before
 the CLI was installed recovers once it is.
@@ -815,7 +816,9 @@ that click persist OFF, so the click the crash notification, the chip and the
 overlay row all call "restart" needed a second one behind it.
 
 - **Persisted per-workspace** — a watch left ON auto-resumes on the next VSCode
-  reload (stored in `workspaceState`, not a shared setting).
+  reload (stored in `workspaceState`, not a shared setting). A watch a crashed
+  window left behind is stopped first; with the toggle off nothing is stopped,
+  so a watch run in a terminal is left alone.
 - **Skips the build_runner question** — while the watch is running for the
   project a command writes to, it does not ask and passes `--no-build-runner`;
   the watch regenerates on save. A write into another project is asked about
@@ -1064,12 +1067,15 @@ tools/vscode/
 ├── extension.ts            # activation + wiring: services + command registration
 ├── src/
 │   ├── app.ts              # the `App` context every command handler receives
-│   ├── session.ts          # one project: its watch, tree, audit, lenses, watchers, refresh
+│   ├── session.ts          # one project: its watch, tree, audit, lenses, providers, refresh
+│   ├── source_watcher.ts   # the file events that mean the project changed
 │   ├── graph_store.ts      # the session's one `frx graph` read, shared by tree, Map, pickers
+│   ├── graph_model.ts      # what a substate owns, how an action is titled (pure)
 │   ├── refresh.ts          # the one place a refresh starts; what counts as generated
 │   ├── project.ts          # which project a command acts on, and the frx it acts with
-│   ├── frx.ts              # resolve & run the CLI (Invocation/RunResult, deadline/abort), output channel
-│   ├── proc.ts             # starting a process: which file `dart` is, how a .bat launches
+│   ├── resolve.ts          # finding the CLI and the `dart` behind it
+│   ├── frx.ts              # running the CLI (Invocation/RunResult, deadline/abort), output channel
+│   ├── proc.ts             # starting a process and collecting what it writes; how a .bat launches
 │   ├── upgrade_check.ts    # CLI ↔ extension version check, the daily `upgrade --check`
 │   ├── queries.ts          # typed --json reads (graph/doctor/which/flow) + plan parse
 │   ├── paths.ts            # locating the project
@@ -1077,33 +1083,44 @@ tools/vscode/
 │   ├── layout.ts           # ordering the picture's columns to reduce crossings (pure)
 │   ├── naming.ts           # casing (camel / pascal / strip*) — pure
 │   ├── config.ts           # typed accessors for the frx.* settings
-│   ├── ui.ts               # prompts, confirms, pickSubstate/pickArtifact, fail
+│   ├── ui.ts               # what is asked: prompts, pickers, confirms
+│   ├── feedback.ts         # what is shown after a run: failures, warnings, the file opened
 │   ├── diagnostics.ts      # publishByFile (findings → DiagnosticCollection)
-│   ├── scaffold.ts         # the create-and-wire engine (runScaffold + the -b decision)
+│   ├── scaffold.ts         # the create-and-wire engine (create, runScaffold, the -b decision)
 │   ├── doctor.ts           # doctor audit service (Problems + status chip) + run/fix
 │   ├── watch.ts            # build_runner watch process + status-bar toggle
 │   ├── buildlog.ts         # pure parser: watch output → Problems findings
 │   ├── tree.ts             # FRX tree view (FrxTreeItem)  codelens.ts  # code lenses
 │   ├── cursor.ts           # what artifact the cursor is on (F2 + the editor entry)
 │   ├── rename_provider.ts  # F2 → frx rename        code_actions.ts # doctor quick-fixes
-│   ├── map.ts              # FRX Map: the graph folded into a structural picture
+│   ├── map/                # FRX Map, the extension's side
+│   │   ├── picture.ts      #   the graph folded into a structural picture (pure)
+│   │   ├── html.ts         #   the webview's HTML and the order its scripts load in (pure)
+│   │   └── panel.ts        #   the panel: opened, kept drawn, answered
 │   ├── page/               # the Map's page — the one code here that runs in a browser
-│   │   ├── map.ts          #   the page script → media/map/map.js (tsconfig.page.json)
-│   │   ├── picture.d.ts    #   the picture's shape, read by src/map.ts and the page alike
+│   │   ├── state.ts        #   what the page's scripts share
+│   │   ├── rows.ts         #   the two columns
+│   │   ├── wires.ts        #   the lines between them
+│   │   ├── pane.ts         #   the focused row in words, and the gaps
+│   │   ├── map.ts          #   entry: draws, redraws → media/map/ (tsconfig.page.json)
+│   │   ├── picture.d.ts    #   the picture's shape, read by src/map/ and the page alike
 │   │   └── webview.d.ts    #   acquireVsCodeApi, as the page sees it
 │   ├── flow_view.ts        # FRX Flow: diagram → markdown → the built-in preview
-│   ├── plan_view.ts        # a rename/removal plan → markdown → the same preview
+│   ├── plan_view.ts        # a rename/removal plan, shown and answered
+│   ├── plan_markdown.ts    # the plan as a markdown document, and as a summary
+│   ├── scratch.ts          # where the previewed documents are written
 │   ├── generated/          # contract.ts + graph.d.ts, generated from the CLI (`xtask contract`)
 │   └── commands/           # command handlers on the shared `app` context
-│       ├── create.ts       # every scaffolder, add-nav and add-package
+│       ├── create.ts       # substate, page, nav, action, field, selector, tabs
+│       ├── scaffolders.ts  # the single-file scaffolders and add-package
 │       ├── artifact.ts     # rename / remove
 │       └── menu.ts         # the FRX action overlay
 ├── test/                   # node --test suite (see below)
-├── media/map/              # the Map page's stylesheet, and its compiled script (gitignored)
+├── media/map/              # the Map page's stylesheet, and its compiled scripts (gitignored)
 ├── out/                    # compiled output — what the VSIX ships (gitignored)
 ├── validate-manifest.ts    # CI gate: declared ↔ registered ↔ invoked ↔ menus
 ├── tsconfig.json           # the extension (Node, CommonJS)
-├── tsconfig.page.json      # the Map page (browser, a plain script)
+├── tsconfig.page.json      # the Map page (browser, plain scripts)
 ├── package.json
 └── README.md
 ```
@@ -1120,12 +1137,12 @@ symbol→artifact mapping, the doctor quick-fixes, the overlay's rows, the
 (catches a broken require path or circular-load break). The Map page itself runs
 under jsdom in `test/map_page.test.ts` — the wires a picture yields, the focus,
 the pane, the folds, the gaps, what a refresh remembers — because the text-only
-tests over `map.js` let two regressions through that a DOM would have caught;
+tests over the compiled scripts let two regressions through that a DOM would have caught;
 jsdom lays nothing out, so the column placement stays a browser's to check. The
-page is TypeScript (`src/page/map.ts`), checked against the same `Picture`
-types `src/map.ts` builds, so a field renamed on one side of the webview
+page is TypeScript (`src/page/`), checked against the same `Picture`
+types `src/map/picture.ts` builds, so a field renamed on one side of the webview
 boundary fails to compile on the other; `map.test.ts` parses the compiled
-script, the one thing a type check of the source cannot say about its output.
+scripts, the one thing a type check of the source cannot say about its output.
 `npm run validate` runs the manifest gate; the palette ↔ overlay contract is
 pinned on the CLI side by `tools/test/extension_contract_test.dart`.
 

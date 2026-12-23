@@ -79,7 +79,7 @@ void main() {
     });
 
     test('the front of it is still what the extension reads', () {
-      // `/^frx\s+(\S+)/` in vscode/src/frx.ts: the version and nothing of the
+      // `/^frx\s+(\S+)/` in vscode/src/resolve.ts: the version and nothing of the
       // stamp, which would otherwise be compared as part of a semver.
       final read = RegExp(r'^frx\s+(\S+)').firstMatch(versionLine());
       expect(read?.group(1), frxVersion);
