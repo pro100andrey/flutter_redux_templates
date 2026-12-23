@@ -32,11 +32,15 @@ irm https://raw.githubusercontent.com/pro100andrey/flutter_redux_templates/main/
 
 It resolves the latest release, verifies the download against that release's
 `checksums.txt`, and installs into `~/.frx/bin` (`%LOCALAPPDATA%\frx\bin`),
-offering to put that on your `PATH`. Afterwards `frx upgrade` does the same job
+putting that on your `PATH`. On macOS and Linux it also links `frx` into
+`~/.local/bin` when that is on `PATH` already: a profile is read by the shells
+you type in, and an editor started from the desktop or an agent may find `frx`
+only there. Afterwards `frx upgrade` does the same job
 from the binary itself — same redirect, same checksum, and it replaces itself in
 place rather than re-running the script; a download whose line in
 `checksums.txt` does not name it exactly, or that cannot be made executable, is
-never swapped in. `--version`, `--dir` and `--no-modify-path` override each step
+never swapped in. `--version`, `--dir` and `--no-modify-path` (no profile line,
+no link) override each step
 (`-Version`, `-Dir`, `-NoModifyPath` for the PowerShell script, which then prints
 the lines that add the folder to your user `PATH` without disturbing its other
 entries); `FRX_DOWNLOAD_BASE` points it at an internal mirror of the release

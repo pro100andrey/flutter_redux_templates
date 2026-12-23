@@ -4,12 +4,14 @@
 #   curl -fsSL https://raw.githubusercontent.com/pro100andrey/flutter_redux_templates/main/tools/scripts/install.sh | sh
 #
 # Detects the platform, downloads that release's archive from GitHub, verifies it
-# against the release's `checksums.txt`, and puts `frx` in ~/.frx/bin.
+# against the release's `checksums.txt`, and puts `frx` in ~/.frx/bin — with a
+# link to it in ~/.local/bin, when that is on PATH.
 #
 # Options (after `| sh -s --`, or directly when the file is run):
 #   --version <x.y.z>   a specific release instead of the latest
 #   --dir <path>        install somewhere other than ~/.frx/bin
-#   --no-modify-path    do not touch the shell profile (PATH, and completions)
+#   --no-modify-path    do not touch the shell profile (PATH, and completions),
+#                       and make no link in ~/.local/bin
 #
 # Environment equivalents: FRX_VERSION, FRX_INSTALL_DIR, FRX_NO_MODIFY_PATH=1.
 #
@@ -46,7 +48,8 @@ frx installer — macOS and Linux.
 
   --version <x.y.z>   install a specific release (default: the latest)
   --dir <path>        install location (default: \$HOME/.frx/bin)
-  --no-modify-path    do not touch the shell profile: neither PATH nor completions
+  --no-modify-path    do not touch the shell profile, neither PATH nor completions,
+                      and make no link in ~/.local/bin
 
 Environment: FRX_VERSION, FRX_INSTALL_DIR, FRX_NO_MODIFY_PATH=1
 EOF
@@ -193,6 +196,43 @@ say "  → $INSTALL_DIR/frx"
 on_path() {
   case ":$PATH:" in *":$INSTALL_DIR:"*) return 0 ;; *) return 1 ;; esac
 }
+
+# A link in ~/.local/bin, when PATH already has that directory.
+#
+# The profile line below reaches the shells a person types in, and nothing else:
+# zsh reads .zshrc only when interactive, and most .bashrc files return early
+# when the shell is not. An editor started from the desktop, or an agent running
+# `sh -c 'frx …'`, gets `frx: not found` on a machine where every terminal finds
+# it. ~/.local/bin is where such programs do look, on a machine that uses it.
+#
+# A link and not a second copy: `frx upgrade` replaces the file the link names
+# (`Platform.resolvedExecutable` is past the link), so the two cannot come apart.
+# Whatever else is called `frx` there is somebody's choice, and stays.
+link_into_local_bin() {
+  local_bin="$HOME/.local/bin"
+  link="$local_bin/frx"
+  case ":$PATH:" in *":$local_bin:"*) ;; *) return 0 ;; esac
+  if [ "$INSTALL_DIR" = "$local_bin" ]; then return 0; fi
+  if [ -L "$link" ] && [ "$(readlink "$link")" = "$INSTALL_DIR/frx" ]; then
+    return 0
+  fi
+  if [ -e "$link" ]; then
+    say "  ! $link is another frx — left as it is"
+    return 0
+  fi
+  # Asked rather than left to `set -e`: the binary is in place by now, and a
+  # ~/.local/bin that cannot be written to (a dotfile manager's, a read-only
+  # one) would end the script before the profile line that makes up for it.
+  # `-f` for a link whose target is gone: `-e` above does not see one.
+  if mkdir -p "$local_bin" 2>/dev/null \
+    && ln -sf "$INSTALL_DIR/frx" "$link" 2>/dev/null; then
+    say "  → linked from $link"
+  else
+    say "  ! could not link $link — only shells that read your profile will find frx"
+  fi
+}
+
+if [ "$MODIFY_PATH" = 1 ]; then link_into_local_bin; fi
 
 # The login shell's name, or empty.
 #

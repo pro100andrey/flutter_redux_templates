@@ -207,6 +207,60 @@ run_install sh "$h" /bin/bash good "$FAKE_DARWIN:"
 check 'bash/macOS with only .profile: written there' [ "$(count '# added by frx installer' "$h/.profile")" = 1 ]
 check 'bash/macOS with only .profile: no .bash_profile created' missing "$h/.bash_profile"
 
+echo '--- the link in ~/.local/bin'
+
+links_to() { [ -L "$1" ] && [ "$(readlink "$1")" = "$2" ]; }
+
+# Not on PATH: a link there would be found by nobody.
+h="$WORK/link-off-path"; mkdir -p "$h/.local/bin"
+run_install sh "$h" /bin/zsh good ''
+check 'link: none when ~/.local/bin is not on PATH' missing "$h/.local/bin/frx"
+
+# On PATH, and not there yet. What the link is for: a shell that reads no
+# profile finds frx by name.
+h="$WORK/link"
+run_install sh "$h" /bin/zsh good "$h/.local/bin:"
+check 'link: made when ~/.local/bin is on PATH' links_to "$h/.local/bin/frx" "$h/.frx/bin/frx"
+check 'link: frx is found with no profile read' \
+  [ "$(env -i HOME="$h" PATH="$h/.local/bin:/usr/bin:/bin" sh -c 'frx --version')" = "frx $VERSION" ]
+run_install sh "$h" /bin/zsh good "$h/.local/bin:"
+check 're-run: exit 0' [ $? -eq 0 ]
+check 're-run: says nothing of the link' [ "$(count 'local/bin' "$h.log")" = 0 ]
+
+# The install directory is on PATH in the terminal the installer is re-run
+# from, which is where an install that predates the link gets one.
+h="$WORK/link-old-install"
+run_install sh "$h" /bin/zsh good "$h/.frx/bin:$h/.local/bin:"
+check 'already on PATH: linked all the same' links_to "$h/.local/bin/frx" "$h/.frx/bin/frx"
+
+h="$WORK/link-dangling"; mkdir -p "$h/.local/bin"; ln -s "$h/gone/frx" "$h/.local/bin/frx"
+run_install sh "$h" /bin/zsh good "$h/.local/bin:"
+check 'a link to nothing: replaced' links_to "$h/.local/bin/frx" "$h/.frx/bin/frx"
+
+h="$WORK/link-taken"; mkdir -p "$h/.local/bin"; echo mine > "$h/.local/bin/frx"
+run_install sh "$h" /bin/zsh good "$h/.local/bin:"
+check 'another frx there: exit 0' [ $? -eq 0 ]
+check 'another frx there: left as it is' contains "$h/.local/bin/frx" mine
+check 'another frx there: said' contains "$h.log" 'left as it is'
+
+# A file where the directory should be, rather than a mode: root, which is who
+# runs this in a container, writes through a read-only one.
+h="$WORK/link-refused"; mkdir -p "$h"; : > "$h/.local"
+run_install sh "$h" /bin/zsh good "$h/.local/bin:"
+check 'a link that cannot be made: exit 0' [ $? -eq 0 ]
+check 'a link that cannot be made: said' contains "$h.log" 'could not link'
+check 'a link that cannot be made: the profile line is still written' \
+  [ "$(count '# added by frx installer' "$h/.zshrc")" = 1 ]
+
+h="$WORK/link-same-dir"
+run_install sh "$h" /bin/zsh good "$h/.local/bin:" --dir "$h/.local/bin"
+check '--dir ~/.local/bin: the binary, and no link to itself' runs_stub "$h/.local/bin/frx"
+check '--dir ~/.local/bin: not a link' [ ! -L "$h/.local/bin/frx" ]
+
+h="$WORK/link-nomodify"
+run_install sh "$h" /bin/zsh good "$h/.local/bin:" --no-modify-path
+check '--no-modify-path: no link' missing "$h/.local/bin/frx"
+
 echo '--- options and refusals'
 
 h="$WORK/reldir"
