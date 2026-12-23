@@ -2,13 +2,13 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 
-import '../audit/checks/substates.dart';
 import '../audit/finding.dart';
 import '../engine/apply.dart';
 import '../engine/build_step.dart';
 import '../engine/changeset.dart';
 import '../flow/flow_docs.dart';
 import '../redux/app_state_source.dart';
+import '../redux/composed_substates.dart';
 import '../skills/skill_gen.dart';
 import '../util/console.dart';
 import '../util/generated_files.dart';

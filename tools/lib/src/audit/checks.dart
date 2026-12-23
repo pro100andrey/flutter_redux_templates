@@ -26,6 +26,7 @@ import '../util/version.dart';
 import '../workspace/frx_workspace.dart';
 import 'checks/action_mixin_order.dart';
 import 'checks/agent_hooks.dart';
+import 'checks/change_log.dart';
 import 'checks/dangling_imports.dart';
 import 'checks/derived_artifacts.dart';
 import 'checks/duplicate_selectors.dart';
@@ -43,6 +44,7 @@ import 'finding.dart';
 
 export 'checks/action_mixin_order.dart';
 export 'checks/agent_hooks.dart';
+export 'checks/change_log.dart';
 export 'checks/dangling_imports.dart';
 export 'checks/derived_artifacts.dart';
 export 'checks/duplicate_selectors.dart';

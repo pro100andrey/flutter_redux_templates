@@ -2,6 +2,7 @@ import 'package:path/path.dart' as p;
 
 import '../ast/source_index.dart';
 import '../workspace/frx_workspace.dart';
+import 'checks/change_log.dart';
 import 'checks/field_getters.dart';
 import 'checks/routes.dart';
 import 'checks/substates.dart';
