@@ -24,10 +24,10 @@ import 'leftovers.dart';
 /// **Why `remove` grew a kind that is not an artifact.** A field was the one
 /// thing this architecture could add and not take away. `add-field` puts one
 /// in, `add-substate` puts a `value` in every slice made with the default
-/// kind, and the way out was a hand edit to `<slice>_state.dart` — which the
-/// guard refuses, correctly, because a field there carries wiring. So a
-/// scaffolded field stayed: `remove --kind action` deletes its setter and
-/// leaves the field, and `rm` cannot open a file to take one line out of it.
+/// kind, and the way out was a hand edit to `<slice>_state.dart` — which leaves
+/// the getter, the setter and the import behind. So a scaffolded field stayed:
+/// `remove --kind action` deletes its setter and leaves the field, and `rm`
+/// cannot open a file to take one line out of it.
 ///
 /// **Not auto-detected, unlike every other kind.** A field is named in camel
 /// case, which is also how a substate's own field is spelled: making
@@ -73,8 +73,7 @@ mixin FieldRemoval on WritingCommand {
 
     // What still reads it *inside the two files being edited*. Neither is
     // frx's to rewrite: a computed getter on the state class and a selector
-    // whose body was hand-written are somebody's code, and the state file is
-    // one the guard will not let them repair afterwards. So this refuses
+    // whose body was hand-written are somebody's code. So this refuses
     // instead of writing a file that cannot compile and reporting `✓`.
     //
     // The template ships an instance — `bool get isAvailable => token != null;`

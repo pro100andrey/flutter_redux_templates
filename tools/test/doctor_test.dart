@@ -1077,6 +1077,11 @@ mixin WaitingAction on ReduxAction<AppState> {
     late FrxWorkspace repo;
 
     setUp(() {
+      // What most of a project is, and the fixture has none of: files no rule
+      // is about.
+      for (final name in const ['tile', 'badge', 'panel']) {
+        fx.put('ui/lib/widgets/$name.dart', '// $name\n');
+      }
       ix = SourceIndex();
       repo = FrxWorkspace(fx.root);
       withSourceIndex(
@@ -1137,6 +1142,9 @@ mixin WaitingAction on ReduxAction<AppState> {
         'app_router.dart',
         'store.dart',
         'selectors.dart',
+        // The state files `AppState` composes: compared with the facade.
+        'connectivity_state.dart',
+        'log_in_state.dart',
       };
       final all = [
         for (final pkg in const ['app', 'business', 'ui'])

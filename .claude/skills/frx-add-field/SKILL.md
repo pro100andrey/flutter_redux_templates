@@ -82,10 +82,10 @@ spelled — not `state.copyWith(todos: state.todos.copyWith(…))`.
   existing one. A field already there is skipped, not retyped, and said as
   a ⚠ warning — `--force` is what retypes it.
 - Taking one out is `frx remove <field> --kind field --state <slice>` — the
-  inverse of this command, and the only way: the state file refuses a hand
-  edit in either direction. It takes the factory parameter, the facade
+  inverse of this command. It takes the factory parameter, the facade
   getter and the `Set<Field>Action` together, and prunes an import nothing
-  else needs.
+  else needs; by hand that is an edit in each. Anything else in the state
+  file — a comment, a default, a getter on the class — is yours to edit.
 
 ## Flags
 

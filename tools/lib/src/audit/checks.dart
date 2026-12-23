@@ -29,11 +29,13 @@ import 'checks/agent_hooks.dart';
 import 'checks/dangling_imports.dart';
 import 'checks/derived_artifacts.dart';
 import 'checks/duplicate_selectors.dart';
+import 'checks/field_getters.dart';
 import 'checks/frx_pin.dart';
 import 'checks/generated_parts.dart';
 import 'checks/placement.dart';
 import 'checks/process_state.dart';
 import 'checks/recovered_files.dart';
+import 'checks/reducer_awaits.dart';
 import 'checks/routes.dart';
 import 'checks/source_text.dart';
 import 'checks/substates.dart';
@@ -44,11 +46,13 @@ export 'checks/agent_hooks.dart';
 export 'checks/dangling_imports.dart';
 export 'checks/derived_artifacts.dart';
 export 'checks/duplicate_selectors.dart';
+export 'checks/field_getters.dart';
 export 'checks/frx_pin.dart';
 export 'checks/generated_parts.dart';
 export 'checks/placement.dart';
 export 'checks/process_state.dart';
 export 'checks/recovered_files.dart';
+export 'checks/reducer_awaits.dart';
 export 'checks/routes.dart';
 export 'checks/source_text.dart';
 export 'checks/substates.dart';
@@ -101,6 +105,7 @@ List<Check> auditChecks(SkillGen skills) => [
   // stack trace on the very file class this check exists to name.
   const Check('source-text', checkSourceText),
   const Check('substates', checkSubstates),
+  const Check('field-getters', checkFieldGetters),
   const Check('change-log', checkChangeLog),
   const Check('routes-and-connectors', checkRoutesAndConnectors),
   const Check('generated-parts', checkGeneratedParts),
@@ -109,6 +114,7 @@ List<Check> auditChecks(SkillGen skills) => [
   const Check('placement', checkPlacement),
   const Check('view-model-equality', checkViewModels),
   const Check('action-mixin-order', checkActionMixinOrder),
+  const Check('reducer-awaits', checkReducerAwaits),
   const Check('duplicate-selectors', checkDuplicateSelectors),
   Check(
     'skills-stale',

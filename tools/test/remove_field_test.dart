@@ -10,14 +10,14 @@ import 'support/in_process.dart';
 /// The hole this closes was measured in a build against another repository: a
 /// slice made with the default kind arrives with `value`, the feature never
 /// used it, and nothing could take it out. `remove` knew actions and not
-/// fields, and the state file's own guard refuses the hand edit — correctly,
-/// since a field there carries wiring. The field shipped unused.
+/// fields, and a hand edit leaves what was wired to it. The field shipped
+/// unused.
 ///
 /// So the property under test is the whole set, the same one the file kinds
 /// are held to: the factory parameter, the getter on the facade, and the
 /// setter action that copies it.
 void main() {
-  final fx = useFixture();
+  final fx = useFixture(bareStates: true);
 
   String state([String substate = 'log_in']) =>
       fx.read('business/lib/redux/$substate/models/${substate}_state.dart');

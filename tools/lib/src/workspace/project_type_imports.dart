@@ -17,8 +17,7 @@ import 'importable_package.dart';
 /// Why it exists at all: `add-field --force` retypes a field, and the type it
 /// retypes *to* is almost always one of these. `IMap<int, Object>` becoming
 /// `IMap<int, Task>` without `package:models/task.dart` is a file that does not
-/// compile — and the guard that made `--force` necessary also refuses the hand
-/// edit that would add the import.
+/// compile.
 abstract final class ProjectTypeImports {
   const ProjectTypeImports._();
 

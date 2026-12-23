@@ -8,9 +8,9 @@ import '../finding.dart';
 
 /// Hooks declared in `.claude/settings.json` must name a script that is there.
 ///
-/// A hook whose command does not resolve is the worst shape a guard can take:
-/// nothing reports it, the tool call it was meant to refuse simply succeeds,
-/// and the project looks guarded from the outside. It fails *open* and
+/// A hook whose command does not resolve is the worst shape a check can take:
+/// nothing reports it, the write it was meant to look at simply goes through,
+/// and the project looks checked from the outside. It fails *open* and
 /// silently.
 ///
 /// Two ways this happens, and both have happened here:
@@ -92,7 +92,7 @@ void checkAgentHooks(FrxWorkspace repo, List<Finding> into) {
             '.claude/settings.json declares a ${event.key} hook whose script is '
             'not at $script — it fails '
             'open, '
-            'so what it refuses is being allowed with nothing said. '
+            'so what it looks for goes through with nothing said. '
             r'$CLAUDE_PROJECT_DIR is the directory holding .claude/, so a '
             'project unpacked into a subdirectory does not need its own path '
             'in '

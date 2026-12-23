@@ -400,4 +400,7 @@ const _notInTheEditor = {
   // that runs a file you have already got open in it adds nothing an editor is
   // for.
   'batch',
+  // `doctor` for one file, for a hook that has a tenth of a second. The editor
+  // re-audits the whole project on every save and shows all of it in Problems.
+  'check',
 };

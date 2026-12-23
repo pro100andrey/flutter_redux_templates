@@ -98,6 +98,9 @@ void main() {
       'new',
       'completions',
       'update-skills',
+      // `check` is what the hook runs after a write, by itself. The router and
+      // the `doctor` skill say it can be run by hand.
+      'check',
       // `upgrade` replaces the tool the agent is running. Nothing mid-task is
       // improved by the executable changing under it, and choosing when to take
       // a new version is the operator's call, not a step in wiring a feature.

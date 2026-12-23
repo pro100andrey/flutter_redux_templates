@@ -18,7 +18,7 @@ import '../finding.dart';
 /// file is exactly the false positive being accepted here — an automatic move
 /// would "fix" somebody's decision.
 void checkPlacement(FrxWorkspace repo, List<Finding> into) {
-  for (final f in placementFindings(repo, silenced: _silencedIn(repo))) {
+  for (final f in placementFindings(repo, silenced: silencedIn(repo))) {
     into.add(
       Finding.warn(
         f.message,
@@ -31,7 +31,7 @@ void checkPlacement(FrxWorkspace repo, List<Finding> into) {
 }
 
 /// The rules the project turned off in its `.frxrc`.
-Set<PlacementRule> _silencedIn(FrxWorkspace repo) => {
+Set<PlacementRule> silencedIn(FrxWorkspace repo) => {
   for (final e in repo.config.placement.entries)
     if (!e.value) ?PlacementRule.byId(e.key),
 };
@@ -57,7 +57,7 @@ Set<PlacementRule> _silencedIn(FrxWorkspace repo) => {
 /// guessed would be editing an intention.
 void checkViewModels(FrxWorkspace repo, List<Finding> into) {
   const rule = PlacementRule.fieldOutsideEquality;
-  if (_silencedIn(repo).contains(rule)) {
+  if (silencedIn(repo).contains(rule)) {
     return;
   }
 

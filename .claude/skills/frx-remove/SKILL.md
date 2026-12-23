@@ -24,10 +24,9 @@ frx remove <name> [--kind <kind>] --apply
 - A **field** is the exception: it is never auto-detected, so it is `--kind
   field` every time, plus `--state` unless one slice alone has a field of
   that name. It takes the factory parameter, the `Select…` getter and the
-  `Set<Field>Action` together — and it is the only way out of a field,
-  since the state file refuses a hand edit. A **selector** is asked for the
-  same way, `--kind selector`, named as `frx graph` prints it
-  (`selector:SelectTheme.mode`) or as `SelectTheme.mode`.
+  `Set<Field>Action` together, where a hand edit leaves two of the three. A
+  **selector** is asked for the same way, `--kind selector`, named as `frx
+  graph` prints it (`selector:SelectTheme.mode`) or as `SelectTheme.mode`.
 - Removing a field is **refused** while something still reads it — a
   computed getter on the state class, a hand-written selector over it.
   Rewrite those first: a selector body is yours to edit, so that is the end

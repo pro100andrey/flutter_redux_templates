@@ -69,6 +69,21 @@ enum PlacementRule {
   fieldOutsideEquality(
     'field-outside-equality',
     'a view-model field missing from the equality it declares',
+  ),
+
+  /// A state field no getter on the facade reads. In this set for the same
+  /// reason: `add-field --no-selector` leaves one on purpose.
+  fieldWithoutGetter(
+    'field-without-getter',
+    'a state field with no getter on the selectors facade',
+  ),
+
+  /// An async reducer that returns a state older than the store's. In this set
+  /// because the paths it could take are read off the text, and one of them may
+  /// be impossible.
+  staleReducerState(
+    'stale-reducer-state',
+    'an async reducer returning a state built before its last `await`',
   );
 
   const PlacementRule(this.id, this.summary);

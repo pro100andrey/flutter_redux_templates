@@ -521,10 +521,9 @@ class SelectorsSource extends FileSource {
   /// The members of [selectorType] that still read [getterName] and are not
   /// the derived accessors [removeSelector] takes with it.
   ///
-  /// The facade is the one file of this architecture the guard *allows* a hand
-  /// edit to, precisely because a selector whose body needs statements is
-  /// written by hand — so a sibling reading the getter is normal, and it is not
-  /// frx's to delete. This repository's own template ships one:
+  /// A selector whose body needs statements is written by hand, so a sibling
+  /// reading the getter is normal, and it is not frx's to delete. This
+  /// repository's own template ships one:
   ///
   /// ```dart
   /// String? get token => _state.session.token;

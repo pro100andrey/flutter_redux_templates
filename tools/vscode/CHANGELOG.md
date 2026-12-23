@@ -15,7 +15,29 @@ changes are marked as such.
   the text is written as a `///` comment above the field and above its getter.
   *(CLI)*
 
+- **`doctor` compares the state with the facade.** A field typed into a state
+  file by hand had no getter, compiled, and passed every check. It is now a
+  warning naming the `add-selector` that completes it; a getter reading a field
+  that is gone is an error. `field-without-getter` in `.frxrc` turns the first
+  off. *(CLI)*
+
+- **`doctor` finds an async reducer that returns a stale state.** With no
+  `await` on the way to the `return`, or with one inside
+  `state.copyWith(x: await …)`, whatever another action wrote meanwhile is put
+  back, and nothing reports it. `stale-reducer-state` turns it off. *(CLI)*
+
+- **`frx check <file>…`.** Whether the wiring of those files is whole: silent
+  and `0` when it is, the findings and `1` when it is not, in about a tenth of a
+  second. *(CLI)*
+
 ### Changed
+
+- **A state file can be edited by hand.** The agent hook of a new project
+  refused every edit to one, a comment included, and read shell commands with
+  regular expressions to catch the rest. `check-wiring.sh` replaces it: it runs
+  after the write, asks `frx check` about the result, and speaks only when a
+  field and its getter have come apart. An existing project keeps its old hook;
+  the README says what to replace. *(Repository)*
 
 - **No more `/// Returns email` over `get email`.** Every getter frx wrote
   carried a line repeating its name, and replacing or deleting it was a fifth

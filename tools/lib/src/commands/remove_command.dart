@@ -243,7 +243,7 @@ class RemoveCommand extends WritingCommand with SelectorRemoval, FieldRemoval {
   ///
   /// "Not a wired substate or page" is a true sentence about a name that is
   /// plainly *there* as a field, and the reflex it teaches is the hand edit
-  /// the guard refuses — after which there is nothing left to try.
+  /// that takes the field out and leaves everything wired to it.
   String _nothingToRemove(
     TargetResolver wiring,
     Casing name,

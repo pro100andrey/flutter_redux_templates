@@ -52,7 +52,13 @@ the creation commands only — `rename` and `remove` are refused with the reason
   for the other. The way this one is lost is not skipping it but spacing it — run
   it once before starting and once when done and the whole middle went
   unmeasured, every finding surfacing where any of a hundred edits could have
-  caused it.
+  caused it. For one file there is `frx check <file>`: silent when its wiring is
+  whole, and quick enough to run after every edit.
+- **A state file is yours to edit.** A comment, an order, a default, a member of
+  the class — nothing refuses it. A *field* is the exception in one respect: it
+  and its getter in `selectors.dart` are one fact in two files, `add-field` and
+  `remove --kind field` write both, and half of it is reported by the hook that
+  runs after a write, with the command that completes it.
 - **When a feature compiles, ask the graph what it left unused.** The audit and
   the analyzer both pass on a selector no reader calls and an action no widget
   dispatches. `frx graph` lists what it found no use of — a place to look, never
@@ -68,7 +74,7 @@ the creation commands only — `rename` and `remove` are refused with the reason
   and a retrofit client have no kind yet; those two are still `rm` plus the audit.
   A **field** of a substate is `frx remove <field> --kind field --state <slice>`,
   and it is the one deletion `rm` cannot even attempt: the field is a line inside
-  a file that stays, and the guard refuses the hand edit that would take it out.
+  a file that stays, and taken out by hand it leaves what was wired to it.
   A slice made with the default kind arrives carrying `value` — this is how it
   leaves, with its `Select…` getter and its setter action.
 - **Around a live `build_runner watch`, commands stand down.** They hand the

@@ -27,10 +27,8 @@ class StateSource extends FileSource {
   ///
   /// **Why retyping belongs here at all.** `add-substate --kind table`
   /// scaffolds `IMap<int, Object>` on purpose — the element type is not known
-  /// when the slice is made, and tightening it later was hand work. That was
-  /// fine while the state file could be edited by hand; once the guard refused
-  /// that channel, the only way to turn `Object` into `Task` was gone, and a
-  /// traced run shipped `IMap<int, Object>` because of it. A command that
+  /// when the slice is made, and tightening it by hand is an edit in two files
+  /// plus an import. A command that
   /// silently answers "already present" to "make this field a `Task`" is not
   /// idempotent, it is unhelpful.
   Edited addField({
@@ -87,11 +85,9 @@ class StateSource extends FileSource {
   /// Removes field [name] from the factory of [className], along with any
   /// import in [prune] the removed declaration was the last user of.
   ///
-  /// The inverse of [addField], and the only way this file loses a field: the
-  /// guard refuses hand edits here, so a field the scaffolder put in — the
-  /// `value` every `--kind value` slice arrives with — had no way out at all.
-  /// `remove --kind action` deletes the setter and leaves the field; `rm`
-  /// cannot open the file.
+  /// The inverse of [addField], and the way out for the `value` every `--kind
+  /// value` slice arrives with. `remove --kind action` deletes the setter and
+  /// leaves the field.
   ///
   /// `found: false` when the class has no such field, which the caller reports
   /// rather than treating as done: nothing was removed, and saying "removed"
@@ -124,9 +120,8 @@ class StateSource extends FileSource {
   /// getter over it, a method reading it.
   ///
   /// Asked before the field is taken out, because nothing else will catch them:
-  /// the guard refuses a hand edit to this file, so a
-  /// `bool get isAuthenticated => token != null;` left behind is a state class
-  /// that does not compile and that its owner is not allowed to fix. Named
+  /// a `bool get isAuthenticated => token != null;` left behind is a state
+  /// class that does not compile, under a command that reported success. Named
   /// rather than deleted — the factory is frx's to write, a member somebody
   /// added is not.
   List<String> readersOf({required String className, required String field}) {

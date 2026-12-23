@@ -16,10 +16,9 @@ import 'leftovers.dart';
 /// of `add-selector`.
 ///
 /// **The other half of a pair that only had one.** `add-selector` writes a
-/// getter into `Select<Pascal>`; nothing took one out. `selectors.dart` is
-/// under the placement guard, so the way out was a hand edit to a file frx
-/// complains about being hand-edited — and the splice already existed, used
-/// by the field path, which removes the getter it wrote alongside a field.
+/// getter into `Select<Pascal>`; nothing took one out. The way out was
+/// a hand edit — and the splice already existed, used by the field path, which
+/// removes the getter it wrote alongside a field.
 ///
 /// **Addressed as `SelectTheme.isWaiting` or as `isWaiting --state theme`.**
 /// The dotted form is what `graph` prints and what `doctor` names, so it can
@@ -130,8 +129,8 @@ mixin SelectorRemoval on WritingCommand {
       ),
       // Outside the facade a reader is somebody's connector, and frx does not
       // rewrite those. Named in the preview rather than refused: unlike a
-      // reader inside the file being spliced, this one is in a file the guard
-      // leaves alone, so it is a thing to go fix, not a reason the removal
+      // reader inside the file being spliced, this one is in a file the command
+      // does not write, so it is a thing to go fix, not a reason the removal
       // cannot be described.
       members: [
         if (owner != null) RemovedMember.getter(owner, getter),

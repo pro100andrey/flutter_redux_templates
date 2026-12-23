@@ -70,9 +70,8 @@ class AddFieldCommand extends WritingCommand {
       )
       // Retyping a field, not overwriting a file. `add-substate --kind table`
       // scaffolds `IMap<int, Object>` because the element type is unknown when
-      // the slice is made, and tightening it to `IMap<int, Task>` was hand work
-      // — until the guard refused hand edits to state files, at which point a
-      // traced run shipped `Object` because nothing could change it.
+      // the slice is made, and tightening it to `IMap<int, Task>` by hand is
+      // two files and an import.
       //
       // Behind a flag, not automatic: a silent retype would make a typo in the
       // type rewrite a field that was already right.

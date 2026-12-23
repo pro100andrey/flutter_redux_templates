@@ -98,6 +98,7 @@ column. `frx --help` lists the commands, and `frx <command> --help` every flag.
 | `flow` | `fl` | Diagram use cases (`<page>`), the navigation map (`--routes`), or export both (`--md`) |
 | `graph` | `g` | The whole app as one graph — nodes, edges, and what frx could not resolve |
 | `doctor` | `dr` | Audit wiring drift, codegen & placement; `--fix` auto-repairs |
+| `check` | `ck` | Whether the wiring of the given files is whole — silent when it is; what an agent's hook runs after a write |
 | **Workflow** | | |
 | `watch` | `wa` | `build_runner watch` from anywhere (workspace or `--package`) |
 | `upgrade` | `up` | Replace this binary with the newest release (`--check` asks without installing; needs `tar`) |
@@ -827,8 +828,8 @@ service's dispatcher sits beside it, and a model leaves `.freezed.dart` /
 package stops compiling on files nobody deleted.
 
 A **field** and a **selector** are the third way, and the kinds `rm` cannot even
-attempt: each is a declaration inside a file that stays, and the guard refuses
-the hand edit that would take it out. Both are asked for rather than detected —
+attempt: each is a declaration inside a file that stays, with more wired to it
+elsewhere. Both are asked for rather than detected —
 `--kind field` / `--kind selector` every time — because each is spelled in camel
 case like a substate's own field, and detecting one would put `--kind page`
 between you and a page whose name it happens to share.
@@ -837,9 +838,8 @@ A field is addressed by slice and name, with `--state` unless exactly one slice
 has a field of that name. It takes the factory parameter, the `Select…` getter
 (and the accessors derived from it), the `Set<Field>Action`, and an import
 nothing else needs. It **refuses** when a member still reads the field — a
-computed getter on the state class, a hand-written selector — because those two
-files are not equally repairable afterwards: the facade may be edited by hand,
-the state file may not.
+computed getter on the state class, a hand-written selector — because that is
+somebody's code, and removing the field under it would not compile.
 
 A selector, the inverse of `add-selector`, is addressed as `graph` and `doctor`
 print it — `selector:SelectTheme.mode`, `SelectTheme.mode` — or as `mode --state
@@ -891,6 +891,7 @@ frx doctor                        # audit: wiring drift, orphans, missing genera
 frx doctor --fix                  # repair: codegen (or hand it to a live watch), dead substate
                                   # folders, docs/flows, .claude/skills — no preview
 frx doctor --json                 # {findings:[{severity,message,file,fix,rule,line?,column?}]}
+frx check <file>…                 # the wiring of these files alone; silent, exit 0, when it is whole
 ```
 
 `which` maps a generated class / route / field / folder back to its artifact
@@ -901,10 +902,11 @@ placement finding, the `rule` id you silence it by.
 
 The audit covers **wiring drift, ungenerated code, and placement conventions** —
 things out of sync with each other, code that has not been generated, and code
-that is wired, compiles, and sits in the wrong place. Plus two rules about what
-the code *does*, because nothing else can see them: a `with` clause whose
-`WaitingAction` cleanup never runs, and a view-model whose equality leaves out a
-field it holds.
+that is wired, compiles, and sits in the wrong place. Plus three rules about
+what the code *does*, because nothing else can see them: a `with` clause whose
+`WaitingAction` cleanup never runs, a view-model whose equality leaves out a
+field it holds, and an async reducer that returns a state older than the
+store's.
 
 | Finding | Fixable |
 | --- | --- |
@@ -917,6 +919,7 @@ field it holds.
 | A route with no connector, or a `@RoutePage` connector not registered | — |
 | A `part` whose generated file is absent, in any of the codegen packages (`business`, `http_client`, `ui`, `app`, `models`) | `build_runner` |
 | `docs/flows/` drifted from the sources (only when the folder exists) | `flow-docs` |
+| A state field no getter on the facade reads — and a getter reading a field the state does not have, which is an error | — |
 | The change log naming a substate `AppState` no longer composes, missing one it does, or printing a name other than the field it watches | — |
 | More than one list in `store.dart` shaped like the change log, so frx will not guess which | — |
 | A file frx read but the analyzer could only recover a tree from | — |
@@ -927,6 +930,7 @@ field it holds.
 | A NUL byte in a source file, which makes `grep` skip it as binary | — |
 | **Placement:** a selector outside the facade, an action file outside its substate's `actions/`, an `@RoutePage()` class outside the connectors package, a view-model field left out of the equality it declares | — |
 | `WaitingAction` placed before a mixin that ends the `after()` chain, an action overriding `before()`/`after()` without `super`, or a `WaitingAction` declaration that does not chain | — |
+| An async reducer returning a state on a path with no `await` before it, or reading `state` in the same expression as an `await` | — |
 | A `build_runner watch` that outlived the terminal or IDE that started it | — |
 
 The last one is left out of `--json`. Every other finding is a function of the
@@ -959,6 +963,52 @@ finding with **no file to anchor on**, so it reaches you through the report and
 `--fix`, not through a lightbulb. Git tracks no empty directory, so it never
 reaches CI; it is still a fact about the file tree, so it stays in `--json`.
 
+#### A field and its getter
+
+A field `add-field` wrote and one typed into the state file by hand compile
+alike, but only the first has a getter in `selectors.dart`, and a connector
+reads through nothing else. So the two files are compared: a field no getter
+reads is a warning naming the `add-selector` that completes it, and a getter
+reading a field that is gone is an error naming the `remove --kind selector`.
+A slice the facade passes on whole — `rowsOf(_state.table)` — is followed as far
+as the parameters of its type reach; one it returns whole is left alone. Leaving
+a field out of the facade on purpose is what `field-without-getter` turns off.
+
+#### `check`, and the hook that runs it
+
+`frx check <file>…` asks the same of single files: a state file, the facade,
+`app_state.dart`, `store.dart`, the router, a connector. It reads the few files
+those are wired to rather than the project, so it answers in about a tenth of a
+second, prints nothing and exits `0` when the wiring is whole, and prints the
+findings and exits `1` when it is not. A file frx wires nothing into is always
+whole. Code that has not been generated yet is left to `doctor`: after an edit
+it never has been.
+
+A new project ships `.claude/hooks/check-wiring.sh`, which runs it after an
+agent's write. It judges the result and not the edit, so a comment above a field
+or a reordering passes in silence, whether it came from an editing tool or from
+the shell, and a half-made field is handed back with the command that completes
+it. It needs an frx that has `check`; with an older one, or none, it says so and
+blocks nothing.
+
+**Coming from `guard-wired-files.sh`**, which refused every edit to a state file:
+a project made before this keeps it until it is replaced. Copy the new script
+from this repository's `.claude/hooks/`, and in `.claude/settings.json` move the
+entry from `PreToolUse` to `PostToolUse` and name the new script in it.
+
+#### An async reducer and the state it returns
+
+async_redux applies what an async reducer returns the moment its future
+completes, provided it awaited something. One that returns with no `await`
+behind it returns a future already complete, whose listener runs a microtask
+later — and a write that lands in between is put back, with no error anywhere.
+`state.copyWith(rows: await load())` loses writes too: `state` is read before
+the wait. `doctor` reads the paths a reducer can take and reports a returned
+state with no `await` before it on one of them. `await microtask;` on the first
+line settles it; so does dropping `async` from a reducer that awaits nothing.
+Only what is a state on sight is judged — `state`, its `copyWith`, a local
+holding one, a method of the class returning one.
+
 #### Placement findings
 
 Nothing else catches these: the rest of the audit checks *drift* — two things
@@ -980,6 +1030,8 @@ project must not fail their build. Each rule is turned off on its own in
 | `action-outside-actions-dir` | a `*_action.dart` under `business/lib/` that is not at `redux/<substate>/actions/` |
 | `connector-outside-connectors` | an `@RoutePage()` class outside `app/lib/connectors/` |
 | `field-outside-equality` | a view-model value field missing from its `super(equals: […])` — a rebuild that never reaches the widget |
+| `field-without-getter` | a state field no getter in `selectors.dart` reads |
+| `stale-reducer-state` | an async reducer returning a state on a path with no `await` before it, or reading `state` in the same expression as an `await` |
 
 **No automatic fix.** A placement fix is a move, or a field added to an
 equality, and a deliberate divergence is exactly the false positive being

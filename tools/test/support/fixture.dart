@@ -20,8 +20,12 @@ import 'temp_tree.dart';
 /// process per write. For suites that assert on what a splice wrote rather
 /// than on how the formatter laid it out — a spawn per call was most of what
 /// they cost. An explicit `--format` still wins, as it does for a project.
-Fixture useFixture({bool format = true}) {
-  final fx = Fixture._();
+///
+/// [bareStates] leaves each state its one field and nothing that reads it: for
+/// a suite that takes the field out, which a member reading it refuses. The
+/// facade then has a getter with no field behind it, and `doctor` says so.
+Fixture useFixture({bool format = true, bool bareStates = false}) {
+  final fx = Fixture._(bareStates: bareStates);
   setUp(() {
     fx._build();
     if (!format) {
@@ -40,10 +44,13 @@ Fixture useFixture({bool format = true}) {
 /// [TempTree] and goes when the test does. [root] is the repo root to hand
 /// commands via `--root`.
 class Fixture {
-  Fixture._();
+  Fixture._({this.bareStates = false});
 
   /// Creates the fixture tree under a fresh temp dir, deleted at teardown.
   factory Fixture.create() => Fixture._().._build();
+
+  /// See [useFixture].
+  final bool bareStates;
 
   late TempTree _tree;
 
@@ -145,9 +152,18 @@ dependencies:
   /// could disagree without a single test noticing.
   static String _pascal(String snake) => Casing.parse(snake).pascal;
 
-  /// A real `@freezed` state class for substate [snake] (one nullable field).
-  static String _stateModel(String snake) {
+  /// A real `@freezed` state class for substate [snake] (one nullable field),
+  /// with the member its facade getter reads, so the fixture's own wiring is
+  /// whole and a finding is what a test broke.
+  String _stateModel(String snake) {
     final pascal = _pascal(snake);
+    final getter = switch (snake) {
+      'connectivity' => 'bool get isAvailable => value != null;',
+      _ => 'String? get email => value;',
+    };
+    final member = bareStates
+        ? ''
+        : '\n  const ${pascal}State._();\n\n  $getter\n';
     return '''
 import 'package:freezed_annotation/freezed_annotation.dart';
 
@@ -156,7 +172,7 @@ part '${snake}_state.freezed.dart';
 @freezed
 abstract class ${pascal}State with _\$${pascal}State {
   const factory ${pascal}State({String? value}) = _${pascal}State;
-}
+$member}
 ''';
   }
 
@@ -295,6 +311,10 @@ Future<ProcessResult> runFrxIn(Fixture fixture, List<String> args) async =>
 /// source file is newer than it, so a stale binary can never mask an edit.
 Future<String>? _pending;
 Future<String> _snapshot() => _pending ??= _buildSnapshot();
+
+/// The path of that snapshot, for a test that has something else start the CLI
+/// — an agent's hook, which finds it on `PATH`.
+Future<String> frxSnapshot() => _snapshot();
 
 Future<String> _buildSnapshot() async {
   final out = File(p.join('.dart_tool', 'frx_test', 'frx.dill')).absolute;

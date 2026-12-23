@@ -17,7 +17,9 @@ frx doctor [arguments]
 ## Before you run it
 
 - It finds wiring drift, ungenerated code and misplaced declarations — what
-  the Dart analyzer cannot know. Run both.
+  the Dart analyzer cannot know. Run both. For the wiring of one file just
+  edited, `frx check <file>` answers sooner, and says nothing when it is
+  whole.
 - `--fix` repairs what is safe to repair: runs codegen, regenerates
   `docs/flows` and the skills, and removes a substate folder only when
   `AppState` composes it neither by field name nor by type and it holds

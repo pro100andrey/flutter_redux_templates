@@ -4,6 +4,7 @@ import 'package:args/command_runner.dart';
 
 import '../audit/checks.dart';
 import '../audit/finding.dart';
+import '../audit/finding_line.dart';
 import '../skills/skill_gen.dart';
 import '../util/console.dart';
 import '../util/exit_codes.dart';
@@ -144,16 +145,7 @@ class DoctorCommand extends Command<int> {
     }
     final errors = findings.where((f) => f.severity == Severity.error).length;
     for (final f in findings) {
-      // The line, when the finding is about one: the message names the file
-      // already, and a reader with a terminal that links `path:line` gets a
-      // jump instead of a search.
-      final at = f.line == null
-          ? ''
-          : '  (${repo.rel(f.file!)}:${f.line}'
-                '${f.column == null ? '' : ':${f.column}'})';
-      console.out.writeln(
-        '  ${f.severity == Severity.error ? '✗' : '⚠'} ${f.message}$at',
-      );
+      console.out.writeln(findingLine(repo, f));
     }
     console.out
       ..writeln()

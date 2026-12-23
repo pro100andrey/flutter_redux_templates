@@ -22,7 +22,7 @@ import 'support/in_process.dart';
 /// Some cases scaffold what they remove with `add-action`; the fixture's
 /// `dart format` is off, since what is asserted is the preview, not a layout.
 void main() {
-  final fx = useFixture(format: false);
+  final fx = useFixture(format: false, bareStates: true);
 
   Future<String> preview(List<String> args) async {
     final res = await runInProcess(fx, ['remove', ...args]);

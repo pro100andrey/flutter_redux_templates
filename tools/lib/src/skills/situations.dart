@@ -248,9 +248,10 @@ existing one. A field already there is skipped, not retyped, and said as a ⚠
 warning — `--force` is what retypes it.''',
       '''
 Taking one out is `frx remove <field> --kind field --state <slice>` — the
-inverse of this command, and the only way: the state file refuses a hand edit
-in either direction. It takes the factory parameter, the facade getter and the
-`Set<Field>Action` together, and prunes an import nothing else needs.''',
+inverse of this command. It takes the factory parameter, the facade getter and
+the `Set<Field>Action` together, and prunes an import nothing else needs; by
+hand that is an edit in each. Anything else in the state file — a comment, a
+default, a getter on the class — is yours to edit.''',
     ],
   ),
   'add-selector': Situation.wired(
@@ -603,9 +604,8 @@ An ambiguous name exits 64 naming the flag that picks one.''',
 A **field** is the exception: it is never auto-detected, so it is `--kind
 field` every time, plus `--state` unless one slice alone has a field of that
 name. It takes the factory parameter, the `Select…` getter and the
-`Set<Field>Action` together — and it is the only way out of a field, since the
-state file refuses a hand edit. A **selector** is asked for the same way,
-`--kind selector`, named as `frx graph` prints it
+`Set<Field>Action` together, where a hand edit leaves two of the three. A
+**selector** is asked for the same way, `--kind selector`, named as `frx graph` prints it
 (`selector:SelectTheme.mode`) or as `SelectTheme.mode`.''',
       '''
 Removing a field is **refused** while something still reads it — a computed
@@ -644,7 +644,8 @@ class in a package that cannot import it is left alone, as it should be.''',
     traps: [
       '''
 It finds wiring drift, ungenerated code and misplaced declarations — what the
-Dart analyzer cannot know. Run both.''',
+Dart analyzer cannot know. Run both. For the wiring of one file just edited,
+`frx check <file>` answers sooner, and says nothing when it is whole.''',
       '''
 `--fix` repairs what is safe to repair: runs codegen, regenerates
 `docs/flows` and the skills, and removes a substate folder only when `AppState`

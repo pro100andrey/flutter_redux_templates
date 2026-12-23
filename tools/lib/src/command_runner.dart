@@ -17,6 +17,7 @@ import 'commands/add_tabs_command.dart';
 import 'commands/add_theme_extension_command.dart';
 import 'commands/add_widget_command.dart';
 import 'commands/batch_command.dart';
+import 'commands/check_command.dart';
 import 'commands/complete_command.dart';
 import 'commands/completions_command.dart';
 import 'commands/create_command.dart';
@@ -88,6 +89,7 @@ class FrxRunner extends CommandRunner<int> {
     addCommand(FlowCommand());
     addCommand(GraphCommand());
     addCommand(UpdateSkillsCommand());
+    addCommand(CheckCommand());
     addCommand(DoctorCommand());
   }
 
