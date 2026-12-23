@@ -8,6 +8,7 @@
 import type { ChangeOp, EdgeKind, FixId, NodeKind } from './generated/contract';
 import * as frx from './frx';
 import type { Invocation } from './frx';
+import type { Flow, Routes } from './page/picture';
 
 /**
  * One change of a writing command's `--json` changeset.
@@ -342,6 +343,18 @@ export async function flowDoc(inv: Invocation, page: string, root: string): Prom
 export async function routeMap(inv: Invocation, root: string): Promise<string | null> {
   const res = await frx.run(inv, ['flow', '--routes', '--root', root], root, { timeoutMs: READ_TIMEOUT_MS });
   return res.code === 0 ? res.stdout.trim() : null;
+}
+
+/** Every screen and the hops between them, for the Map to draw; null when frx failed. */
+export async function routes(inv: Invocation, root: string): Promise<Routes | null> {
+  const data = await _json(inv, ['flow', '--routes'], root);
+  return Array.isArray(data?.pages) && Array.isArray(data.edges) ? data : null;
+}
+
+/** What happens on one screen, for the Map to draw; null when frx failed. */
+export async function flow(inv: Invocation, page: string, root: string): Promise<Flow | null> {
+  const data = await _json(inv, ['flow', page], root);
+  return Array.isArray(data?.useCases) ? { ...data, actions: data.actions ?? {} } : null;
 }
 
 /** One async_redux behaviour mixin, from `frx list-mixins --json`. */

@@ -1,5 +1,5 @@
 // FRX Map — what the page's scripts share: the picture being drawn, the rows by
-// id, and what the reader has folded, opened and pinned.
+// id, where the reader stands, and how a name is written.
 //
 // The page is plain scripts, no modules: the webview loads each by URI under a
 // CSP that allows exactly these files, by nonce, and they share one global
@@ -12,11 +12,17 @@
 type Drawable = import('./picture').Drawable;
 type PictureNode = import('./picture').PictureNode;
 type PictureEdge = import('./picture').PictureEdge;
+type Relation = import('./picture').Relation;
 type PageState = import('./picture').PageState;
+type PageMessage = import('./picture').PageMessage;
 type EditorMessage = import('./picture').EditorMessage;
+type Place = import('./picture').Place;
+type Tab = import('./picture').Tab;
 type EdgeKind = import('../generated/graph').EdgeKind;
+type NodeKind = import('../generated/graph').NodeKind;
 
 const vscode = acquireVsCodeApi();
+const post = (message: PageMessage): void => vscode.postMessage(message);
 /**
  * The picture being drawn: the one handed over in the `#picture` JSON block
  * — so a value can never be code — until the editor sends a newer one.
@@ -40,8 +46,17 @@ const EFFECT: Record<EdgeKind, 'changes' | 'reads' | 'other'> = {
   builds: 'other',
   waitsFor: 'other',
 };
-/** A row with more of them than this starts folded — see fold(). */
+/** What each kind of row is called in a sentence. */
+const KIND_WORD: Partial<Record<NodeKind, string>> = {
+  page: 'screen',
+  consumer: 'connector',
+  service: 'service',
+  persistor: 'persistor',
+  substate: 'slice',
+};
+/** A row with more regions than this starts folded — see nodeEl(). */
 const FOLD_OVER = 3;
+/** The rows of the *All* board, by id. */
 const boxes = new Map<string, HTMLElement>();
 /** Append `value` to the list under `key`, starting the list if there is none. */
 function pushInto<K, V>(into: Map<K, V[]>, key: K, value: V): void {
@@ -53,25 +68,35 @@ function pushInto<K, V>(into: Map<K, V[]>, key: K, value: V): void {
 const nodes = new Map<string, PictureNode>();
 /** A row's builder, by the nesting drawn. */
 const builderOf = new Map<string, string>();
+/** The slice an action or a selector is of. */
+const sliceOf = new Map<string, string>();
 function index(list: PictureNode[], builder: string | null): void {
   for (const n of list) {
     nodes.set(n.id, n);
     if (builder) builderOf.set(n.id, builder);
-    index(n.owned || [], null);
+    for (const o of n.owned || []) {
+      nodes.set(o.id, o);
+      sliceOf.set(o.id, n.id);
+    }
     index(n.built || [], n.id);
   }
 }
+/** The row `id` is on: itself, or the slice that owns it. */
+const rowIdOf = (id: string): string => sliceOf.get(id) ?? id;
 
-// What the page remembers across a reload: which rows are folded and which
-// is pinned. A newer picture is drawn into the page as it stands, so these
+// What the page remembers across a reload: the view, the way here, and which
+// rows are folded. A newer picture is drawn into the page as it stands, so these
 // outlive that by themselves; but the page is still loaded afresh — by the
 // webview, or when a Map whose first read failed gets its first picture —
-// and losing the fold you just made would be the page undoing your last
-// action.
+// and losing your place would be the page undoing your last action.
 const remembered: PageState = vscode.getState() || {};
+let tab: Tab = remembered.tab ?? 'state';
+/** Whether *State* shows every row at once rather than one and its neighbours. */
+let all = remembered.all ?? false;
+/** The way here, oldest first; the last is where the reader stands. */
+let trail: Place[] = remembered.trail ?? [];
+const here = (): Place | undefined => trail.at(-1);
 const folded = new Set<string>(remembered.folded || []);
-/** Checked against each picture as it arrives — see render(). */
-let pinned: string | null = remembered.pinned ?? null;
 /**
  * Which column the last draw placed — 0 actors, 1 state, -1 neither yet.
  * Remembered with the folds: a reload starts the page over, and the
@@ -80,7 +105,7 @@ let pinned: string | null = remembered.pinned ?? null;
  */
 let placed: number = remembered.placed ?? -1;
 function remember(): void {
-  vscode.setState({ folded: [...folded], pinned, placed });
+  vscode.setState({ tab, all, trail, folded: [...folded], placed });
 }
 /**
  * Whether the reader has already been shown the row — then its fold is
@@ -90,21 +115,80 @@ function remember(): void {
  */
 let seen: (id: string) => boolean = remembered.folded ? () => true : () => false;
 /**
- * The rows whose actions and selectors are listed rather than counted.
- * Held here, not on the row, so a newer picture keeps them open.
+ * The lists shown whole rather than cut or counted: a row's actions and
+ * selectors on the board, a section of the card. Held here, not on the element,
+ * so a newer picture keeps them open.
  */
 const expanded = new Set<string>();
 
-function open(n: PictureNode | null | undefined): void {
-  if (n && n.file) vscode.postMessage({ type: 'open', file: n.file, line: n.line, column: n.column });
+/** The element with `id`, which the page's own HTML guarantees is there. */
+function byId(id: string): HTMLElement {
+  return document.getElementById(id)!;
 }
 
-/** The row the pointer is on, or null. Held, because a redraw has to restore it. */
-let focused: string | null = null;
-/** What the picture is about right now: the hovered row, else the pinned one. */
-const current = () => focused || pinned;
+/** An element of `tag` and `className`, holding `children`. */
+function make<K extends keyof HTMLElementTagNameMap>(
+  tag: K,
+  className = '',
+  ...children: (Node | string)[]
+): HTMLElementTagNameMap[K] {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  el.append(...children);
+  return el;
+}
 
-/** The wires as drawn, in order, for the focus to light without asking the DOM. */
-let wires: SVGPathElement[] = [];
-/** By row id: the wires that touch the row, and the rows at their far ends. */
-let touching = new Map<string, { wires: Set<SVGPathElement>; rows: Set<string> }>();
+/** A button that runs `act`. */
+function button(className: string, act: () => void, ...children: (Node | string)[]): HTMLButtonElement {
+  const el = make('button', className, ...children);
+  el.type = 'button';
+  el.addEventListener('click', act);
+  return el;
+}
+
+/**
+ * A name of the source, free to break where its words meet:
+ * `SettingsAppearance|Preferences|Connector`, `log_in|_page`, `/orders|/:id`.
+ *
+ * A class name has no space to break at, so a long one either ran out of its
+ * box or was cut — and what tells two long names apart is mostly at the end,
+ * which is what a cut takes. The breaks are hints, not characters: nothing is
+ * added to what is copied or read aloud.
+ */
+function named(text: string): DocumentFragment {
+  const out = document.createDocumentFragment();
+  text.split(/(?<=[a-z0-9])(?=[A-Z])|(?=[_./-])/).forEach((part, i) => {
+    if (i) out.append(document.createElement('wbr'));
+    out.append(part);
+  });
+  return out;
+}
+
+/** [named], in a list: goes to the next line whole, and breaks inside only when wider than one. */
+const whole = (text: string): HTMLElement => make('span', 'whole', named(text));
+
+/** What each thing on a card is marked with, as the strokes of a 16×16 drawing. */
+const ICONS = {
+  action: 'M9 1.5 3.5 9H7.5L6.5 14.5 12.5 6.5H8.5Z',
+  field: 'M2.5 4.5h11v7h-11z M5.5 8h5',
+  computed: 'M11.5 2.5c-2-.8-3 .3-3.3 2L6.8 12c-.3 1.6-1.3 2-2.8 1.5 M5 6.5h6',
+};
+type Icon = keyof typeof ICONS;
+
+/** A drawing rather than a character: ⚡ comes out as a coloured emoji in some fonts. */
+function iconEl(icon: Icon): SVGSVGElement {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('viewBox', '0 0 16 16');
+  svg.setAttribute('class', 'icon ' + icon);
+  svg.setAttribute('aria-hidden', 'true');
+  const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  path.setAttribute('d', ICONS[icon]);
+  svg.append(path);
+  return svg;
+}
+
+const plural = (n: number, noun: string): string => `${n} ${noun}${n === 1 ? '' : 's'}`;
+
+function open(n: Pick<PictureNode, 'file' | 'line' | 'column'> | null | undefined): void {
+  if (n?.file) post({ type: 'open', file: n.file, line: n.line, column: n.column });
+}

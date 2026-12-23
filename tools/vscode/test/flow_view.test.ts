@@ -69,18 +69,6 @@ test("nothing is vendored — mermaid is the platform's", () => {
   assert.strictEqual(pkg.engines.vscode, '^1.121.0');
 });
 
-test('the view-switching buttons live in the preview toolbar', () => {
-  const pkg = JSON.parse(fs.readFileSync(path.join(ROOT, 'package.json'), 'utf8'));
-  const titles = pkg.contributes.menus['editor/title'] ?? [];
-  for (const command of ['frx.flow', 'frx.routes']) {
-    const entry = titles.find(
-      (e: { command: string; when?: string }) =>
-        e.command === command && e.when?.includes("activeWebviewPanelId == 'markdown.preview'"),
-    );
-    assert.ok(entry, `${command} is contributed to the preview's toolbar`);
-  }
-});
-
 test('the scratch document is named for what it holds, not for one of two views', () => {
   // The markdown preview titles its tab from the file name, and this one file
   // holds either view — a name like `frx-flow` put the navigation map under a

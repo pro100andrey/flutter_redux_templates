@@ -178,13 +178,13 @@ const INVENTORY: Capability[] = [
   {
     command: 'frx.map',
     label: '$(type-hierarchy) Map',
-    description: 'The structure — substates, pages, and what connects them',
+    description: 'A slice or a screen, and everything connected to it',
     family: 'Inspect',
   },
   {
     command: 'frx.flow',
-    label: '$(git-merge) Flow…',
-    description: 'Diagram a page\'s use cases (sequence)',
+    label: '$(git-merge) Flow',
+    description: 'What happens on a screen, step by step',
     family: 'Inspect',
   },
   {

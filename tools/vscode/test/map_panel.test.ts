@@ -291,20 +291,56 @@ test('the open Map follows the session that replaced its own', async () => {
   panel.close();
 });
 
-test('a row asked for is shown once there is a picture to show it in, and once', async () => {
+test('what was asked for is shown once there is a picture to show it in, and once', async () => {
   const s = setup();
-  const shown = showMap(context, s.store, 'substate:profile');
+  const shown = showMap(context, s.store, { id: 'substate:profile', tab: 'state' });
   await tick();
   assert.deepStrictEqual(s.panels[0].posted, [], 'nothing is drawn yet');
   s.reads[0](GRAPH);
   await shown;
-  const show = { type: 'show', id: 'substate:profile' };
+  const show = { type: 'show', id: 'substate:profile', tab: 'state' };
   assert.deepStrictEqual(s.panels[0].posted, [show]);
 
   // Open already: the row is shown in the picture that is there.
-  await showMap(context, s.store, 'substate:profile');
+  await showMap(context, s.store, { id: 'substate:profile', tab: 'state' });
   assert.deepStrictEqual(s.panels[0].posted, [show, show]);
   await showMap(context, s.store);
-  assert.strictEqual(s.panels[0].posted.length, 2, 'the Map opened by name keeps what the reader pinned');
+  assert.strictEqual(s.panels[0].posted.length, 2, 'the Map opened by name stays where the reader left it');
   s.panels[0].close();
+});
+
+test('the page asks for what its views are drawn from, and gets it from the project it follows', async () => {
+  const s = setup();
+  const panel = await opened(s);
+  const asked: unknown[] = [];
+  const routes = { pages: [], edges: [] };
+  const flow = { page: 'logIn', useCases: [], actions: {} };
+  stub(queries, 'routes', async (_inv: unknown, root: string) => (asked.push(['routes', root]), routes));
+  stub(queries, 'flow', async (_inv: unknown, page: string, root: string) => (asked.push([page, root]), flow));
+  panel.send({ type: 'routes' });
+  panel.send({ type: 'flow', page: 'logIn' });
+  await tick();
+  await tick();
+  assert.deepStrictEqual(asked, [['routes', '/repo'], ['logIn', '/repo']]);
+  assert.deepStrictEqual(panel.posted, [{ type: 'routes', routes }, { type: 'flow', page: 'logIn', flow }]);
+  panel.close();
+});
+
+test('an answer for a project the Map no longer follows is dropped; no frx is an answer of nothing', async () => {
+  const s = setup();
+  const panel = await opened(s);
+  let land = (_r: unknown) => {};
+  stub(queries, 'routes', () => new Promise((r) => (land = r)));
+  panel.send({ type: 'routes' });
+  await tick();
+  followSession(context, new GraphStore(context, '/other'));
+  land({ pages: [], edges: [] });
+  await tick();
+  assert.deepStrictEqual(panel.posted, []);
+
+  stub(resolve, 'resolveFrx', async () => null);
+  panel.send({ type: 'flow', page: 'logIn' });
+  await tick();
+  assert.deepStrictEqual(panel.posted, [{ type: 'flow', page: 'logIn', flow: null }]);
+  panel.close();
 });

@@ -120,8 +120,8 @@ are in the tooltip. A row whose file has errors or is changed is marked as the
 Explorer marks it.
 
 **What a row offers.** `+` on a group or a slice creates under it; **Map**, on a
-slice or a screen, opens the [Map](#map--the-structural-picture) with that row
-pinned. The rest is on the right button — field, selector, navigation, flow,
+slice or a screen, opens the [Map](#map--one-thing-and-what-it-touches) standing
+on it. The rest is on the right button — field, selector, navigation, flow,
 rename, and **Remove…** last and apart — where a stray click does not land. Each
 acts on the project the panel shows, whichever editor is active: with a file of
 a second project open, **Remove…** on a row removes this project's artifact, not
@@ -173,7 +173,7 @@ of problems is on the panel's icon, so it is seen with the panel shut.
 #### Where the rows come from
 
 The view draws from **one `frx graph --json` per session** — the read the
-[Map](#map--the-structural-picture) and the pickers share, carrying the rows two
+[Map](#map--one-thing-and-what-it-touches) and the pickers share, carrying the rows two
 `list-*` calls used to plus what each substate owns and the facts a flat list
 drops. The session reads it again after every add/remove, on external edits to
 any package's `lib/` the graph reads — the persistor, the pages and widgets in
@@ -295,7 +295,7 @@ route to applying that does not go past the plan.
 
 **The extension ships no renderer for this.** The document is drawn by the
 built-in markdown preview, the same platform renderer the
-[Flow view](#flow--a-pages-use-cases-as-a-sequence-diagram) uses. It is opened
+[Flow view](#flow) uses. It is opened
 through `vscode.openWith` rather than `markdown.showPreview`, and that is
 load-bearing: the preview-as-custom-editor gives the tab a **`uri`**, where
 `markdown.showPreview` gives a webview tab carrying only a `viewType`. Only the
@@ -463,245 +463,88 @@ unregistered destination: auto_route generates no route class to push. It is
 idempotent — wiring the same hop twice reports that the callback is already
 there and stops.
 
-### Flow — a page's use cases as a sequence diagram
+### Map — one thing and what it touches
 
-**FRX: Flow…** (overlay, palette, or the **Flow** lens on a page connector)
-renders what actually happens when the user interacts with a page: every
-view-model callback, what it dispatches and how (`dispatchSync` vs an awaited
-`dispatchAndWait`, drawn with activation bars), each action's mixins and the
-`copyWith` field it writes, a `UserException` it can throw, guarded steps as
-`alt` blocks, and where the flow navigates.
-
-The document comes from `frx flow <page> --doc` — the same page `frx flow --md`
-exports to `docs/flows/`, read out of the source AST, so it always describes
-the code as written rather than a stale drawing. A page with more lanes than
-one picture can hold is drawn as one diagram per interaction, each with only
-the lanes it touches; a screen of fifteen regions used to come out as one
-forty-five-lane drawing with every label at three pixels.
-
-**Rendering is VSCode's own.** Since 1.121 the built-in
-`mermaid-markdown-features` draws mermaid in the markdown preview, so the view
-writes a markdown document and opens it there rather than shipping its own
-renderer. The extension vendors nothing, and pan/zoom, **copy source** and
-**open in editor** come from the platform. The two view-switching buttons —
-**Navigation map** and **Flow…** — sit in the preview's own toolbar
-(`when: activeWebviewPanelId == 'markdown.preview'`), and the same commands stay
-in the palette, the FRX overlay, the panel, and the **Flow** lens above a page
-connector.
-
-This is why `engines.vscode` is `^1.121.0` — the release that merged Matt
-Bierner's *Markdown Preview Mermaid Support* into VSCode as a built-in. On an
-older VSCode the preview would show the diagram as a plain code block.
-
-### Navigation map — the whole app in one graph
-
-**FRX: Navigation map** (overlay, palette, or the panel's `…`) shares that
-panel and zooms out: every route the router registers — nested tab children
-included — and every hop between them, from `frx flow --routes`.
-
-Hops are collected from the `GoAction` dispatches in each connector *and* in the
-reducers those connectors reach, so a navigation buried in an action shows up
-(marked `⚡`) — that's the edge a hand-drawn map always misses. A solid arrow is
-a `push`, thick replaces the stack, dashed is a `pop` drawn back to the screen
-that pushed it. The stadium node is `initial: true`, the subgraph is the guard's
-`_authArea`, and a dashed border means nothing pushes that screen — you arrive
-by path, deep link or a guard redirect.
-
-Run `frx flow --md` once to export all of it to `docs/flows/`; from then on
-`frx doctor` (and so this extension's Problems panel) fails when the docs fall
-behind the code, with a **regenerate docs/flows** quick-fix on the finding.
-Those exported files are ordinary markdown, so previewing them renders the same
-diagrams — and the links between them work.
-
-### Map — the structural picture
-
-**FRX: Map** (overlay, palette, the panel's title bar, or a row's button, which
-pins that row) opens a webview whose
-purpose is **orientation**: arriving in unfamiliar code and seeing how the app is
-put together. It is drawn from the session's `frx graph --json` — the read the
-tree and the pickers share — and an open Map redraws in place when that read
-changes: the page loads once, a new picture is drawn into it keeping its
-scroll, open lists, pin and folds, an unchanged one is not sent, and a hidden
-Map is drawn when it is shown again. When the workspace's project changes, an
-open Map follows the new session.
-
-```mermaid
-flowchart LR
-    subgraph screens["Screens &amp; actors"]
-        direction TB
-        persistor["AppPersistor<br>persistor"]
-        pLogIn["logIn<br>/login"]
-        subgraph pHome["home &nbsp;/home"]
-            direction TB
-            cBar["StatusBarConnector<br>consumer"]
-        end
-    end
-
-    subgraph state["State"]
-        direction TB
-        sLogIn["logIn<br>LogInState<br>▸ 3 actions · 3 selectors"]
-        sSession["session<br>SessionState<br>▸ 1 action · 2 selectors"]
-    end
-
-    persistor ---|"restores · reads"| sLogIn
-    pLogIn ---|"dispatches · reads"| sLogIn
-    pLogIn ---|"reads"| sSession
-    pLogIn ---|"navigates"| pHome
-    cBar ---|"reads"| sSession
-```
-
-The shape, not the rendering: the webview draws its own SVG — this diagram stands
-in for it here, and the properties below are what that renderer adds. Beside the
-picture sits a pane that says in words what the focused row's lines mean:
+**FRX: Map** (overlay, palette, the panel's title bar, or the button on a slice or a
+screen, which opens it on that row) answers the questions asked in unfamiliar code:
+who changes this, who reads it, where does this screen lead. It has three tabs, all
+standing on the same row; **Navigation map** and **Flow** in the palette, the
+overlay and the panel open it on the other two.
 
 ```text
-logIn                        page · connectors/log_in_page_connector.dart
-CHANGES
-  logIn  onSubmit
-    LogInAction
-  session  onSubmit
-    SetTokenAction · ClearTokenAction
-READS
-  logIn
-    email
-  session
-BUILDS
-  StatusBarConnector
+[State] Navigation  Flow     Find a screen, slice, action or field          All  ↻
+← home › logIn                                 ── changes  ── reads  ╌╌ leads to, builds
+
+READS 2                     ┌ logIn ───────────────── ↗ ┐        CHANGES 2
+ login                      │ screen · /login           │         login
+ slice · email, password ───│ DISPATCHES 4              │═══════  slice · setEmail, logInWithEmail
+ theme                      │  ⚡ setEmail        login  │         theme
+ slice · mode            ───│  ⚡ logInWithEmail  login  │═══════  slice · setThemeMode
+REACHED FROM 1              │ READS 3                   │        LEADS TO 1
+ registration            ╌╌╌│  ƒ email           login  │╌╌╌╌╌╌╌  forgotPassword
+
+logIn: reads login and theme; changes login and theme; leads to forgotPassword   Open source
 ```
 
-One entry per row across, and under it the actions and selectors the fold hid —
-each opening its own file; a trigger they all share is said once beside the row.
+#### State
 
-The panel also carries what the graph could not resolve, grouped by the reason:
+One slice, screen, connector or service in the middle; on its left what reaches it
+or what it reads, on its right what it changes and where it leads. **Click a
+neighbour to stand on it**, `←` or the trail to come back. Point at anything and
+the line along the bottom says what it does, in words; each name in it is a link,
+and **Open source** opens the file.
 
-```text
-⚠ 2 unresolved edge(s)
-dispatched, but no imported `*_action.dart` declares it
-  dispatch-target  SomeFactory()      business/lib/redux/log_in/actions/log_in_action.dart
-  dispatch-target  other.action()     business/lib/redux/log_in/actions/log_in_action.dart
-```
+- **The colour is what a relation does to state**: a change is drawn in the
+  theme's accent, a read is neutral, and what does neither — a hop, a connector
+  built — is dashed.
+- **An action or a selector in the middle is a filter**: point at one and only the
+  neighbours it reaches stay lit; click it and they stay so.
+- **Long lists are cut at eight**, with *Show all 57* under them.
+- **Find** goes to any screen, slice, action or field by a part of its name:
+  `Ctrl+F` or `/`, arrows, Enter.
 
-**Two rows are joined by one line, however many relations run between them.** A
-page that both dispatches into a substate and reads it is two relations with the
-same two endpoints; drawn separately they lie exactly on top of each other —
-indistinguishable anywhere, and doubling every crossing they take part in.
-Direction folds in too: the picture draws no arrowheads, so two pages that
-navigate to each other are one stroke. Hovering the line names every relation it
-carries, and the ones running the other way are marked.
+**All** is the whole app at once: screens and what they build on the left, slices on
+the right, a line for each pair that relates. Hovering a row dims what it does not
+touch; clicking it stands on it. A row that builds others holds them indented, and
+folds. The rows are ordered by their edges rather than by name, which is what keeps
+the lines apart (`src/layout.ts` has the reasons). Under it stands **what the graph
+could not resolve**, grouped by the reason: a picture reads as exhaustive, so it
+owes the reader a statement of where it is not.
 
-**A line's colour is what it does to state.** A line that changes it —
-`dispatches`, `writes`, `restores` — is drawn in the theme's accent; a line that
-only reads it is neutral. The first question on arriving anywhere is "who can
-change this", and it used to take a hover per line to answer. A pair related both
-ways is a changing line. Navigation stays dashed; the line a second builder keeps
-is dotted. Every row carries its kind as a coloured edge in the same palette —
-page, connector, service, persistor, substate — so the mixed column sorts itself
-without reading the subtitles.
+#### Navigation
 
-**Clicking a row pins it, and the pane says what its lines mean.** Hover
-focuses; click holds the focus after the pointer leaves, so the picture can be
-scrolled with one row's relations lit and the pane read at leisure; Esc lets go.
-The pane lists the row's relations grouped by what they do and which way they
-run — *Changed by* heads a substate, *Changes* an actor — each naming the row
-across, the action or selector the fold hid, and what triggers it; every entry
-opens the thing it names. The picture gives the shape; the pane gives the
-specifics a line cannot carry. On a panel too narrow for both it becomes a sheet
-along the bottom, shown only while something is focused.
+Every screen the router registers and the hops between them, in columns, each one hop
+further than the one before; dashed goes back. Hops are read from the `GoAction`
+dispatches in each connector *and* in the reducers those connectors reach, so one
+buried in an action shows up too. Screens nothing joins stand apart: they are
+reached by the guard, a link from outside, or a way frx does not follow.
 
-**What a row builds folds, like what a substate owns.** `▸ 10 regions` on a
-screen hides its regions and lands their lines on it — the same fold that puts
-an action's edges on its substate — so a console app of one page and twenty-six
-connectors is one screen of overview and unfolds into the detail. A row with more
-than three regions starts folded; the choice is remembered across a refresh, and
-so is the pin.
+#### Flow
 
-**Two relations never leave a row from the same point.** Each is given a slot
-along the row's edge, ordered by the row it reaches so a row's fan does not cross
-itself, and relations across the middle are drawn as curves rather than chords —
-two that leave a few pixels apart and land far apart then stay apart the whole
-way instead of converging into one stroke at each end.
+What a user can do on one page and what each of those does: the actions it
+dispatches, how they run, the fields they write, the condition a step stands under,
+the screen it opens. A page built of connectors has a section for each. The **Flow**
+lens above a page connector opens this.
 
-**A relation inside a column runs in the margin, not across the picture.** A page
-navigating to another page, or a substate read by another substate, joins two rows
-on the *same* side. Drawn straight it would leave one row's right edge and enter
-its neighbour's left edge, looping across the whole canvas and crossing everything
-between; instead it arcs out into that column's own margin and back, bulging wider
-the further it reaches — up to the width of the margin, past which the arcs share
-it. Those
-relations also get a say in the order, so a page that only navigates sits beside
-the page it navigates to instead of sinking to the bottom.
+**Open as a diagram**, under both, is the drawing `frx flow` makes — a sequence
+diagram, or the navigation graph — in VS Code's own markdown preview. That is why
+`engines.vscode` starts at 1.121, the first to draw mermaid there; the extension
+ships no renderer. Run `frx flow --md` once to export them all to `docs/flows/`;
+from then on `frx doctor` (and so the Problems panel) says when they fall behind the
+code, with a **regenerate docs/flows** quick-fix on the finding.
 
-**Composition is nesting, not wires.** A screen is built out of connectors, and
-those out of more; the graph carries that as `builds` edges. Drawn as lines they
-are a rope down the left margin — on a real console app, one page, twenty-six
-connectors and twenty-five such lines — and the relation a reader can follow
-least is the one that says how the screen is put together. So a row sits
-**indented under the row that builds it**, however deep, and no line is drawn
-for it. A row two things build sits under the first by name and keeps a line to
-the other. What remains a wire is what a row does to state, and to rows it does
-not build.
+#### Long names
 
-**The rows are ordered by their edges, not by name.** The number of crossings in a
-two-column drawing is decided entirely by the order of the two columns, so the
-columns are arranged to reduce it — each row placed near the mean position of the
-rows it connects to, swept back and forth until it settles, from a number of
-starting orders. Alphabetical order has nothing to do with the edges: on this
-repository it left **44** crossings where **2** was available, over the same
-nineteen rows and twenty lines. The arrangement is a function of the graph
-alone, so re-opening the picture or refreshing it after an unrelated edit does not
-rearrange it. A row nothing connects to has no place to be near, so it sinks to
-the bottom of its column rather than splitting the connected ones apart. Nesting
-is a constraint on the order: a built row only moves among its siblings, and a
-screen is placed by the mean of everything under it, so it and its regions move
-as one block.
+A name is never cut on the Map. A card wraps it at the humps of its camelCase, as many
+lines as it takes, and a relation's list of actions becomes *46 actions* when naming
+them would not fit. Below about 680 px the three columns stand one under another.
 
-**The shorter column is placed level with what it relates to.** Thirty-four rows
-facing nine put every line on a long diagonal into a short stack, bundled beside
-the taller column; the order was right and the heights were not. Each row of the
-shorter column is set at the mean height of the rows across from it, kept in
-order and apart, so a line runs level to the row it names — a hub substate sits
-in the middle of the screen that reads it. The taller column stays a plain list,
-which is what the page scrolls by. Which column that is holds across a click:
-expanding a row of the placed column makes it the taller one by a few lines,
-and handing the placement across on that would move every row on the page for
-a click on one — so the placed column keeps the placement until the other is
-shorter by half, and a refresh remembers the choice with the folds.
+#### What it is drawn from
 
-**A column is as wide as its widest row, and no narrower.** Measured from the
-content by the layout engine, with every fold open and every list of actions
-and selectors shown — the longest name at its own indent, since a row three
-levels deep has lost 72px before it starts, and a name that starts folded still
-counts — so a name never breaks across two lines or runs out of its box, and a
-narrow panel gives up margin and gap before it gives up a column. Past that the
-page scrolls sideways rather than squeezing a count onto two lines.
-
-**Legibility comes from a skeleton, not from filtering.** Substates and pages are
-always visible and form the shape of "how it is built"; **actions and selectors
-collapse into counts on their owner** and expand on demand. The count of substates
-and pages grows slowly as an app grows while the count of actions and selectors
-grows fast, and that asymmetry is what keeps the view readable at ten times this
-template's size — where an overview matters most and drawing everything degenerates
-into a hairball. Four dispatches from one page into one substate are **one** line.
-
-**Hovering a row dims everything it is not attached to.** The cheapest large win
-in legibility, and the one that changes nothing about what the picture contains:
-the crossings that remain stop mattering when a reader can isolate one row's
-relations instead of following a line through the ones that cross it. Attached
-means *directly* — the rows this one relates to and the wires between them, as
-drawn, so a folded row is attached to whatever its regions' lines now reach; the
-transitive reach is what `frx graph --focus X -d inbound` is for. Lines that
-change state are drawn over lines that only read it, so the answer to "who
-changes this" is never under a grey line where the bundle is dense.
-
-**Every node opens its source** — a substate its state file, a page its connector,
-a selector the exact getter (every selector in the app shares one file, so the
-file alone answers "which file" and not "which one"). **↻ Refresh** re-reads
-the session's graph, so the tree catches up too.
-
-**Unresolved edges are shown.** A diagram reads as exhaustive, so it owes the
-reader a statement of where its own edges are incomplete — the argument the CLI
-already makes for naming unresolved edges, applying harder to a picture than to a
-list.
+The session's `frx graph --json` — the read the tree and the pickers share. An open
+Map redraws in place when that read changes, keeping where it stands, its scroll and
+its folds; an unchanged one is not sent, and a hidden Map is drawn when it is shown
+again. When the workspace's project changes, an open Map follows the new session.
 
 #### The rule: which surface does a feature belong to?
 
@@ -725,8 +568,8 @@ On the monorepo's conventional files (always on — see [Settings](#settings)):
 - `redux/<sub>/models/<sub>_state.dart` — **⚡ Add action…** and **➕ Add
   field…** above the state class, pre-filled with that substate.
 - `app/lib/connectors/<x>_page_connector.dart` — **Open page** jump (shown only
-  when the counterpart file exists) and **Flow**, which opens that page's
-  sequence diagram.
+  when the counterpart file exists) and **Flow**, which opens the
+  [Map](#flow) on what that page's callbacks do.
 - `app/lib/connectors/<x>_connector.dart` — **Open widget** jump to the `ui`
   file the connector wraps. No Flow: `frx flow` walks a page.
 - `ui/lib/pages/<x>_page.dart` — **Open connector** jump (same condition).
@@ -1144,14 +987,17 @@ tools/vscode/
 │   │   ├── html.ts         #   the webview's HTML and the order its scripts load in (pure)
 │   │   └── panel.ts        #   the panel: opened, kept drawn, answered
 │   ├── page/               # the Map's page — the one code here that runs in a browser
-│   │   ├── state.ts        #   what the page's scripts share
-│   │   ├── rows.ts         #   the two columns
-│   │   ├── wires.ts        #   the lines between them
-│   │   ├── pane.ts         #   the focused row in words, and the gaps
-│   │   ├── map.ts          #   entry: draws, redraws → media/map/ (tsconfig.page.json)
+│   │   ├── state.ts        #   what the page's scripts share, and how a name is drawn
+│   │   ├── relations.ts    #   what a row touches, in groups and in sentences
+│   │   ├── rows.ts         #   All: the two columns      wires.ts  # the lines between
+│   │   ├── board.ts        #   All: hover, folds, and what could not be resolved
+│   │   ├── card.ts         #   State: one row and its neighbours
+│   │   ├── routes.ts       #   Navigation                flow.ts   # Flow
+│   │   ├── find.ts         #   the search
+│   │   ├── map.ts          #   entry: where it stands, draws → media/map/ (tsconfig.page.json)
 │   │   ├── picture.d.ts    #   the picture's shape, read by src/map/ and the page alike
 │   │   └── webview.d.ts    #   acquireVsCodeApi, as the page sees it
-│   ├── flow_view.ts        # FRX Flow: diagram → markdown → the built-in preview
+│   ├── flow_view.ts        # a flow or the hops as a diagram, in the built-in preview
 │   ├── plan_view.ts        # a rename/removal plan, shown and answered
 │   ├── plan_markdown.ts    # the plan as a markdown document, and as a summary
 │   ├── scratch.ts          # where the previewed documents are written
@@ -1181,8 +1027,8 @@ so no `build_runner` runs), the tree and code-lens item building, `cursor`'s
 symbol→artifact mapping, the doctor quick-fixes, the overlay's rows, the
 `pickSubstate`/`pickArtifact`/`--dir` pickers, and a load-smoke over every module
 (catches a broken require path or circular-load break). The Map page itself runs
-under jsdom in `test/map_page.test.ts` — the wires a picture yields, the focus,
-the pane, the folds, the gaps, what a refresh remembers — because the text-only
+under jsdom in `test/map_page.test.ts` — the card and its neighbours, the search,
+the other two tabs, the wires and folds of All, what a refresh remembers — because the text-only
 tests over the compiled scripts let two regressions through that a DOM would have caught;
 jsdom lays nothing out, so the column placement stays a browser's to check. The
 page is TypeScript (`src/page/`), checked against the same `Picture`

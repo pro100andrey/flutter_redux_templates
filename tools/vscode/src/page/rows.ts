@@ -12,12 +12,10 @@ function nodeEl(n: PictureNode): HTMLElement {
   el.appendChild(head);
   const t = document.createElement('div');
   t.className = 't';
-  t.textContent = n.title;
-  if (n.file) t.addEventListener('click', () => open(n));
-  else t.style.cursor = 'default';
+  t.append(named(n.title));
   const s = document.createElement('div');
   s.className = 's';
-  s.textContent = n.subtitle;
+  s.append(named(n.subtitle === n.kind ? KIND_WORD[n.kind] ?? n.kind : n.subtitle));
   head.append(t, s);
 
   // Actions and selectors arrive as a count and expand on demand — the whole
@@ -31,9 +29,9 @@ function nodeEl(n: PictureNode): HTMLElement {
     list.hidden = !expanded.has(n.id);
     for (const o of n.owned) {
       const li = document.createElement('li');
-      li.textContent = o.title;
-      li.title = o.kind;
-      li.addEventListener('click', () => open(o));
+      li.append(named(o.title));
+      li.title = o.name ?? o.title;
+      li.dataset.id = o.id;
       list.appendChild(li);
     }
     const label = () =>
@@ -88,11 +86,6 @@ function nodeEl(n: PictureNode): HTMLElement {
 /** The two columns, by the id of the element that holds each. */
 type Column = 'actors' | 'state';
 
-/** The element with `id`, which the page's own HTML guarantees is there. */
-function byId(id: string): HTMLElement {
-  return document.getElementById(id)!;
-}
-
 function fill(id: Column, list: PictureNode[]): void {
   const rows = document.querySelector<HTMLElement>('#' + id + ' .rows')!;
   rows.replaceChildren();
@@ -107,7 +100,7 @@ function fill(id: Column, list: PictureNode[]): void {
 }
 
 /**
- * Size each column to its widest row, so nothing wraps and nothing spills.
+ * Size each column to its widest row, up to a limit past which names wrap.
  *
  * A fixed width was right for two flat columns of short names and wrong
  * for everything since: a name three levels deep has lost 72px to indents
@@ -116,9 +109,8 @@ function fill(id: Column, list: PictureNode[]): void {
  * content — the longest name at its own indent — so it is measured, once,
  * before the first draw. Expanding a row changes heights, not this.
  *
- * The layout engine does the measuring: with every line kept to one line,
- * a column at `max-content` is exactly as wide as its widest line at its
- * own indent, folds and lists included. Measured with every row unfolded
+ * The layout engine does the measuring: a column at `max-content` is exactly
+ * as wide as its widest line at its own indent, folds and lists included. Measured with every row unfolded
  * and every list of actions and selectors shown, so neither a fold nor an
  * expand changes the width — a hidden name has no width, and a column
  * sized without the lists held its heads and spilled an action name past
@@ -135,9 +127,10 @@ function fit(): void {
   for (const col of cols) col.style.width = 'max-content';
   const widths = cols.map((col) => col.getBoundingClientRect().width);
   cols.forEach((col, i) => {
-    // A little air after the longest line; bounded so one absurd name
-    // cannot take the panel, and so an empty column still looks like one.
-    col.style.width = Math.min(480, Math.max(160, Math.ceil(widths[i]) + 6)) + 'px';
+    // A little air after the longest line; bounded so one very long name wraps
+    // where its words meet (see named()) rather than push the other column off
+    // the panel, and so an empty column still looks like one.
+    col.style.width = Math.min(340, Math.max(160, Math.ceil(widths[i]) + 6)) + 'px';
   });
   for (const ul of wasHidden) ul.hidden = true;
   for (const el of wasFolded) el.classList.add('folded');

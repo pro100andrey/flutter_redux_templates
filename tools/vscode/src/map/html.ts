@@ -22,7 +22,18 @@ export function unreadableHtml(): string {
  * The page's scripts under `media/map/`, in the order they load: they share one
  * global scope, and the last one draws.
  */
-export const PAGE_SCRIPTS = ['state.js', 'rows.js', 'wires.js', 'pane.js', 'map.js'];
+export const PAGE_SCRIPTS = [
+  'state.js',
+  'relations.js',
+  'rows.js',
+  'wires.js',
+  'board.js',
+  'card.js',
+  'routes.js',
+  'flow.js',
+  'find.js',
+  'map.js',
+];
 
 /** The URIs the page loads its stylesheet and scripts from, as the webview sees them. */
 export interface PageAssets {
@@ -45,8 +56,9 @@ export function drawable(data: Picture): Drawable {
 }
 
 /**
- * Build the webview HTML: two columns of nodes with the relations drawn between,
- * and a pane beside them that says in words what the focused row's lines mean.
+ * Build the webview HTML: a bar with the three views and the search, the way
+ * here, one section per view, and a line at the foot that says in words what the
+ * pointer is on.
  *
  * The page's stylesheet and scripts are files under `media/map/`, loaded by URI;
  * this builds the skeleton they attach to and hands them the picture as a JSON
@@ -62,7 +74,7 @@ export function buildHtml(
   const json = JSON.stringify(drawable(data)).replace(/</g, '\\u003c');
 
   return `<!DOCTYPE html>
-<html>
+<html lang="en">
 <head>
 <meta charset="utf-8" />
 <meta http-equiv="Content-Security-Policy"
@@ -70,25 +82,39 @@ export function buildHtml(
 <link rel="stylesheet" href="${assets.css}" />
 </head>
 <body>
-  <div class="toolbar">
-    <button id="refresh">↻ Refresh</button>
-    <span class="legend">
-      <span><span class="line changes"></span>changes state</span>
-      <span><span class="line"></span>reads it</span>
-      <span><span class="line navigates"></span>navigates</span>
-      <span><span class="line builds"></span>also built by</span>
-      <span>indented = built by</span>
-    </span>
-  </div>
-  <div id="wrap">
-    <div id="board">
-      <div class="col" id="actors"><h2>Screens &amp; actors</h2><div class="rows"></div></div>
-      <div class="col" id="state"><h2>State</h2><div class="rows"></div></div>
-      <svg id="wires"></svg>
+  <header>
+    <div class="tabs" role="tablist">
+      <button role="tab" data-tab="state">State</button>
+      <button role="tab" data-tab="navigation">Navigation</button>
+      <button role="tab" data-tab="flow">Flow</button>
     </div>
-    <div id="pane" class="idle"></div>
-  </div>
-  <div id="gaps"></div>
+    <div class="find">
+      <input id="find" type="text" role="combobox" aria-expanded="false" aria-controls="found"
+        placeholder="Find a screen, slice, action or field" spellcheck="false" />
+      <ul id="found" role="listbox" hidden></ul>
+    </div>
+    <button id="all" class="quiet" title="Every row at once">All</button>
+    <button id="refresh" class="quiet" title="Read the app again" aria-label="Refresh">↻</button>
+  </header>
+  <nav>
+    <button id="back" class="quiet" title="Back (Alt+Left)" aria-label="Back">←</button>
+    <ol id="trail"></ol>
+    <span class="legend" id="legend"></span>
+  </nav>
+  <main>
+    <section id="card"></section>
+    <section id="every">
+      <div id="board">
+        <div class="col" id="actors"><h2>Screens &amp; actors</h2><div class="rows"></div></div>
+        <div class="col" id="state"><h2>State</h2><div class="rows"></div></div>
+        <svg id="wires"></svg>
+      </div>
+      <div id="gaps"></div>
+    </section>
+    <section id="navigation"></section>
+    <section id="flow"></section>
+  </main>
+  <footer><p id="says" aria-live="polite"></p><button id="source" class="link" hidden>Open source</button></footer>
   <script type="application/json" id="picture" nonce="${nonce}">${json}</script>
   ${assets.js.map((src) => `<script nonce="${nonce}" src="${src}"></script>`).join('\n  ')}
 </body>

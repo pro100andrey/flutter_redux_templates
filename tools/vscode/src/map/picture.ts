@@ -2,7 +2,7 @@
 // columns, the lines between them and the gaps. Pure, so it is tested without a
 // panel.
 import type { NodeKind } from '../generated/contract';
-import { OWNED_KINDS, actionLabel, ownedBySubstate } from '../graph_model';
+import { OWNED_KINDS, actionLabel, getterOf, ownedBySubstate, shortAction } from '../graph_model';
 import { nesting, orderColumns } from '../layout';
 // The picture's types live in `page/picture.d.ts`, which the page script reads
 // too: one contract, checked on both sides of the webview boundary.
@@ -42,6 +42,7 @@ export function picture(graph: AppGraph, root = ''): Picture {
       state.push({
         ...leaf(n, n.type ?? ''),
         owned: (owned.get(n.name) ?? []).map((c) => leaf(c, c.kind)),
+        ...(n.fields?.length ? { fields: n.fields } : {}),
       });
     } else if (ACTOR_KINDS.has(n.kind)) {
       actors.push(leaf(n, n.kind === 'page' ? (n.path ?? 'page') : n.kind));
@@ -68,10 +69,16 @@ export function picture(graph: AppGraph, root = ''): Picture {
   // that threw on the page's first draw and took the hover, the refresh and
   // the gaps box with it. It is a gap, and goes where the gaps go.
   const dangling: Picture['gaps'] = [];
+  const inside: Relation[] = [];
   for (const e of graph.edges) {
     const from = drawnAs(e.from);
     const to = drawnAs(e.to);
-    if (!from || !to || from === to) continue;
+    if (!from || !to) continue;
+    const relation: Relation = { kind: e.kind, via: e.via ?? '', from: e.from, to: e.to };
+    if (from === to) {
+      inside.push(relation);
+      continue;
+    }
     const missing = [from, to].find((id) => !inState.has(id) && !inActors.has(id));
     if (missing) {
       dangling.push({
@@ -98,27 +105,15 @@ export function picture(graph: AppGraph, root = ''): Picture {
       };
       edges.set(key, line);
     }
-    // The end the fold moved, if either: an edge into an action or a selector
-    // is drawn to the substate, and the pane says which one it was. The target
-    // first, when both moved — an action that dispatches another substate's
-    // action is a line between two substates, and what it names is the action
-    // dispatched, not the one dispatching.
-    const folded = e.to !== to ? e.to : e.from !== from ? e.from : undefined;
-    const relation: Relation = {
-      kind: e.kind,
-      via: e.via ?? '',
-      reversed: line.from !== from,
-      ...(folded ? { through: folded } : {}),
-    };
     // Two callbacks that dispatch the same action the same way, by the same
     // trigger, are one relation — but two different triggers are two, and so
-    // are two different actions behind one trigger; the pane names each.
+    // are two different actions behind one trigger; the page names each.
     const said = line.relations.some(
       (r) =>
         r.kind === relation.kind &&
         r.via === relation.via &&
-        r.reversed === relation.reversed &&
-        r.through === relation.through,
+        r.from === relation.from &&
+        r.to === relation.to,
     );
     if (!said) line.relations.push(relation);
   }
@@ -146,6 +141,7 @@ export function picture(graph: AppGraph, root = ''): Picture {
     actors: nested(inOrder(actors, ordering.actors), under),
     state: inOrder(state, ordering.state),
     edges: drawn,
+    inside,
     gaps: [
       ...graph.unresolved.map((u) => ({
         what: [u.kind, u.expr].filter(Boolean).join('  '),
@@ -257,23 +253,22 @@ function sideOf(
 }
 
 /**
- * A graph node as a drawable leaf. A selector sheds its `Select…` qualifier;
- * an action keeps whatever its id carries past the substate — a private step
- * is `InstallSkillsAction._AgentWorking`, because two files in one substate
- * can each declare an `_AgentWorking`, and two rows titled alike read as one
- * artifact drawn twice.
+ * A graph node as a drawable leaf, called what the panel calls it: a selector
+ * sheds its `Select…` qualifier and an action its suffix. An action keeps
+ * whatever its id carries past the substate — a private step is
+ * `installSkills._AgentWorking`, because two files in one substate can each
+ * declare an `_AgentWorking`, and two rows titled alike read as one artifact
+ * drawn twice.
  */
 function leaf(n: GraphNode, subtitle: string): PictureNode {
   const title =
-    n.kind === 'selector'
-      ? (n.name.split('.').pop() ?? n.name)
-      : n.kind === 'action'
-        ? actionLabel(n)
-        : n.name;
+    n.kind === 'selector' ? getterOf(n) : n.kind === 'action' ? shortAction(actionLabel(n)) : n.name;
   return {
     id: n.id,
     kind: n.kind,
     title,
+    ...(title === n.name ? {} : { name: n.name }),
+    ...(n.route ? { route: n.route } : {}),
     subtitle,
     file: n.file ?? null,
     line: n.line,

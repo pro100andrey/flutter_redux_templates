@@ -169,7 +169,7 @@
       },
       {
         "command": "frx.flow",
-        "title": "Flow…",
+        "title": "Flow",
         "category": "FRX",
         "icon": "$(git-merge)"
       },
@@ -526,16 +526,6 @@
           "command": "frx.planDiscard",
           "when": "frx.planTabActive",
           "group": "navigation@2"
-        },
-        {
-          "command": "frx.routes",
-          "when": "(activeWebviewPanelId == 'markdown.preview' || activeCustomEditorId == 'vscode.markdown.preview.editor') && frx.isMonorepo && !frx.planTabActive",
-          "group": "navigation@3"
-        },
-        {
-          "command": "frx.flow",
-          "when": "(activeWebviewPanelId == 'markdown.preview' || activeCustomEditorId == 'vscode.markdown.preview.editor') && frx.isMonorepo && !frx.planTabActive",
-          "group": "navigation@4"
         }
       ]
     },

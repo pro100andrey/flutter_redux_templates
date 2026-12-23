@@ -37,10 +37,24 @@ changes are marked as such.
   runs, and whether a change generates code; the number of problems is on the
   icon. Rename and remove moved to the right button. *(Extension)*
 
-- **A row of the panel opens the Map on itself.** Its button pins the slice or
-  the screen and scrolls to it. *(Extension)*
+- **A row of the panel opens the Map on itself,** standing on that slice or
+  screen. *(Extension)*
+
+- **The Map finds things.** A search over screens, slices, actions and fields:
+  `Ctrl+F` or `/` in it. *(Extension)*
 
 ### Changed
+
+- **The Map shows one thing and what it touches.** It opened on every line in the
+  app at once. Now one slice or screen is in the middle, what reads or reaches it
+  on the left, what it changes or opens on the right, and a click on a neighbour
+  goes there. The whole app is behind **All**. Names wrap and are never cut.
+  *(Extension)*
+
+- **The navigation map and Flow are tabs of the Map.** They were diagrams in a
+  markdown preview, small and with nothing to click; **Open as a diagram** still
+  draws them there. Their buttons on every markdown preview are gone.
+  *(Extension)*
 
 - **Adding an action is one window.** Its name and Enter: the kind used last is
   first, the slice is the one whose row, lens or open file it was asked from, and

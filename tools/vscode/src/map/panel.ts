@@ -8,21 +8,19 @@
 // services, the persistor, consumer connectors and every edge between them, and
 // that data had no visual form at all.
 //
-// **Legibility comes from a skeleton, not from filtering.** Substates and pages
-// are always visible and form the shape of "how it is built"; actions and
-// selectors collapse into counts on their owner and expand on demand. The count
-// of substates and pages grows slowly as an app grows while the count of actions
-// and selectors grows fast, and that asymmetry is what keeps the view readable at
-// ten times this template's size — where an overview matters most and drawing
-// everything degenerates into a hairball.
+// **It stands on one row.** What a reader asks is about one thing — who changes
+// this, who reads it, where does it lead — and a picture of every line in the app
+// answers it only after the eye has followed one line out of forty. So the page
+// opens on one slice or screen with what it touches on either side, and a click on
+// a neighbour goes there. Where the screens lead and what can be done on one are
+// views of the same page, on the same row, read from the CLI when first opened.
 //
-// **Composition is nesting, not wires.** A screen is built out of connectors, and
-// those out of more: on a real console app that is one page, twenty-six
-// connectors and twenty-five `builds` edges — drawn as lines they were a rope
-// down the left margin, and the one relation the eye could follow least was the
-// one that says how the screen is put together. A built row now sits indented
-// under its builder, and the line is gone. What remains a wire is what a row does
-// to state, and to other rows it does not build.
+// **The whole app is still there, behind All,** and legible by a skeleton rather
+// than a filter: substates and pages are always visible, actions and selectors are
+// counts on their owner. The first grow slowly with an app and the second fast.
+// What a screen builds is nested under it instead of joined to it by a wire: on a
+// real console app that was one page and twenty-five such lines, a rope down the
+// left margin.
 //
 // **Two surfaces, one stated division:**
 //
@@ -43,11 +41,14 @@
 import * as vscode from 'vscode';
 
 import { selectionAt } from '../feedback';
+import { showDiagram } from '../flow_view';
 import * as frx from '../frx';
 import type { GraphStore } from '../graph_store';
 import * as project from '../project';
+import * as queries from '../queries';
 import type { AppGraph } from '../queries';
-import type { EditorMessage } from '../page/picture';
+import type { EditorMessage, PageMessage, Tab } from '../page/picture';
+import * as resolve from '../resolve';
 import { PAGE_SCRIPTS, buildHtml, drawable, unreadableHtml } from './html';
 import { picture } from './picture';
 
@@ -67,8 +68,14 @@ let source: { store: GraphStore; sub: vscode.Disposable } | null = null;
  */
 let page: { kind: 'empty' } | { kind: 'unreadable' } | { kind: 'picture'; json: string } = { kind: 'empty' };
 
-/** The row the Map was opened to show, until there is a picture to show it in. */
-let wanted: string | null = null;
+/** What the Map was opened to show: a row, one of its views, or both. */
+export interface MapTarget {
+  id?: string;
+  tab?: Tab;
+}
+
+/** What it was opened to show, until there is a picture to show it in. */
+let wanted: MapTarget | null = null;
 
 /**
  * Open (or reveal) the FRX Map on the session's graph, and keep it drawn.
@@ -78,22 +85,22 @@ let wanted: string | null = null;
  * after every change on disk, not only on the next open or ↻.
  *
  * @param store the live session's graph, or null when there is no session
- * @param id the row to pin and scroll to — a tree row's own node
+ * @param target where to stand and in which view; as the reader left it without
  */
 export async function showMap(
   context: vscode.ExtensionContext,
   store: GraphStore | null,
-  id?: string,
+  target?: MapTarget,
 ): Promise<void> {
   // Resolved for what it explains, and for nothing else: no project, or no frx
   // to read one with — with the Install and Settings buttons either way.
-  const target = await project.resolveTarget(context, store?.root ?? null);
-  if (!target || !store) return;
+  const ready = await project.resolveTarget(context, store?.root ?? null);
+  if (!ready || !store) return;
 
   const view = (panel ??= openPanel(context));
   follow(context, view, store);
   view.reveal();
-  wanted = id ?? null;
+  wanted = target ?? null;
   // What is known now is drawn now; a read still in flight draws itself when
   // it lands, through `follow`. A newest read that failed is read again here
   // (see `GraphStore.current`): fixing what broke it is often why the Map is
@@ -178,7 +185,7 @@ function draw(context: vscode.ExtensionContext, view: vscode.WebviewPanel, graph
   page = { kind: 'picture', json };
   // After the picture, which may be the first to hold the row. A page still
   // loading is handed its messages once it has.
-  if (wanted) post({ type: 'show', id: wanted });
+  if (wanted) post({ type: 'show', ...wanted });
   wanted = null;
 }
 
@@ -230,7 +237,7 @@ function openPanel(context: vscode.ExtensionContext): vscode.WebviewPanel {
     const latest = source?.store.latest;
     if (created.visible && latest !== undefined) draw(context, created, latest);
   });
-  created.webview.onDidReceiveMessage((m) => {
+  created.webview.onDidReceiveMessage((m: PageMessage) => {
     if (m?.type === 'open' && m.file) {
       vscode.commands.executeCommand(
         'vscode.open',
@@ -243,7 +250,33 @@ function openPanel(context: vscode.ExtensionContext): vscode.WebviewPanel {
       // preamble says the way every command does.
       if (!source) return void project.resolveTarget(context, null);
       void explain(created, source.store, source.store.refresh());
+    } else if (m?.type === 'routes' || m?.type === 'flow') {
+      void answer(context, created, m);
+    } else if (m?.type === 'diagram') {
+      void showDiagram(context, source?.store.root ?? null, m.page);
     }
   });
   return created;
+}
+
+/**
+ * Read what the page's *Navigation* or *Flow* view asked for, and hand it over.
+ *
+ * Not from the graph: `frx flow` knows the order things happen in, the condition
+ * each is under and how a hop is made, which the graph's edges do not carry. An
+ * answer for a project the panel no longer follows is dropped.
+ */
+async function answer(
+  context: vscode.ExtensionContext,
+  view: vscode.WebviewPanel,
+  asked: Extract<PageMessage, { type: 'routes' | 'flow' }>,
+): Promise<void> {
+  const store = source?.store;
+  if (!store) return;
+  const inv = await resolve.resolveFrx(context, store.root);
+  const said: EditorMessage =
+    asked.type === 'routes'
+      ? { type: 'routes', routes: inv && (await queries.routes(inv, store.root)) }
+      : { type: 'flow', page: asked.page, flow: inv && (await queries.flow(inv, asked.page, store.root)) };
+  if (panel === view && source?.store === store) void view.webview.postMessage(said);
 }

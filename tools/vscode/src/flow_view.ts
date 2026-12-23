@@ -1,65 +1,57 @@
-// The FRX Flow view: the app's behaviour as a mermaid diagram.
+// The Map's *Flow* and *Navigation* as mermaid diagrams: what the Map says in
+// lists, as the picture `frx flow` exports to `docs/flows` — to read whole, or to
+// copy into a document.
 //
-// Two views — a page's use cases as a `sequenceDiagram` (`frx flow <page>`) and
-// the whole app's screens as a `flowchart` (`frx flow --routes`). Both come out
-// of the source AST, so they always describe the code as written.
+// Two diagrams — a page's use cases as a `sequenceDiagram` (`frx flow <page>`)
+// and the whole app's screens as a `flowchart` (`frx flow --routes`). Both come
+// out of the source AST, so they always describe the code as written.
 //
 // Rendering is VSCode's, not ours: since 1.121 the built-in
-// `mermaid-markdown-features` renders mermaid in the markdown preview, so the
-// view writes a markdown document and hands it to `markdown.showPreview`. That
-// is why this extension vendors nothing — pan/zoom, "copy source" and "open in
-// editor" are the platform's, and mermaid is updated by VSCode rather than by
-// us. The `when: activeWebviewPanelId == 'markdown.preview'` menu entries in
-// package.json put the view-switching buttons in the preview's own toolbar.
+// `mermaid-markdown-features` renders mermaid in the markdown preview, so this
+// writes a markdown document and hands it to `markdown.showPreview`. That is why
+// this extension vendors nothing — pan/zoom, "copy source" and "open in editor"
+// are the platform's, and mermaid is updated by VSCode rather than by us.
 import * as vscode from 'vscode';
 
-import type { App } from './app';
 import * as frx from './frx';
-import * as paths from './paths';
 import * as project from './project';
 import * as queries from './queries';
 import { scratchDir } from './scratch';
-import * as ui from './ui';
 
 /**
- * The scratch document both views render into. One fixed name, so re-running
+ * The scratch document both diagrams render into. One fixed name, so re-running
  * replaces the document in place and the preview stays a single tab — the way
  * the singleton webview it replaced behaved.
  *
  * The markdown preview takes its tab title from the file name, and this file
- * holds either view. Naming it for one of them (`frx-flow`) put "Navigation
+ * holds either. Naming it for one of them (`frx-flow`) put "Navigation
  * map" under a tab labelled *flow*; the document's own heading is what says
- * which view you are looking at.
+ * which you are looking at.
  */
 const SCRATCH = 'frx-diagram.md';
 
 /**
- * Show the flow for [page]; prompts for one when omitted.
+ * Show [page]'s use cases, or every screen and the hops between them without one,
+ * as a mermaid diagram.
+ * @param root the project the Map is drawn from
  * @param page base name, e.g. `logIn`
  */
-export async function showFlow(app: App, page: string | undefined): Promise<void> {
-  const { context } = app;
-  const ready = await project.resolveTarget(context, paths.findWorkspaceRoot());
+export async function showDiagram(
+  context: vscode.ExtensionContext,
+  root: string | null,
+  page?: string,
+): Promise<void> {
+  const ready = await project.resolveTarget(context, root);
   if (!ready) return;
-
-  const target = page ?? (await ui.pickPage(await app.graph(ready), 'Flow — page', 'nothing to diagram'));
-  if (!target) return;
-
-  // The CLI's own document for the page, which draws a large page in pieces
-  // and adds the interaction table.
-  const doc = await queries.flowDoc(ready.inv, target, ready.targetDir);
-  if (doc === null) return _explain(`could not diagram "${target}"`);
-  await _preview(context, doc);
-}
-
-/** Show the app-wide navigation map: every route and the hops between them. */
-export async function showRoutes(context: vscode.ExtensionContext): Promise<void> {
-  const ready = await project.resolveTarget(context, paths.findWorkspaceRoot());
-  if (!ready) return;
-
+  if (page) {
+    // The CLI's own document for the page, which draws a large page in pieces
+    // and adds the interaction table.
+    const doc = await queries.flowDoc(ready.inv, page, ready.targetDir);
+    if (doc === null) return _explain(`could not diagram "${page}"`);
+    return _preview(context, doc);
+  }
   const diagram = await queries.routeMap(ready.inv, ready.targetDir);
   if (diagram === null) return _explain('could not read the navigation map');
-
   await _preview(context, buildMarkdown(diagram, 'Navigation map'));
 }
 

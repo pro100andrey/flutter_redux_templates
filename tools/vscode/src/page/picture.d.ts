@@ -14,13 +14,20 @@ export interface PictureNode {
   id: string;
   /** The graph's kind — `page`, `consumer`, `service`, `persistor`, `substate`, `action`, `selector`. */
   kind: NodeKind;
+  /** What it is called in the picture: an action and a selector by their short names. */
   title: string;
+  /** The name the source declares, when [title] is not it. */
+  name?: string;
   subtitle: string;
   file: string | null;
   line?: number;
   column?: number;
   /** What it owns, collapsed — shown as a count, expanded on demand. */
   owned: PictureNode[];
+  /** A screen's route type, which is how a flow names where a hop lands. */
+  route?: string;
+  /** A slice's own fields, in the order its class declares them. */
+  fields?: string[];
   /** What it builds — drawn nested under it, in place of a `builds` wire. */
   built: PictureNode[];
 }
@@ -28,20 +35,19 @@ export interface PictureNode {
 /** Which way an edge is routed. */
 export type Side = 'across' | 'left' | 'right';
 
-/** One relation between two nodes: what kind, what triggers it, which way it runs. */
+/** One relation, between the two things it is between: what kind, and what triggers it. */
 export interface Relation {
   kind: EdgeKind;
-  /** A view-model callback, a `copyWith` field list, a getter name — or ''. */
+  /** A view-model callback, a `slice.field`, a getter name — or ''. */
   via: string;
-  /** True when it runs against the direction the line is drawn in. */
-  reversed: boolean;
   /**
-   * The action or selector the relation actually ends on, when the fold moved
-   * the end to its substate — the id of a node in that substate's `owned`. The
-   * line does not need it; the pane does: "dispatches into logIn" is the shape,
-   * "dispatches LogInAction (onSubmit)" is what a reader came to find out.
+   * The ends as the graph has them, before the fold: an action or a selector,
+   * where the line is drawn to its slice. The line does not need them; what is
+   * said about it does: "changes logIn" is the shape, "dispatches logIn
+   * (onSubmit)" is what a reader came to find out.
    */
-  through?: string;
+  from: string;
+  to: string;
 }
 
 /**
@@ -91,6 +97,8 @@ export interface Picture {
   /** The state itself: the substates. */
   state: PictureNode[];
   edges: PictureEdge[];
+  /** What a row does to itself — an action writing its own slice. No line; words. */
+  inside: Relation[];
   gaps: PictureGap[];
   /** How many pairs of edges cross the middle, after ordering. */
   crossings: number;
@@ -103,20 +111,98 @@ export interface Picture {
  */
 export type Drawable = Omit<Picture, 'crossings'>;
 
+/** The page's three views of the same subject. */
+export type Tab = 'state' | 'navigation' | 'flow';
+
+/** Where the reader stands: a row, and one thing on its card when they chose one. */
+export interface Place {
+  row: string;
+  item?: string;
+}
+
 /** What the page remembers across a reload, through the webview's state. */
 export interface PageState {
+  tab?: Tab;
+  /** Whether *State* shows every row at once rather than one and its neighbours. */
+  all?: boolean;
+  /** The way here, oldest first; the last is where the reader stands. */
+  trail?: Place[];
   /** The rows whose regions are folded. */
   folded?: string[];
-  /** The pinned row, or null. */
-  pinned?: string | null;
   /** Which column the last draw placed — 0 actors, 1 state, -1 neither yet. */
   placed?: number;
+}
+
+/** One screen of `frx flow --routes --json`. */
+export interface RoutePage {
+  page: string;
+  path?: string;
+  initial?: boolean;
+  public?: boolean;
+}
+
+/** One hop between screens; without `to`, back to wherever the reader came from. */
+export interface RouteHop {
+  from: string;
+  to?: string;
+  method: string;
+  via?: string;
+  condition?: string;
+}
+
+/** What *Navigation* draws: `frx flow --routes --json`, as far as the page reads it. */
+export interface Routes {
+  pages: RoutePage[];
+  edges: RouteHop[];
+}
+
+/** One dispatch of a use case, or of an action. */
+export interface FlowStep {
+  kind: string;
+  target: string;
+  /** The entry of [Flow.actions] it is, when that is not [target]. */
+  action?: string;
+  route?: string;
+  awaited?: boolean;
+  condition?: string;
+  opaque?: boolean;
+}
+
+/** What one action does. */
+export interface FlowAction {
+  class: string;
+  mixins: string[];
+  isAsync: boolean;
+  writes?: string;
+  dispatches: FlowStep[];
+  throwsUserException: boolean;
+  file?: string;
+}
+
+/** What *Flow* draws: `frx flow <page> --json`, as far as the page reads it. */
+export interface Flow {
+  page: string;
+  useCases: { label: string; owner?: string; steps: FlowStep[] }[];
+  actions: Record<string, FlowAction>;
+  untraced?: { connectorClass: string; count: number }[];
 }
 
 /** What the page sends the editor. */
 export type PageMessage =
   | { type: 'open'; file: string; line?: number; column?: number }
-  | { type: 'refresh' };
+  | { type: 'refresh' }
+  /** Read the hops between screens, or one screen's use cases. */
+  | { type: 'routes' }
+  | { type: 'flow'; page: string }
+  /** The same as a mermaid diagram, in the editor's preview: a page's, or every screen's. */
+  | { type: 'diagram'; page?: string };
 
-/** What the editor sends the page: a newer picture, to draw in place, or a row to show. */
-export type EditorMessage = { type: 'picture'; picture: Drawable } | { type: 'show'; id: string };
+/** What the editor sends the page. */
+export type EditorMessage =
+  /** A newer picture, to draw in place. */
+  | { type: 'picture'; picture: Drawable }
+  /** Stand on a row, when one is named, in the view that is. */
+  | { type: 'show'; id?: string; tab?: Tab }
+  /** What was asked for; null when frx could not read it. */
+  | { type: 'routes'; routes: Routes | null }
+  | { type: 'flow'; page: string; flow: Flow | null };

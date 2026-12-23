@@ -18,8 +18,9 @@ import * as artifact from './src/commands/artifact';
 import * as create from './src/commands/create';
 import * as menu from './src/commands/menu';
 import * as scaffolders from './src/commands/scaffolders';
-import { showFlow, showRoutes } from './src/flow_view';
 import { followSession, showMap } from './src/map/panel';
+import type { MapTarget } from './src/map/panel';
+import * as naming from './src/naming';
 import * as paths from './src/paths';
 import * as plan from './src/plan_view';
 import * as queries from './src/queries';
@@ -54,6 +55,8 @@ export function activate(context: vscode.ExtensionContext): void {
     },
   };
 
+  const map = (target?: MapTarget) => showMap(context, sessions.current?.graph ?? null, target);
+
   context.subscriptions.push(
     vscode.commands.registerCommand('frx.addSubstate', (item?: FrxTreeItem) => create.addSubstate(app, item?.frxRoot)),
     vscode.commands.registerCommand('frx.addPage', (item?: FrxTreeItem) => create.addPage(app, item?.frxRoot)),
@@ -68,11 +71,12 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('frx.planShow', () => plan.showPending()),
     vscode.commands.registerCommand('frx.doctor', () => app.doctor?.run()),
     vscode.commands.registerCommand('frx.doctorFix', () => app.doctor?.fix()),
-    vscode.commands.registerCommand('frx.map', (item?: FrxTreeItem) =>
-      showMap(context, sessions.current?.graph ?? null, item?.frxId),
+    // One page with three views; each command opens it on its own.
+    vscode.commands.registerCommand('frx.map', (item?: FrxTreeItem) => map(item?.frxId ? { id: item.frxId, tab: 'state' } : undefined)),
+    vscode.commands.registerCommand('frx.flow', (arg?: { frxName?: string }) =>
+      map({ tab: 'flow', ...(arg?.frxName ? { id: `page:${naming.camelOf(arg.frxName)}` } : {}) }),
     ),
-    vscode.commands.registerCommand('frx.flow', (arg?: { frxName?: string }) => showFlow(app, arg?.frxName)),
-    vscode.commands.registerCommand('frx.routes', () => showRoutes(context)),
+    vscode.commands.registerCommand('frx.routes', () => map({ tab: 'navigation' })),
     vscode.commands.registerCommand('frx.menu', () => menu.showMenu(app)),
     vscode.commands.registerCommand('frx.add', () => menu.showAdd(app)),
     vscode.commands.registerCommand('frx.addTabs', () => create.addTabs(app)),

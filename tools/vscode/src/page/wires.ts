@@ -291,9 +291,8 @@ function draw(): void {
     // One relation per line, so a bundled line's tooltip reads as a list.
     title.textContent = line.edges
       .flatMap((e) => e.relations.map((r) =>
-        (r.reversed ? '← ' : '') + r.kind +
-        (r.through && nodes.has(r.through) ? ' ' + nodes.get(r.through)!.title : '') +
-        (r.via ? ' (' + r.via + ')' : '')))
+        [nodes.get(r.from)?.title, r.kind, nodes.get(r.to)?.title, r.via && '(' + r.via + ')']
+          .filter(Boolean).join(' ')))
       .join('\n');
     wire.appendChild(title);
     fragment.appendChild(wire);

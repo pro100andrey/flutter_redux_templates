@@ -224,8 +224,8 @@ by name in the Command Palette plus a status-bar **frx** action overlay, a
 `build_runner watch` toggle that survives reloads, an **FRX** panel (slices of
 state with their actions and fields, screens with where they lead, the project's
 health, click-to-open throughout), **F2** on a symbol renaming the whole artifact,
-a **Flow** sequence diagram and **Navigation map** in the markdown preview, a
-**Map** webview of the whole wiring graph, and `frx doctor` findings mirrored into
+a **Map** that stands on one screen or slice and shows what it touches, where the
+app's screens lead and what each can do, and `frx doctor` findings mirrored into
 the Problems panel.
 
 Install it by searching **FRX** in the VSCode Marketplace. Cursor, Windsurf and
