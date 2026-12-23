@@ -574,10 +574,6 @@ List<Edit> removeDeclarations(String source, Iterable<AstNode> nodes) {
   return edits;
 }
 
-/// [removeDeclarations], of one.
-Edit removeDeclaration(String source, AstNode node) =>
-    _removeLines(source, node.offset, node.end);
-
 /// Removes what [from] to [to] covers with the rest of its lines, and one of
 /// the blank lines beside it.
 Edit _removeLines(String source, int from, int to) {

@@ -96,9 +96,6 @@ class AppStateSource extends FileSource {
   /// substate folder.
   Directory get reduxDir => file.parent;
 
-  /// The monorepo root — `redux` → `lib` → `business` → root.
-  Directory get repoRoot => reduxDir.parent.parent.parent;
-
   /// Returns the substates currently composed into `AppState`, in source order.
   List<Substate> readSubstates() {
     final factory = _redirectingFactory(_appStateClass(unit));

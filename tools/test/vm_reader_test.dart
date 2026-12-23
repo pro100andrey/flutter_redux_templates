@@ -74,13 +74,11 @@ final class ExerciseCardVm extends Equatable {
     expect(field(vm, 'title').defaultValue, isNull);
   });
 
-  test('nullability and element type are derived from the written type', () {
+  test('nullability is derived from the written type', () {
     final vm = read(card, 'ExerciseCardVm');
     expect(field(vm, 'badge').nullable, isTrue);
     expect(field(vm, 'badge').bareType, 'String');
     expect(field(vm, 'title').nullable, isFalse);
-    expect(field(vm, 'muscles').elementType, 'String');
-    expect(field(vm, 'title').elementType, isNull);
   });
 
   test('a static field is not a constructor parameter', () {

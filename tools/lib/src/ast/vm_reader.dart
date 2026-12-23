@@ -68,11 +68,6 @@ class VmField {
 
   /// The type with any trailing `?` removed — what a value table keys on.
   String get bareType => nullable ? type.substring(0, type.length - 1) : type;
-
-  /// The element type of a `List<T>` / `Iterable<T>`, or null.
-  String? get elementType => _elementOf.firstMatch(bareType)?.group(1);
-
-  static final _elementOf = RegExp(r'^(?:List|Iterable)<(.+)>$');
 }
 
 /// A render model as read from source.
