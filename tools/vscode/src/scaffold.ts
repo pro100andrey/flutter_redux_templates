@@ -25,9 +25,10 @@ import * as vscode from 'vscode';
 
 import type { App } from './app';
 import * as config from './config';
-import { fail, warnWithOutput } from './feedback';
+import { fail, open, warnWithOutput } from './feedback';
 import * as frx from './frx';
 import type { Invocation, RunResult } from './frx';
+import type { Target } from './project';
 import * as queries from './queries';
 import type { WritePlan } from './queries';
 import * as ui from './ui';
@@ -59,6 +60,42 @@ export interface Written {
    * which stay. `none`: not asked for, or not a command that builds.
    */
   build: 'generated' | 'watch' | 'failed' | 'none';
+}
+
+/** A "create & wire" command once its questions are answered — see [create]. */
+export interface Creation {
+  app: App;
+  target: Target;
+  /** The command and its arguments; `--root` is [create]'s to add. */
+  args: string[];
+  title: string;
+  /** The collision question, and what the progress says is being overwritten. */
+  overwrite?: { prompt: string; subject: string };
+  /** The filename suffix of the file to open afterwards. */
+  open?: string;
+  /** The closing sentence, `created substate "profile"`, when [sayDone] says it. */
+  did?: string;
+}
+
+/**
+ * [runScaffold] on the target's project, then what every creation ends with:
+ * the file to edit next, opened, and what was done, said.
+ */
+export async function create(c: Creation): Promise<Written | null> {
+  const { inv, targetDir } = c.target;
+  const written = await runScaffold({
+    app: c.app,
+    inv,
+    args: [...c.args, '--root', targetDir],
+    cwd: targetDir,
+    title: c.title,
+    overwritePrompt: c.overwrite?.prompt,
+    overwriteTitle: c.overwrite && `FRX: overwriting ${c.overwrite.subject}…`,
+  });
+  if (!written) return null;
+  if (c.open !== undefined) await open(queries.writtenFile(written.plan, c.open));
+  if (c.did !== undefined) sayDone(c.did, written);
+  return written;
 }
 
 /**

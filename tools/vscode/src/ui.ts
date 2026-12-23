@@ -218,6 +218,45 @@ export async function pickPage(
   return pick === undefined ? undefined : pick.label;
 }
 
+/** A quick pick among [items], as every step of a command asks one. */
+export function pickOne<T extends vscode.QuickPickItem>(
+  title: string,
+  placeHolder: string,
+  items: readonly T[],
+): Thenable<T | undefined> {
+  return vscode.window.showQuickPick<T>(items, { title: `FRX — ${title}`, placeHolder, ignoreFocusOut: true });
+}
+
+/** What a comma-separated list of names asks, and how it refuses one — see [askList]. */
+export interface ListPrompt {
+  title: string;
+  prompt: string;
+  placeHolder: string;
+  /** The fewest names accepted, and what to say for fewer. */
+  min: number;
+  tooFew: string;
+  /** What one name is called: `Invalid <noun> "x".` */
+  noun: string;
+}
+
+/** Prompt for comma-separated names. Returns them trimmed, or undefined if cancelled. */
+export async function askList(ask: ListPrompt): Promise<string[] | undefined> {
+  const split = (v: string): string[] => v.split(',').map((t) => t.trim()).filter(Boolean);
+  const raw = await vscode.window.showInputBox({
+    title: `FRX — ${ask.title}`,
+    prompt: ask.prompt,
+    placeHolder: ask.placeHolder,
+    ignoreFocusOut: true,
+    validateInput: (v) => {
+      const items = split(v);
+      if (items.length < ask.min) return ask.tooFew;
+      const bad = items.find((t) => nameError(t) !== undefined);
+      return bad ? `Invalid ${ask.noun} "${bad}".` : undefined;
+    },
+  });
+  return raw === undefined ? undefined : split(raw);
+}
+
 export async function confirmOverwrite(message: string): Promise<boolean> {
   const pick = await vscode.window.showWarningMessage(message, { modal: true }, 'Overwrite');
   return pick === 'Overwrite';

@@ -16,6 +16,7 @@ import type { App } from './src/app';
 import * as artifact from './src/commands/artifact';
 import * as create from './src/commands/create';
 import * as menu from './src/commands/menu';
+import * as scaffolders from './src/commands/scaffolders';
 import { showFlow, showRoutes } from './src/flow_view';
 import { followSession, showMap } from './src/map';
 import * as paths from './src/paths';
@@ -71,14 +72,14 @@ export function activate(context: vscode.ExtensionContext): void {
     vscode.commands.registerCommand('frx.routes', () => showRoutes(context)),
     vscode.commands.registerCommand('frx.menu', () => menu.showMenu(app)),
     vscode.commands.registerCommand('frx.addTabs', () => create.addTabs(app)),
-    vscode.commands.registerCommand('frx.addWidget', () => create.addSimple(app, 'widget')),
-    vscode.commands.registerCommand('frx.addConnector', () => create.addSimple(app, 'connector')),
-    vscode.commands.registerCommand('frx.addModel', () => create.addSimple(app, 'model')),
-    vscode.commands.registerCommand('frx.addEnum', () => create.addSimple(app, 'enum')),
-    vscode.commands.registerCommand('frx.addService', () => create.addSimple(app, 'service')),
-    vscode.commands.registerCommand('frx.addRetrofit', () => create.addSimple(app, 'retrofit')),
-    vscode.commands.registerCommand('frx.addThemeExtension', () => create.addSimple(app, 'themeExtension')),
-    vscode.commands.registerCommand('frx.addPackage', () => create.addPackage(app)),
+    vscode.commands.registerCommand('frx.addWidget', () => scaffolders.addSimple(app, 'widget')),
+    vscode.commands.registerCommand('frx.addConnector', () => scaffolders.addSimple(app, 'connector')),
+    vscode.commands.registerCommand('frx.addModel', () => scaffolders.addSimple(app, 'model')),
+    vscode.commands.registerCommand('frx.addEnum', () => scaffolders.addSimple(app, 'enum')),
+    vscode.commands.registerCommand('frx.addService', () => scaffolders.addSimple(app, 'service')),
+    vscode.commands.registerCommand('frx.addRetrofit', () => scaffolders.addSimple(app, 'retrofit')),
+    vscode.commands.registerCommand('frx.addThemeExtension', () => scaffolders.addSimple(app, 'themeExtension')),
+    vscode.commands.registerCommand('frx.addPackage', () => scaffolders.addPackage(app)),
     // The project-only commands, registered once and answered by whichever
     // session is live. Registered with the session they would be registered
     // again on every change of project, which throws for an id that exists.

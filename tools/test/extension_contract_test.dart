@@ -219,14 +219,14 @@ void main() {
     // or not a flag exposes it. `PACKAGES` is that enum, and this is the check
     // that the editor still reads it rather than listing three rows again.
     final create = File(
-      p.join(vscode.path, 'src', 'commands', 'create.ts'),
+      p.join(vscode.path, 'src', 'commands', 'scaffolders.ts'),
     ).readAsStringSync();
     for (final kind in PackageKind.values) {
       expect(
         RegExp("pkg:\\s*'${kind.dir}'").hasMatch(create),
         isFalse,
         reason:
-            'create.ts declares the "${kind.dir}" row itself. Map it out of '
+            'scaffolders.ts declares the "${kind.dir}" row itself. Map it out of '
             'PACKAGES, so a fourth package cannot be offered as three.',
       );
     }
