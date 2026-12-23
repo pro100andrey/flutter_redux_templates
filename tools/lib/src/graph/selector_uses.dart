@@ -31,17 +31,27 @@ import '../model/selector_shape.dart';
 /// [facades] are the names in the enclosing file that hold the facade itself —
 /// see [facadesIn]. A read through one of those has a segment in front of it
 /// that is neither a substate nor a view-model, and without them it is refused.
+///
+/// [hops] is [hopsIn] of [index], for a caller asking about many nodes.
 Set<String> selectorUsesIn(
   AstNode node,
   Map<String, String> index, {
   Set<String> facades = const {},
+  Set<String>? hops,
 }) {
-  final visitor = _SelectorUseVisitor(index, facades);
+  final visitor = _SelectorUseVisitor(index, facades, hops ?? hopsIn(index));
   node
     ..accept(_HopAliases(visitor))
     ..accept(visitor);
   return visitor.used;
 }
+
+/// The substate hops [index] reaches selectors through — `logIn` for
+/// `logIn.email`.
+Set<String> hopsIn(Map<String, String> index) => {
+  for (final key in index.keys)
+    if (key.contains('.')) key.substring(0, key.indexOf('.')),
+};
 
 /// The locals holding one substate's selectors — `final t = todos;` — so
 /// `t.filter` is judged as `todos.filter`.
@@ -170,7 +180,7 @@ Map<String, List<String>> _supertypesIn(CompilationUnit unit) {
 /// Finds selector reads by shape, so a mention in a comment or a string cannot
 /// be one.
 class _SelectorUseVisitor extends RecursiveAstVisitor<void> {
-  _SelectorUseVisitor(this.index, this.facades);
+  _SelectorUseVisitor(this.index, this.facades, this._hops);
 
   final Map<String, String> index;
 
@@ -181,12 +191,8 @@ class _SelectorUseVisitor extends RecursiveAstVisitor<void> {
 
   final used = <String>{};
 
-  /// The substate hops the index reaches selectors through — `logIn` for
-  /// `logIn.email`.
-  late final Set<String> _hops = {
-    for (final key in index.keys)
-      if (key.contains('.')) key.substring(0, key.indexOf('.')),
-  };
+  /// See [hopsIn].
+  final Set<String> _hops;
 
   /// Local → the hop it holds — see [_HopAliases].
   final _aliases = <String, String>{};
@@ -266,6 +272,10 @@ class _SelectorUseVisitor extends RecursiveAstVisitor<void> {
       // The receiver either heads the chain, or the facade is in front of it —
       // `…select.logIn.email`, `selectors.logIn.email`.
       if (i > 0 && !_isFacade(parts[i - 1])) {
+        continue;
+      }
+      // Asked first, so a chain that names no hop is not joined into a key.
+      if (!_hops.contains(parts[i])) {
         continue;
       }
       final id = index['${parts[i]}.${parts[i + 1]}'];

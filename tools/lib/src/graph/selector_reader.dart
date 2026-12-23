@@ -15,6 +15,7 @@ import '../model/selector_shape.dart';
 import '../model/substate_artifact.dart';
 import '../util/dart_names.dart';
 import 'graph_model.dart';
+import 'selector_uses.dart';
 import 'state_reads.dart';
 
 /// One getter on a `Select<Pascal>` extension type — or one method, which is
@@ -105,6 +106,10 @@ class SelectorCatalog {
         null => s.getter,
       }: s.id,
   };
+
+  /// The substate hops of [callSites] — and of [callSitesWithin], which adds
+  /// bare names only.
+  late final Set<String> hops = hopsIn(callSites);
 
   /// The call sites a body declared on [ownerType] can name: [callSites],
   /// plus the getters of [ownerType] itself by their bare name — `email`

@@ -625,8 +625,11 @@ class _GraphRead {
       final body = s.body;
       final uses = body == null
           ? <String>{}
-          : (selectorUsesIn(body, catalog.callSitesWithin(s.ownerType))
-              ..remove(id));
+          : (selectorUsesIn(
+              body,
+              catalog.callSitesWithin(s.ownerType),
+              hops: catalog.hops,
+            )..remove(id));
       for (final target in uses) {
         graph.addEdge(
           GraphEdge(from: id, to: target, kind: EdgeKind.uses, via: s.getter),
@@ -720,7 +723,12 @@ class _GraphRead {
       final facades = facadesIn(consumer.unit);
       _attribute(
         consumer,
-        (node) => selectorUsesIn(node, catalog.callSites, facades: facades),
+        (node) => selectorUsesIn(
+          node,
+          catalog.callSites,
+          facades: facades,
+          hops: catalog.hops,
+        ),
         (from, target) =>
             graph.addEdge(GraphEdge(from: from, to: target, kind: .uses)),
       );
