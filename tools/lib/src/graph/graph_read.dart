@@ -120,7 +120,10 @@ class Consumer {
   late final Set<String> calls = callNamesIn(unit);
 
   /// The files this one imports, by canonical path, for the files frx read.
-  late final Set<String> imports = _reader.importedFilesOf(unit, file.parent);
+  late final Set<String> imports = _reader.imports.importedFilesOf(
+    unit,
+    file.parent,
+  );
 }
 
 /// An action's node id, spelled where every id is: the index names the
