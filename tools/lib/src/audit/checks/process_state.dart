@@ -2,12 +2,14 @@ import '../../engine/watch_processes.dart';
 import '../../workspace/frx_workspace.dart';
 import '../finding.dart';
 
-/// `build_runner watch` processes whose parent died.
+/// `build_runner watch` processes whose parent died and whose output leads
+/// nowhere any more.
 ///
-/// They linger for hours regenerating nothing, and look identical to a
-/// healthy watch from the outside — the generated file simply stops keeping
-/// up. frx already refuses to build around a live watch, so an orphan would
-/// otherwise make it stand down for a process that will never do the work.
+/// They linger until the next change, stop there instead of building, and look
+/// identical to a healthy watch from the outside — the generated file simply
+/// stops keeping up. frx already refuses to build around a live watch, so an
+/// orphan would otherwise make it stand down for a process that will never do
+/// the work.
 ///
 /// **Neither remedy is a plain `kill`, and that is the point.**
 /// `build_runner watch` installs a handler for exactly one signal — `SIGINT`

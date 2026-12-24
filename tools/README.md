@@ -842,7 +842,7 @@ store's.
 | **Placement:** a selector outside the facade, an action file outside its substate's `actions/`, an `@RoutePage()` class outside the connectors package, a view-model field left out of the equality it declares | — |
 | `WaitingAction` placed before a mixin that ends the `after()` chain, an action overriding `before()`/`after()` without `super`, or a `WaitingAction` declaration that does not chain | — |
 | An async reducer returning a state on a path with no `await` before it, or reading `state` in the same expression as an `await` | — |
-| A `build_runner watch` that outlived the terminal or IDE that started it | — |
+| A `build_runner watch` that outlived the terminal or IDE it was printing to | — |
 
 The last one is left out of `--json`. Every other finding is a function of the
 file tree, which is why the editor re-audits on file events; one about a running
@@ -1321,7 +1321,13 @@ A watch whose terminal or IDE died is ignored for that purpose and reported by
 `doctor` instead: it regenerates nothing, so standing down for it would leave
 stale code behind a message saying it was handled.
 
-**How a dead one is told from a live one:** by asking whether the parent is still
+**An abandoned watch is not always a dead one.** What stops it is having nowhere
+to print: with a closed terminal, or a pipe nobody reads, it ends on the first
+change without building. One that prints to a file works on whoever its parent
+is, which is how an agent or `nohup` runs it, so that one is live: commands stand
+down for it and `doctor` has nothing to say.
+
+**How an abandoned one is recognised:** by asking whether the parent is still
 in the watch's session, not whether the parent is pid 1. A shell — or an IDE's
 spawned process — and everything it starts share a session, so a live watch's
 parent is in its session by construction, while a reaper is its own session

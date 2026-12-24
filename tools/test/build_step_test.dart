@@ -50,57 +50,73 @@ void main() {
     expect(buildRunnerWatchPid(), anyOf(isNull, isA<int>()));
   });
 
-  test('an orphaned watch is not mistaken for a live one', () async {
-    // A decoy whose command line matches the scan, started so that its parent
-    // shell exits immediately — the shape a watch takes once its terminal or
-    // IDE dies, and the case that made the first cut of this guard skip builds
-    // nobody was going to run.
-    //
-    // It orphans a *real* process rather than stubbing the answer, which is
-    // what makes it worth running: the first cut split on `ppid <= 1` and this
-    // case failed on any machine with a subreaper between the process and init
-    // — `systemd --user` reparents an orphan to the user manager, whose pid is
-    // not
-    // 1. So what is asserted below is the behaviour, not the mechanism.
-    // `... build_runner_decoy.sh watch` — `watch` as the token after the
-    // build_runner one, the shape the scan looks for.
-    final script = File(
-      p.join(Directory.systemTemp.path, 'build_runner_decoy.sh'),
-    )..writeAsStringSync('sleep 20\n');
-    final spawn =
-        'nohup sh ${script.path}'
-        r' watch >/dev/null 2>&1 & echo $!';
-    final started = await Process.run('sh', ['-c', spawn]);
-    final decoy = int.parse((started.stdout as String).trim());
-    addTearDown(() {
-      Process.runSync('kill', ['-9', '$decoy']);
-      if (script.existsSync()) {
-        script.deleteSync();
-      }
-    });
+  /// Starts a decoy whose command line matches the scan —
+  /// `… build_runner_decoy.sh watch`, `watch` as the token after the
+  /// build_runner one — from a shell that exits at once: the shape a watch
+  /// takes once whoever started it is gone.
+  ///
+  /// It orphans a *real* process rather than stubbing the answer, which is what
+  /// makes it worth running: the first cut split on `ppid <= 1` and failed on
+  /// any machine with a subreaper between the process and init — `systemd
+  /// --user` reparents an orphan to the user manager, whose pid is not 1. So
+  /// what is asserted below is the behaviour, not the mechanism.
+  ///
+  /// [output] is where it prints, in shell. The tree it runs in comes back with
+  /// it, so a test can ask about this one and not about the developer's own.
+  Future<({int pid, String root})> abandon(String output) async {
+    final tree = TempTree('frx_abandoned_');
+    final script = tree.put('build_runner_decoy.sh', 'sleep 20\n');
+    await Process.run('sh', [
+      '-c',
+      '{ nohup sh ${script.path} watch 2>/dev/null & echo \$! >pid; } $output',
+    ], workingDirectory: tree.root.path);
+    final decoy = int.parse(
+      File(p.join(tree.root.path, 'pid')).readAsStringSync().trim(),
+    );
+    addTearDown(() => Process.runSync('kill', ['-9', '$decoy']));
     await Future<void>.delayed(const Duration(milliseconds: 400));
 
-    final scanned =
-        Process.runSync('pgrep', ['-f', 'build_runner[^ ]* watch']).stdout
-            as String;
     expect(
-      scanned,
+      Process.runSync('pgrep', ['-f', 'build_runner[^ ]* watch']).stdout,
       contains('$decoy'),
       reason: 'the decoy must match the scan, or this proves nothing',
     );
+    return (pid: decoy, root: tree.root.path);
+  }
+
+  test('an orphaned watch is not mistaken for a live one', () async {
+    // Nobody reads what it prints, as when its terminal or IDE died — the case
+    // that made the first cut of this guard skip builds nobody was going to
+    // run.
+    final decoy = await abandon('| true');
+
     expect(
-      buildRunnerWatchPid(),
-      isNot(decoy),
+      buildRunnerWatchPid(within: decoy.root),
+      isNull,
       reason: 'an orphan must not count as a live watch',
     );
     // The same process doctor reports: skipped as a build partner precisely
     // because it does no work, so someone has to be told it is there.
     expect(
-      orphanedBuildRunnerWatchPids(),
-      contains(decoy),
+      orphanedBuildRunnerWatchPids(within: decoy.root),
+      [decoy.pid],
       reason: 'an orphan must still be findable, to be reported',
     );
   }, testOn: 'posix');
+
+  // An agent's background watch, or one under `nohup`. It goes on generating,
+  // and frx building over it is what would stop it.
+  for (final (name, output, os) in [
+    ('a file', '>/dev/null', 'mac-os || linux'),
+    ('a pipe somebody reads', '| sleep 20 >/dev/null 2>&1 &', 'linux'),
+  ]) {
+    test('an abandoned watch that prints to $name is live', () async {
+      final decoy = await abandon(output);
+
+      expect(orphanedBuildRunnerWatchPids(within: decoy.root), isEmpty);
+      expect(buildRunnerWatchPid(within: decoy.root), decoy.pid);
+    }, testOn: os);
+  }
 
   test('a watch whose launcher is alive is live, and not an orphan', () async {
     // The other half, and the one that must not regress while the orphan case
