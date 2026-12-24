@@ -99,6 +99,22 @@ void main() {
     expect(noHttp, contains('made without: `http_client` | `frx add-package'));
   });
 
+  test('the order the packages are named in changes nothing', () {
+    // `create` passes them as they were typed and `doctor` as they are
+    // declared, so a text that repeats the order is reported in a project
+    // nobody has touched.
+    for (final without in projects) {
+      final expected = gen.generate(without: without);
+      for (final order in _ordersOf(without.toList())) {
+        expect(
+          gen.generate(without: {...order}),
+          expected,
+          reason: order.map((k) => k.dir).join(','),
+        );
+      }
+    }
+  });
+
   test('every link leads to a text, and every text is linked', () {
     for (final without in projects) {
       final files = gen.generate(without: without);
@@ -198,4 +214,16 @@ void main() {
       }
     });
   });
+}
+
+/// [items] in every order there is.
+Iterable<List<T>> _ordersOf<T>(List<T> items) sync* {
+  if (items.isEmpty) {
+    yield const [];
+  }
+  for (final first in items) {
+    for (final rest in _ordersOf([...items]..remove(first))) {
+      yield [first, ...rest];
+    }
+  }
 }
