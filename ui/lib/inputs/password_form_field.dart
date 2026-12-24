@@ -32,7 +32,7 @@ class _PasswordFormFieldState extends State<PasswordFormField> {
   @override
   Widget build(BuildContext context) => InputFormField(
     vm: widget.vm,
-    labelText: widget.labelText ?? S.current.password,
+    labelText: widget.labelText ?? S.of(context).password,
     prefixIcon: widget.prefixIcon ?? const Icon(Icons.lock_outline),
     keyboardType: TextInputType.visiblePassword,
     autofillHints: const [AutofillHints.password],

@@ -19,7 +19,7 @@ class ConfirmPasswordFormField extends StatelessWidget {
   @override
   Widget build(BuildContext context) => PasswordFormField(
     vm: vm,
-    labelText: S.current.confirmPassword,
+    labelText: S.of(context).confirmPassword,
     prefixIcon: const Icon(Icons.check),
     textInputAction: textInputAction,
     onFieldSubmitted: onFieldSubmitted,

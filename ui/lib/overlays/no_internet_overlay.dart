@@ -13,13 +13,13 @@ class NoInternetOverlay extends StatelessWidget {
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
           Text(
-            S.current.couldNotConnectToInternet,
+            S.of(context).couldNotConnectToInternet,
             style: Theme.of(context).textTheme.titleLarge,
             textAlign: TextAlign.center,
           ),
           Gaps.md,
           Text(
-            S.current.pleaseCheckYourNetworkSettings,
+            S.of(context).pleaseCheckYourNetworkSettings,
             style: Theme.of(context).textTheme.bodyLarge,
             textAlign: TextAlign.center,
           ),

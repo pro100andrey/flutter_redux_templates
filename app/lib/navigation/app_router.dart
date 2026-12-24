@@ -1,6 +1,9 @@
+import 'dart:async';
+
 import 'package:async_redux/async_redux.dart';
 import 'package:auto_route/auto_route.dart';
 import 'package:business/redux/app_state.dart';
+import 'package:flutter/widgets.dart';
 
 import '../connectors/forgot_password_page_connector.dart';
 import '../connectors/home_page_connector.dart';
@@ -24,12 +27,24 @@ AppRouter createAppRouter(Store<AppState> store) =>
 /// into `app_router.gr.dart` from the `@RoutePage()` connectors, so adding a
 /// page is: annotate a connector, add one `AutoRoute` line here, run
 /// build_runner. The auth gate lives in [_AuthGuard], re-run whenever the
-/// logged-in state flips (see `reevaluateListenable` in `run_env.dart`).
+/// logged-in state flips (see [sessionConfig]).
 @AutoRouterConfig(replaceInRouteName: 'PageConnector|Page,Route')
 class AppRouter extends RootStackRouter {
   AppRouter(this._store);
 
   final Store<AppState> _store;
+
+  /// What `MaterialApp.router` is given: [config], with the auth guard re-run
+  /// whenever a session appears or ends — the auto_route analogue of
+  /// go_router's `refreshListenable`.
+  RouterConfig<UrlState> sessionConfig() => config(
+    reevaluateListenable: ReevaluateListenable.stream(
+      // The same selector the guard decides on, so the two cannot drift.
+      _store.onChange
+          .map((state) => SelectSession(state).isAvailable)
+          .distinct(),
+    ),
+  );
 
   @override
   List<AutoRouteGuard> get guards => [_AuthGuard(_store)];
@@ -76,24 +91,20 @@ class _AuthGuard extends AutoRouteGuard with Selectors {
     final loggedIn = session.isAvailable;
     final name = resolver.routeName;
 
-    // Splash is a pure gate: bounce straight to the right area.
-    if (name == SplashRoute.name) {
-      resolver.redirectUntil(
-        loggedIn ? const HomeRoute() : const LogInRoute(),
-        replace: true,
-      );
+    // Splash is a pure gate: nobody stays on it.
+    if (name != SplashRoute.name && _authArea.contains(name) != loggedIn) {
+      resolver.next();
       return;
     }
 
-    final inAuthArea = _authArea.contains(name);
-    if (!loggedIn && !inAuthArea) {
-      resolver.redirectUntil(const LogInRoute(), replace: true);
-      return;
-    }
-    if (loggedIn && inAuthArea) {
-      resolver.redirectUntil(const HomeRoute(), replace: true);
-      return;
-    }
-    resolver.next();
+    // Answered with a refusal and a new stack, not with `redirectUntil`: that
+    // one keeps the refused route waiting for an answer, the re-run after a
+    // log-in then waits for it too, and the user stays where they were.
+    resolver.next(false);
+    unawaited(
+      router.root.replaceAll([
+        if (loggedIn) const HomeRoute() else const LogInRoute(),
+      ]),
+    );
   }
 }

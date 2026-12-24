@@ -16,11 +16,11 @@ class HomePage extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Scaffold(
     appBar: AppBar(
-      title: Text(S.current.appTitle),
+      title: Text(S.of(context).appTitle),
       actions: [
         IconButton(
           icon: const Icon(LucideIcons.log_out),
-          tooltip: S.current.logOut,
+          tooltip: S.of(context).logOut,
           onPressed: onPressedLogOut,
         ),
       ],

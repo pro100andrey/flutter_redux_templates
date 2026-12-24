@@ -7,6 +7,26 @@ editor reads the CLI's contract out of generated constants, so a version pair
 that can drift will. Entries here therefore cover both halves, and CLI-only
 changes are marked as such.
 
+## Unreleased
+
+### Fixed
+
+- **Logging in and out changes the page again.** In a project made by
+  `frx create` the auth guard hung on its first redirect: after a log-in the
+  log-in page stayed open, after a log-out the home page did. An existing
+  project needs the change by hand: the end of `_AuthGuard.onNavigation` in
+  `app/lib/navigation/app_router.dart`. *(template)*
+
+- **Words follow the language.** A label a connector chose in `fromStore` stayed
+  one switch behind, and a widget nothing else rebuilt kept the old language.
+  `app/lib/language.dart` loads the words before the connectors ask for them,
+  and the widgets take theirs from `S.of(context)`. *(template)*
+
+- **`frx doctor` no longer calls a working `build_runner watch` abandoned.** One
+  that an agent or `nohup` runs in the background outlives its launcher and goes
+  on generating as long as it has somewhere to print. `doctor` said it
+  regenerates nothing, and `-b` built over it, which stopped it. *(CLI)*
+
 ## 0.5.1
 
 ### Fixed
