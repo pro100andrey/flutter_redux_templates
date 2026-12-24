@@ -4,7 +4,7 @@
 /// used to say "keep in sync" and nothing checked. Kept as a compile-time
 /// constant (not read from pubspec at runtime) so `frx --version` works after
 /// `dart install`, where the pubspec no longer sits next to the executable.
-const frxVersion = '0.4.0';
+const frxVersion = '0.5.0';
 
 /// The commit a compiled binary was built from, and that commit's date.
 ///
