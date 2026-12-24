@@ -383,10 +383,6 @@ class PageFlow {
   String actionKeyOf(UseCase useCase, DispatchStep step) =>
       actionKeys[(useCase.owner, step.target)] ?? step.target;
 
-  /// What [step], dispatched by [useCase], does — null for a navigation.
-  ActionInfo? actionOf(UseCase useCase, DispatchStep step) =>
-      actions[actionKeyOf(useCase, step)];
-
   /// The keys of [actions] matched by class name alone: no import frx
   /// follows said which file the class is, and exactly one substate
   /// declares one by that name.

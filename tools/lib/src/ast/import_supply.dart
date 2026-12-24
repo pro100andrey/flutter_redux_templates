@@ -309,6 +309,32 @@ Set<String> namesHandedOutBy(File file) =>
     _Supply(p.dirname(file.path))._names(file, {}) ??
     declaredNamesIn(sourceIndex.unitFor(file));
 
+/// Which of [file]'s own imports supply [names], as written there — for a file
+/// about to repeat some of its types.
+///
+/// Only `package:` and `dart:` ones: a relative URI means something else from
+/// another folder. One that cannot be read is not an answer, and neither is
+/// Flutter, which would be read whole to say what its caller imports anyway.
+Set<String> importsSupplying(File file, Set<String> names) {
+  if (names.isEmpty) {
+    return const {};
+  }
+  final supply = _Supply(p.dirname(p.absolute(file.path)));
+  return {
+    for (final imp in importsOf(sourceIndex.unitFor(file)))
+      if (imp.uri.stringValue case final uri?
+          when uri.contains(':') &&
+              !uri.startsWith('package:flutter/') &&
+              !uri.startsWith('package:material_ui/') &&
+              imp.prefix == null)
+        if (_filter(
+          supply.of(uri) ?? const {},
+          imp.combinators,
+        ).any(names.contains))
+          uri,
+  };
+}
+
 /// Every name a compilation unit hands to whoever imports it.
 ///
 /// An extension contributes its member names as well as its own: `.toIList()`

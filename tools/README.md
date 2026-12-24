@@ -667,7 +667,8 @@ Where a value comes from is yours: the `TODO`s are the arguments the analyzer
 reports as missing, and nothing else is left. A callback is never compared, only
 whether an optional one is there. A parameter with a default keeps it, and one
 that is itself a widget is a `TODO` in the builder, since a widget is built there
-and not held in a view-model. A widget with type parameters, or with named
+and not held in a view-model; so is a required `super.x`, whose type is written
+in a class frx does not read. A widget with type parameters, or with named
 constructors only, gets an empty `_Vm` and one `TODO`.
 
 ---

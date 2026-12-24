@@ -512,7 +512,10 @@ class HomePageConnector extends StatelessWidget {
       final r = read();
       final writes = {
         for (final u in r.home.useCases)
-          u.qualifiedLabel: r.home.actionOf(u, u.steps.single)?.writesLabel,
+          u.qualifiedLabel: r
+              .home
+              .actions[r.home.actionKeyOf(u, u.steps.single)]
+              ?.writesLabel,
       };
       expect(writes, {
         'LoginRegion ▸ onEmail': 'logIn.email',

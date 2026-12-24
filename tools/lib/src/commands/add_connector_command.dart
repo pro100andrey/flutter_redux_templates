@@ -43,13 +43,11 @@ class AddConnectorCommand extends WritingCommand {
       header:
           'Connector "${connector.className}"  '
           '(builds ${widget.className}, ${widget.shown})',
-      narrate: connector.fields.isEmpty
-          ? null
-          : () => console.out.writeln(
-              '  Left to you, in fromStore: where '
-              '${connector.fieldNames.join(', ')} '
-              '${connector.fields.length == 1 ? 'comes' : 'come'} from.',
-            ),
+      narrate: () {
+        for (final line in connector.leftToDo) {
+          console.out.writeln('  Left to you, $line.');
+        }
+      },
     );
   }
 

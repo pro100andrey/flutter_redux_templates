@@ -17,6 +17,10 @@ changes are marked as such.
   optional one is there. What is left is a `TODO` per field in `fromStore`:
   where the value comes from. *(CLI)*
 
+- **A callback is recognised by a name of the project's own.** With
+  `typedef OnPick = void Function(String)`, `frx doctor` no longer reports an
+  `OnPick` as a field left out of `equals:`. *(CLI)*
+
 - **A widget folder can be inside another.** `add-widget --dir reader/composites`
   was refused. `list-widget-dirs` and the editor's picker list such folders, and
   `add-connector` and `remove` find the widgets in them. *(CLI and extension)*

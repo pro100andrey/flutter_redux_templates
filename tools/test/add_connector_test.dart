@@ -176,6 +176,31 @@ ${widget('const Notice({required this.vm, required this.onTone, required this.li
       ]);
     });
 
+    test('from the package the widget itself has it from', () async {
+      // Nothing in `ui` declares `Photo`; the widget says where it is.
+      fx
+        ..put('camera/lib/camera.dart', "export 'src/photo.dart';\n")
+        ..put('camera/lib/src/photo.dart', 'class Photo {}\n')
+        ..put('tools_kit/lib/kit.dart', 'class Kit {}\n')
+        ..put(
+          '.dart_tool/package_config.json',
+          '''
+{"configVersion": 2, "packages": [
+  {"name": "camera", "rootUri": "../camera", "packageUri": "lib/"},
+  {"name": "kit", "rootUri": "../tools_kit", "packageUri": "lib/"}
+]}
+''',
+        );
+      final source = await connect(
+        widget('const Notice({this.photo});', '  final Photo? photo;'),
+        imports:
+            "import 'package:camera/camera.dart';\n"
+            "import 'package:kit/kit.dart';",
+      );
+      expect(source, contains("import 'package:camera/camera.dart';"));
+      expect(source, isNot(contains('package:kit/')));
+    });
+
     test('a parameter that writes its own type has it', () async {
       final source = await connect(
         widget('Notice({required String words}) : _words = words;', '''
@@ -219,11 +244,149 @@ class const Notice({required final String words, super.key})
     });
   });
 
+  group('a place is never filled with what belongs to the next one', () {
+    test('a default before a value is given up', () async {
+      final source = await connect(
+        widget(
+          "const Notice([this.title = '', this.subtitle, this.dense = false]);",
+          '''
+  final String title;
+  final String? subtitle;
+  final bool dense;''',
+        ),
+      );
+      expect(
+        source,
+        contains('''
+Notice(
+      vm.title,
+      vm.subtitle,
+      // Left to its default: dense.
+    )'''),
+      );
+    });
+
+    test('what comes after a widget waits for it', () async {
+      final source = await connect(
+        widget(
+          'const Notice(this.id, this.header, this.title, {this.onTap});',
+          '''
+  final int id;
+  final Widget header;
+  final String title;
+  final VoidCallback? onTap;''',
+        ),
+      );
+      expect(
+        source,
+        contains('''
+Notice(
+      vm.id,
+      onTap: vm.onTap,
+      // TODO(frx): header, a widget to build here, then vm.title.
+    )'''),
+      );
+      expect(source, contains('final String title;'));
+    });
+  });
+
+  test('what the superclass takes is not given a type nobody read', () async {
+    final source = await connect('''
+class Notice extends FormField<String> {
+  Notice({required this.words, required super.validator, super.onSaved});
+
+  final String words;
+}
+''');
+    expect(
+      source,
+      contains('''
+Notice(
+      words: vm.words,
+      // TODO(frx): validator, which its superclass takes.
+      // Left to its default: onSaved.
+    )'''),
+    );
+    expect(source, isNot(contains('dynamic')));
+    expect(source, contains('equals: [words]'));
+  });
+
+  test('a callback is one by whatever name, for the audit too', () async {
+    fx
+      ..put('ui/lib/models/picks.dart', 'typedef void OnDrop(int id);\n')
+      ..put('ui/lib/models/pair.dart', 'typedef Pair = (int, int);\n');
+    final source = await connect(
+      '''
+typedef OnPick = void Function(String id);
+
+${widget('const Notice({required this.onPick, this.onDrop, this.onSaved, this.load, required this.pair});', '''
+  final OnPick onPick;
+  final OnDrop? onDrop;
+  final FormFieldSetter<String>? onSaved;
+  final AsyncValueGetter<int>? load;
+  final Pair pair;''')}''',
+      imports: "import '../models/picks.dart';\nimport '../models/pair.dart';",
+    );
+    expect(
+      source.replaceAll(RegExp(r'\s+'), ''),
+      contains(
+        RegExp(r'equals:\[onDrop!=null,onSaved!=null,load!=null,pair,?\]'),
+      ),
+    );
+    final audit = await runInProcess(fx, ['doctor']);
+    expect(audit.stdout, isNot(contains('_Vm.on')));
+    expect(audit.stdout, isNot(contains('outside the equality')));
+  });
+
+  test('what builds a widget is written in the builder', () async {
+    final source = await connect(
+      widget('const Notice({required this.row, required this.head});', '''
+  final Widget Function(int index) row;
+  final WidgetBuilder head;'''),
+    );
+    expect(source, contains('// TODO(frx): row, a widget to build here.'));
+    expect(source, contains('// TODO(frx): head, a widget to build here.'));
+    expect(source, contains('_Vm fromStore() => _Vm();'));
+  });
+
+  test('the report says what is left, in the builder too', () async {
+    Future<String> reportFor(String cls) async {
+      fx.put('ui/lib/alerts/notice.dart', cls);
+      final r = await runInProcess(fx, ['add-connector', 'notice', '--force']);
+      expect(r.exitCode, 0, reason: r.stderr);
+      return r.stdout;
+    }
+
+    final both = await reportFor(
+      widget(
+        'const Notice({required this.words, required this.child});',
+        '  final String words;\n  final Widget child;',
+      ),
+    );
+    expect(both, contains('Left to you, in fromStore: where words comes from'));
+    expect(both, contains('Left to you, in the builder: child.'));
+    expect(
+      await reportFor(widget('const Notice.quiet();')),
+      contains('Left to you, in the builder: what Notice takes.'),
+    );
+    expect(
+      await reportFor(widget('const Notice({super.key});')),
+      isNot(contains('Left to you')),
+    );
+  });
+
   test('a widget that takes nothing is built as it is', () async {
     final source = await connect(widget('const Notice({super.key});'));
     expect(source, contains('builder: (context, vm) => const Notice(),'));
     expect(source, contains('_Vm() : super(equals: const [])'));
     expect(source, isNot(contains('TODO')));
+  });
+
+  test('a widget left to its defaults is as constant as it was', () async {
+    final source = await connect(
+      widget('const Notice({this.dense = false});', '  final bool dense;'),
+    );
+    expect(source, contains('(context, vm) => const Notice(\n'));
   });
 
   test('a constructor that does not say it leaves the one TODO', () async {

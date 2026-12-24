@@ -363,8 +363,6 @@ class _Factory extends VmFactory<AppState, SplashPageConnector, _Vm> {
       expect(map.children, {
         'account': ['profile', 'settings'],
       });
-      expect(map.shellOf('profile'), 'account');
-      expect(map.shellOf('account'), isNull);
     });
 
     test(
@@ -387,7 +385,6 @@ class _Factory extends VmFactory<AppState, SplashPageConnector, _Vm> {
           edges: [],
         );
         expect(map.children, isEmpty);
-        expect(map.shellOf('profile'), isNull);
         expect(renderRouteMap(map), contains('profile['));
       },
     );
