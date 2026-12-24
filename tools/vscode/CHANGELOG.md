@@ -17,6 +17,12 @@ changes are marked as such.
   `add-package` also left the skill alone in such a project. A project made this
   way with 0.5.0 is put right by `frx update-skills`. *(CLI)*
 
+- **`frx … | head` runs to its end.** A reader that closed the pipe ended frx
+  with a stack trace, and a command that writes with half of its work done:
+  `add-page` left its files unformatted and out of `docs/flows`. Now the work is
+  finished and the exit code is the command's own. Output lost to anything else,
+  a full disk for one, is an error with exit code 70. *(CLI)*
+
 ## 0.5.0
 
 ### Added
