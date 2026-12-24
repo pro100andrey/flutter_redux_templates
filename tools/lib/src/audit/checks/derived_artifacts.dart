@@ -1,5 +1,6 @@
 import 'package:path/path.dart' as p;
 
+import '../../engine/changeset.dart';
 import '../../flow/flow_docs.dart';
 import '../../skills/skill_gen.dart';
 import '../../upgrade/version_order.dart';
@@ -58,9 +59,10 @@ String _remedy({required String writtenBy, required String running}) {
         '`frx update-skills` would write them back down to $running instead.';
   }
 
-  return 'They were written by another build of $running, so one side is a '
-      'build between releases: `frx update-skills` if this frx is the one you '
-      'are keeping, `frx upgrade` if it is the stale one.';
+  return 'They were written by this same version, so they were edited by hand, '
+      'a package has come or gone since, or one side is a build between '
+      'releases: `frx update-skills` if this frx is the one you are keeping, '
+      '`frx upgrade` if it is the stale one.';
 }
 
 /// `.claude/skills/` that a different frx wrote.
@@ -93,15 +95,23 @@ void checkSkills(FrxWorkspace repo, SkillGen skills, List<Finding> into) {
     return;
   }
 
+  final manifest = p.join(dir.path, SkillGen.manifestName);
+  final List<Change> changes;
+  try {
+    changes = skills.changesIn(repo);
+  } on FrxRefusal catch (refusal) {
+    // A skill of the project's own stands where frx writes. No fix: which of
+    // the two gives way is not frx's to decide.
+    into.add(Finding.warn(refusal.message, file: manifest));
+    return;
+  }
+
   // The manifest carries the version, so it changes on every bump — and a bump
-  // with no change to any command's surface leaves all thirty skills identical.
-  // Reporting that would say "an agent is reading a description of a CLI that
-  // is not here" about a tree that describes it exactly, and would contradict
-  // this check's own rule two paragraphs up. Only the skills count.
-  final stale = skills
-      .changesIn(repo)
-      .any((c) => !c.path.endsWith(SkillGen.manifestName));
-  if (!stale) {
+  // with no change to any command leaves the skill identical. Reporting that
+  // would say "an agent is reading a description of a CLI that is not here"
+  // about a tree that describes it exactly, and would contradict this check's
+  // own rule two paragraphs up. Only the skill counts.
+  if (changes.every((c) => c.path.endsWith(SkillGen.manifestName))) {
     return;
   }
 
@@ -113,7 +123,7 @@ void checkSkills(FrxWorkspace repo, SkillGen skills, List<Finding> into) {
       // The manifest, which is guaranteed to be there — it is the gate above.
       // A finding with no file has no document for a lightbulb to hang off, so
       // it reaches the editor as prose and the remedy is never offered.
-      file: p.join(dir.path, SkillGen.manifestName),
+      file: manifest,
       fix: const SkillsFix(),
     ),
   );

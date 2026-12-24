@@ -201,14 +201,19 @@ void main() {
   });
 
   group('the agent skills', () {
-    test('are the ones this frx writes, stamped with its version', () async {
+    test('are what this frx writes for these packages, stamped with its '
+        'version', () async {
       // Not in the archive: packed, they carried the version of the frx that
       // packed them, and v0.3.0 and v0.3.1 each shipped the one before.
       final r = await create('demo_skills', ['--without', 'http_client']);
       expect(r.exitCode, 0, reason: r.stderr);
-      for (final MapEntry(key: path, value: content) in SkillGen(
-        FrxRunner().visibleCommands,
-      ).files().entries) {
+      final skills = SkillGen(FrxRunner().visibleCommands);
+      for (final MapEntry(key: path, value: content)
+          in skills
+              .files(
+                without: {PackageKind.httpClient},
+              )
+              .entries) {
         expect(read(r.root, path), content, reason: path);
       }
       expect(

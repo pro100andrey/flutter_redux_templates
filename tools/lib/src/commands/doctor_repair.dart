@@ -110,9 +110,8 @@ Future<Repaired> repair(
     await _isolated('docs/flows', () async => _regenerateFlowDocs(repo));
   }
 
-  // Last, and independent of everything above: the skills are a function of
-  // the CLI, not of the tree, so nothing another remedy does can change what
-  // they should say.
+  // Last, and independent of everything above: the skill is a function of the
+  // CLI and of which packages there are, and no other remedy changes either.
   if (skills) {
     await _isolated(
       repo.rel(repo.claudeSkills.path),

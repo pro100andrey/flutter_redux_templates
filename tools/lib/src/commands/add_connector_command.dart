@@ -4,16 +4,16 @@ import '../engine/changeset.dart';
 import '../model/artifact_files.dart';
 import '../model/artifact_name.dart';
 import '../model/widget_artifact.dart';
-import '../scaffold/artifact_templates.dart';
+import '../scaffold/connector_scaffold.dart';
 import '../util/casing.dart';
+import '../util/console.dart';
 import '../workspace/frx_workspace.dart';
-import '../workspace/material_library.dart';
 import 'writing_command.dart';
 
 /// Scaffolds a `StoreConnector` for a dumb widget that already exists.
 ///
-/// The connector pairs with `frx add-widget <name>`: it imports the file that
-/// command wrote, wherever `--dir` put it, and builds the class in it. For a
+/// It imports the file the widget is in, wherever `--dir` put it, and passes
+/// what the widget's constructor takes through a `_Vm` of its own. For a
 /// *page* connector + route wiring, use `frx add-page` instead.
 class AddConnectorCommand extends WritingCommand {
   @override
@@ -34,20 +34,20 @@ class AddConnectorCommand extends WritingCommand {
     // See [ArtifactName]: `Toolbar` and `ToolbarConnector` are one artifact.
     final name = ArtifactName.connectorStem(typed);
 
+    final connector = ConnectorScaffold.read(repo, name, widget);
+
     return WritePlan(
       changes: Changeset([
-        WriteFile(
-          connectorFile(repo, typed),
-          ArtifactTemplates.connector(
-            name,
-            widget,
-            material: MaterialLibrary.of(repo.appLib.parent),
-          ),
-        ),
+        WriteFile(connectorFile(repo, typed), connector.source()),
       ]),
       header:
-          'Connector "${name.pascal}Connector"  '
+          'Connector "${connector.className}"  '
           '(builds ${widget.className}, ${widget.shown})',
+      narrate: () {
+        for (final line in connector.leftToDo) {
+          console.out.writeln('  Left to you, $line.');
+        }
+      },
     );
   }
 

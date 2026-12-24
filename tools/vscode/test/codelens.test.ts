@@ -139,6 +139,30 @@ test('a widget connector with one ui import opens that, whatever it is called', 
   );
 });
 
+test('a widget connector opens the widget it builds, not the type its view-model names', () => {
+  // What `add-connector pin` writes over `-k field`: two ui imports, neither
+  // named for the stem.
+  const src = [
+    "import 'package:ui/inputs/pin_form_field.dart';",
+    "import 'package:ui/models/value_changed.dart';",
+    'class PinConnector {',
+    '  build() => PinFormField(vm: vm.pin);',
+    '}',
+    'class _Vm { final FieldVm<String?> pin; }',
+  ].join('\n');
+  const root = repoWith({
+    'ui/lib/inputs/pin_form_field.dart': '',
+    'ui/lib/models/value_changed.dart': '',
+    'app/lib/connectors/pin_connector.dart': src,
+  });
+  assert.deepStrictEqual(
+    new FrxLensProvider()
+      .provideCodeLenses(doc(path.join(root, 'app', 'lib', 'connectors', 'pin_connector.dart'), src))
+      .map((l) => (l.command!.arguments as any)[0].fsPath),
+    [path.join(root, 'ui', 'lib', 'inputs', 'pin_form_field.dart')],
+  );
+});
+
 test('a widget connector whose widget cannot be told is shown no lens', () => {
   // Two ui imports, neither named for the stem: a guess, and a wrong jump is
   // worse than none.

@@ -1,3 +1,4 @@
+import '../../ast/function_types.dart';
 import '../../ast/positions.dart';
 import '../../ast/source_index.dart';
 import '../../ast/vm_reader.dart';
@@ -62,6 +63,7 @@ void checkViewModels(FrxWorkspace repo, List<Finding> into) {
     return;
   }
 
+  final functionTypes = functionTypesIn(repo.sourceFiles(tests: false));
   for (final dir in [repo.appLib, repo.uiLib]) {
     if (!dir.existsSync()) {
       continue;
@@ -77,7 +79,10 @@ void checkViewModels(FrxWorkspace repo, List<Finding> into) {
       }
 
       final unit = sourceIndex.unitFor(file);
-      for (final vm in viewModelsOfFile(file)) {
+      for (final vm in viewModelsOfFile(
+        file,
+        functionTypes: functionTypes,
+      )) {
         for (final field in vm.fieldsOutsideEquality) {
           // Two ways to be uncompared, and telling a reader which one saves the
           // argument. A field absent from the list is an oversight; a field

@@ -196,20 +196,6 @@ class RouteMap {
     return out;
   }
 
-  /// The shell page [page] is nested under, or null when it is top-level.
-  ///
-  /// Null also when the parent route type matches no page — a shell whose route
-  /// frx could not pair with a page. The caller renders it top-level, which is
-  /// what the O(n²) lookup in the renderer did too.
-  String? shellOf(String page) {
-    for (final entry in children.entries) {
-      if (entry.value.contains(page)) {
-        return entry.key;
-      }
-    }
-    return null;
-  }
-
   /// Pages nothing pushes: entered by path, deep link or a guard redirect
   /// rather than from another screen. Not an error — in this template the auth
   /// guard is exactly what puts you on `logIn` or `home`.

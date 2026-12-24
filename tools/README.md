@@ -78,7 +78,7 @@ Every command but `create` has a short alias, in the second column. `frx --help`
 | `add-service` | `asvc` | Service + Redux dispatcher pair |
 | `add-retrofit` | `ar` | Retrofit `@RestApi` client |
 | `add-widget` | `aw` | Widget in `ui` — `-k` picks the archetype, `--dir` the folder |
-| `add-connector` | `ac` | A `StoreConnector` in `app` that builds a widget `add-widget` wrote |
+| `add-connector` | `ac` | A `StoreConnector` in `app` over a `ui` widget, its `_Vm` read off the widget's constructor |
 | `add-nav` | `an` | Wire a navigation hop between two pages — callback, dispatch, params |
 | `add-theme-extension` | `ate` | `ThemeExtension` in `ui` |
 | **Edit existing** | | |
@@ -96,7 +96,7 @@ Every command but `create` has a short alias, in the second column. `frx --help`
 | `check` | `ck` | Whether the wiring of the given files is whole — silent when it is; what an agent's hook runs after a write |
 | **Workflow** | | |
 | `upgrade` | `up` | Replace this binary with the newest release (`--check` asks without installing; needs `tar`) |
-| `update-skills` | `us` | Rewrite `.claude/skills/` from this frx's own commands — what `doctor --fix` runs for a stale tree |
+| `update-skills` | `us` | Rewrite the agent skill `.claude/skills/frx/` from this frx's own commands — what `doctor --fix` runs for a stale one |
 
 ---
 
@@ -604,7 +604,8 @@ frx add-connector exercise_card                    # → ExerciseCardConnector (
 frx list-widget-dirs                               # folders already in use
 ```
 
-One file per widget, in `ui/lib/<dir>/`, named with every word of the name —
+One file per widget, in `ui/lib/<dir>/` — or deeper, `--dir reader/composites` —
+named with every word of the name —
 `x_axis_label` writes `x_axis_label.dart` and `XAxisLabel`, and `XAxisLabel`
 reads back as the same three words.
 
@@ -627,22 +628,48 @@ every real widget was placed by hand into a folder named for what it *is*.
 `frx list-widget-dirs` and the editor's picker list the folders already in use; a
 name that does not exist yet creates one (`lower_snake_case`), and the folders
 that hold something other than widgets — `theme`, `models`, `generated`, `l10n`,
-`pages` — are refused.
+`pages`, at any depth — are refused.
 
 **A connector builds a widget that exists**, so `add-widget` comes first.
 `add-connector` finds the widget in whichever `ui/lib/<dir>/` holds it, by the
 class its file declares or by the file's name in any casing — the kind's suffix
-included, so `add-connector pin` builds `PinFormField` — then imports it and
-constructs that class in `builder:`. Not `const`,
-and with a `TODO` where the arguments go: every kind takes one, and which `_Vm`
-field feeds it is yours to say. No widget of that name is refused with the
-`add-widget` line to run. A name several widgets answer to exits `64` listing
-one `frx add-connector <folder>/<file>` per candidate; that path, with or
-without `ui/lib/` and `.dart`, names the widget outright:
+included, so `add-connector pin` builds `PinFormField`. No widget of that name is
+refused with the `add-widget` line to run. A name several widgets answer to exits
+`64` listing one `frx add-connector <folder>/<file>` per candidate; that path,
+with or without `ui/lib/` and `.dart`, names the widget outright:
 
 ```bash
 frx add-connector containers/auth_from_container   # → AuthFormContainerConnector
 ```
+
+**The view-model is read off the widget's constructor.** For a widget taking
+`{required this.vm, required this.onClose, this.onRule, this.dense = false}`:
+
+```dart
+    builder: (context, vm) => Notice(
+      vm: vm.notice,
+      onClose: vm.onClose,
+      onRule: vm.onRule,
+      // Left to its default: dense.
+    ),
+…
+  _Vm fromStore() => _Vm(
+    // TODO(frx): notice, read with a selector.
+    // TODO(frx): onClose, dispatching an action.
+    // TODO(frx): onRule, dispatching an action.
+  );
+…
+  _Vm({required this.notice, required this.onClose, required this.onRule})
+    : super(equals: [notice, onRule != null]);
+```
+
+Where a value comes from is yours: the `TODO`s are the arguments the analyzer
+reports as missing, and nothing else is left. A callback is never compared, only
+whether an optional one is there. A parameter with a default keeps it, and one
+that is itself a widget is a `TODO` in the builder, since a widget is built there
+and not held in a view-model; so is a required `super.x`, whose type is written
+in a class frx does not read. A widget with type parameters, or with named
+constructors only, gets an empty `_Vm` and one `TODO`.
 
 ---
 
@@ -808,7 +835,8 @@ store's.
 | A file frx read but the analyzer could only recover a tree from | — |
 | An `import` or `export` of a project file that is not there — what a removal leaves behind | — |
 | Two getters on one facade with the same body | — |
-| `.claude/skills/` written by a different frx, or edited by hand | `skills` |
+| The agent skill in `.claude/skills/frx/` written by a different frx, edited by hand, or out of step with the packages the project has | `skills` |
+| A skill of the project's own at `.claude/skills/frx/`, where frx writes | — |
 | A hook in `.claude/settings.json` naming a script that is not there | — |
 | A NUL byte in a source file, which makes `grep` skip it as binary | — |
 | **Placement:** a selector outside the facade, an action file outside its substate's `actions/`, an `@RoutePage()` class outside the connectors package, a view-model field left out of the equality it declares | — |
@@ -878,6 +906,28 @@ blocks nothing.
 a project made before this keeps it until it is replaced. Copy the new script
 from this repository's `.claude/hooks/`, and in `.claude/settings.json` move the
 entry from `PreToolUse` to `PostToolUse` and name the new script in it.
+
+#### The agent skill
+
+`.claude/skills/frx/` is one skill: a table of what somebody needs and which
+command gives it, the rules no single command carries, and a text per artifact
+in `references/`, opened when one is needed. `frx create` writes it, `frx
+update-skills` rewrites it after an upgrade, and `doctor` compares it with what
+this frx would write.
+
+The table follows the project. A command that writes into a package the project
+was made without has no row, and `add-package` brings its rows along.
+
+`.claude/skills/.frx-owned` lists what frx wrote. Only that is ever rewritten or
+removed, so skills of your own stay as they are, and so does one of yours called
+`frx`: the update refuses until it is renamed. Do not correct the text by hand.
+Where the project has moved on from the template, say so in its `CLAUDE.md` or
+`AGENTS.md`, which the skill tells its reader to believe first.
+
+**Coming from 0.4.0 or before**, where there was a skill per command:
+`frx update-skills` removes them. A tree without `.frx-owned` is not touched by
+that; delete the `frx-*` directories, `wiring-artifacts`, `data-driven-widgets`
+and `asyncredux-in-this-template` yourself.
 
 #### An async reducer and the state it returns
 

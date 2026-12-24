@@ -7,6 +7,34 @@ editor reads the CLI's contract out of generated constants, so a version pair
 that can drift will. Entries here therefore cover both halves, and CLI-only
 changes are marked as such.
 
+## 0.5.0
+
+### Added
+
+- **`add-connector` fills the connector in.** It reads the widget's constructor
+  and writes the fields of the `_Vm`, `equals:` and what the builder passes on,
+  with the imports their types need. A callback is not compared, only whether an
+  optional one is there. What is left is a `TODO` per field in `fromStore`:
+  where the value comes from. *(CLI)*
+
+- **A callback is recognised by a name of the project's own.** With
+  `typedef OnPick = void Function(String)`, `frx doctor` no longer reports an
+  `OnPick` as a field left out of `equals:`. *(CLI)*
+
+- **A widget folder can be inside another.** `add-widget --dir reader/composites`
+  was refused. `list-widget-dirs` and the editor's picker list such folders, and
+  `add-connector` and `remove` find the widgets in them. *(CLI and extension)*
+
+### Changed
+
+- **One agent skill instead of twenty-six.** `.claude/skills/frx/` holds a table
+  of what somebody needs and which command gives it, and a text per artifact
+  beside it. The skills it replaces were never opened, and their descriptions
+  cost every session about 6 KB; this one costs about 0.6 KB. Commands that write
+  into a package the project was made without are left out of the table, and
+  `add-package` brings them in. `frx update-skills` removes the old skills by
+  `.frx-owned` and leaves every other one alone. *(CLI)*
+
 ## 0.4.0
 
 ### Added

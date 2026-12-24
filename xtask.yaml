@@ -225,7 +225,7 @@ tasks:
     run: [dart, run, bin/frx.dart, flow, --md, --root, ..]
 
   skills:
-    desc: regenerate .claude/skills from the commands themselves
+    desc: regenerate the agent skill from the commands themselves
     in: tools
     run: [dart, run, bin/frx.dart, update-skills, --root, ..]
 

@@ -172,15 +172,21 @@ export class FrxLensProvider implements vscode.CodeLensProvider {
    *
    * The import whose basename is the connector's stem, when there is one:
    * `status_bar_connector.dart` imports `package:ui/console/status_bar.dart`
-   * beside a dialog it also uses. Failing that, the only `package:ui/` import,
-   * if there is only one — a `-k field` connector imports
-   * `pin_form_field.dart` for a stem of `pin`. Two or more and none matching is
-   * a guess, and the lens is not shown rather than shown wrong.
+   * beside a dialog it also uses. Failing that, the one whose class the
+   * connector constructs: `-k field` over a stem of `pin` builds
+   * `PinFormField` out of `pin_form_field.dart`, beside the
+   * `models/value_changed.dart` its view-model names. Failing that, the only
+   * `package:ui/` import, if there is only one. Anything else is a guess, and
+   * the lens is not shown rather than shown wrong.
    */
   private _widgetOf(text: string, root: string, stem: string): string | null {
     const imports = [...text.matchAll(/^import\s+'package:ui\/([^']+\.dart)'/gm)].map((m) => m[1]);
     const named = imports.find((p) => p.endsWith(`/${stem}.dart`) || p === `${stem}.dart`);
-    const chosen = named ?? (imports.length === 1 ? imports[0] : undefined);
+    const built = imports.filter((p) =>
+      new RegExp(`\\b${naming.pascalOf(path.posix.basename(p, '.dart'))}\\(`).test(text),
+    );
+    const only = (found: string[]) => (found.length === 1 ? found[0] : undefined);
+    const chosen = named ?? only(built) ?? only(imports);
     if (!chosen) return null;
     return path.join(dirOf(root, LAYOUT.ui), ...chosen.split('/'));
   }

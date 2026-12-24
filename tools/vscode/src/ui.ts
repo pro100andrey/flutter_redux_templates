@@ -386,7 +386,7 @@ export async function pickDir(
     qp.onDidChangeValue((value) => {
       const typed = value.trim();
       qp.items =
-        typed && !ordered.includes(typed) && !dirError(typed)
+        typed && !ordered.includes(typed) && !dirError(typed, known.dirs)
           ? [{ label: typed, description: '$(add) new folder' }, ...rows]
           : rows;
     });
@@ -413,15 +413,18 @@ export async function pickDir(
  * would list a `myWidgets` returned by `list-widget-dirs` and then refuse the
  * pick, silently, by resolving undefined. add_widget_command.dart says so at
  * the point it decides: "otherwise the editor's picker would offer names
- * (`myWidgets`) that this then refuses".
+ * (`myWidgets`) that this then refuses". A folder inside one that exists is
+ * judged the same way: only the part that is new.
  */
 function dirError(value: string, existing: readonly string[] = []): string | undefined {
   const v = value.trim();
   if (!v) return 'A folder is required.';
   if (existing.includes(v)) return undefined;
-  return /^[a-z][a-z0-9_]*$/.test(v)
+  // Sorted by the CLI, so the last one it starts with is the deepest.
+  const parent = [...existing].reverse().find((d) => v.startsWith(`${d}/`));
+  return /^[a-z][a-z0-9_]*(\/[a-z][a-z0-9_]*)*$/.test(parent ? v.slice(parent.length + 1) : v)
     ? undefined
-    : 'Use a single lower_snake_case folder name.';
+    : 'Use a lower_snake_case folder name, or a path of them: reader/composites.';
 }
 
 /** Order-independent identity of a selection, for recognising an echo. */

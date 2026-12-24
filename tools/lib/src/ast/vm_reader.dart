@@ -16,9 +16,14 @@ class VmField {
     required this.required,
     this.defaultValue,
     this.offset,
+    this.functionTypes = const {},
   });
 
   final String name;
+
+  /// The function types the project has names of its own for — see
+  /// `functionTypesIn`.
+  final Set<String> functionTypes;
 
   /// Where the parameter's name sits, for a finding to anchor on. Null for a
   /// field built without a tree.
@@ -44,21 +49,31 @@ class VmField {
   /// eleven fields outside equality are these.
   ///
   /// Judged from the source text, because frx does not resolve. An explicit
-  /// `Function` type says so outright; everything else is a naming convention —
-  /// Flutter's callback typedefs end in `Callback`, `Builder`, `Validator` or
-  /// `Predicate`, plus the three `Value…` ones that do not.
+  /// `Function` type says so outright, and so does a name in [functionTypes];
+  /// everything else is a naming convention — Flutter's callback typedefs end
+  /// in `Callback`, `Builder`, `Validator` or `Predicate`, plus the ones listed
+  /// that do not.
   ///
-  /// A convention is incomplete by construction:
-  /// `typedef OnTap = void Function()` in somebody's project is not recognised,
-  /// and its field would be reported. That is the reason this finding is a
-  /// silenceable warning rather than an error — and the reason the rule was
-  /// widened once already, when `FormFieldValidator<T>?` on this repository's
-  /// own `FieldVm` was reported and the file next to it explained, in a
-  /// comment, exactly why it is correct.
+  /// A convention is incomplete by construction: a typedef of some package is
+  /// recognised only if it is called like one of Flutter's. That is the reason
+  /// the finding built on this is a silenceable warning rather than an error —
+  /// and the reason the rule was widened once already, when
+  /// `FormFieldValidator<T>?` on this repository's own `FieldVm` was reported
+  /// and the file next to it explained, in a comment, exactly why it is
+  /// correct.
   bool get isCallback {
     final name = bareType.split('<').first;
     return bareType.contains('Function') ||
-        const {'ValueChanged', 'ValueSetter', 'ValueGetter'}.contains(name) ||
+        functionTypes.contains(name) ||
+        const {
+          'ValueChanged',
+          'ValueSetter',
+          'ValueGetter',
+          'AsyncValueSetter',
+          'AsyncValueGetter',
+          'FormFieldSetter',
+          'Comparator',
+        }.contains(name) ||
         const [
           'Callback',
           'Builder',
@@ -172,12 +187,20 @@ class ViewModel {
 /// Through the index rather than a parse of its own, so its parses are the
 /// ones `parsesOf` counts, and a view-model file whose tree was recovered is
 /// one `checkRecoveredFiles` can report.
-List<ViewModel> viewModelsOfFile(File file) => [
+///
+/// [functionTypes] are the project's own names for callbacks.
+List<ViewModel> viewModelsOfFile(
+  File file, {
+  Set<String> functionTypes = const {},
+}) => [
   for (final decl in classesIn(sourceIndex.unitFor(file)))
-    ?_readViewModelClass(decl),
+    ?_readViewModelClass(decl, functionTypes),
 ];
 
-ViewModel? _readViewModelClass(ClassDeclaration decl) {
+ViewModel? _readViewModelClass(
+  ClassDeclaration decl,
+  Set<String> functionTypes,
+) {
   final ctor = _dataConstructor(decl);
   if (ctor == null) {
     return null;
@@ -188,7 +211,8 @@ ViewModel? _readViewModelClass(ClassDeclaration decl) {
   return ViewModel(
     className: decl.namePart.typeName.lexeme,
     fields: [
-      for (final p in ctor.parameters.parameters) _readParameter(p, declared),
+      for (final p in ctor.parameters.parameters)
+        vmFieldOf(p, declared, functionTypes: functionTypes),
     ],
     equality: stated.names,
     equalityMentions: stated.mentions,
@@ -220,21 +244,26 @@ FieldConstructor? _dataConstructor(ClassDeclaration decl) {
   return null;
 }
 
-VmField _readParameter(
+/// [param] as a field, its type read off [declaredTypes] when the parameter
+/// does not write one. [name] is what to call it, when that is not what it is
+/// written as.
+VmField vmFieldOf(
   FormalParameter param,
-  Map<String, String> declaredTypes,
-) {
+  Map<String, String> declaredTypes, {
+  String? name,
+  Set<String> functionTypes = const {},
+}) {
   final token = param.name!;
-  final name = token.lexeme;
   // `this.x` is almost never written with a type — the type sits on the field
   // declaration. Reading only the parameter reports every field of every model
   // in this package as `dynamic`.
   return VmField(
-    name: name,
-    type: param.type?.toSource() ?? declaredTypes[name] ?? 'dynamic',
+    name: name ?? token.lexeme,
+    type: param.type?.toSource() ?? declaredTypes[token.lexeme] ?? 'dynamic',
     required: param.isRequired,
     defaultValue: param.defaultClause?.value.toSource(),
     offset: token.offset,
+    functionTypes: functionTypes,
   );
 }
 
