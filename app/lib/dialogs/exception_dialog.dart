@@ -113,13 +113,13 @@ class _UserExceptionDialogWidget extends StatefulWidget {
           actions: [
             if (userException.onCancel != null)
               TextButton(
-                child: Text(S.current.cancel),
+                child: Text(S.of(context).cancel),
                 onPressed: () {
                   Navigator.of(context).pop(2);
                 },
               ),
             TextButton(
-              child: Text(S.current.ok),
+              child: Text(S.of(context).ok),
               onPressed: () {
                 Navigator.of(context).pop(1);
               },

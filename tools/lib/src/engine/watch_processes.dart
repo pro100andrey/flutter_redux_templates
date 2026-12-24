@@ -5,7 +5,7 @@
 /// of the time. Two callers ask two questions of the same scan — `runBuild`
 /// wants the live watch it must stand down for, `frx doctor` wants the
 /// orphaned ones it must report — and the scan answers both from one `pgrep`
-/// and at most two `ps` calls.
+/// and at most two `ps` calls, plus a look at where an abandoned one prints.
 library;
 
 import 'dart:convert';
@@ -19,10 +19,10 @@ import 'package:path/path.dart' as p;
 /// watch releases that lock between cycles, so it reads as free most of the
 /// time.
 ///
-/// Orphans are skipped. A watch whose terminal or IDE died lingers for hours,
-/// regenerating nothing; counting it as live would make frx skip a build that
-/// nobody else is going to run — leaving stale generated code behind a message
-/// saying it was handled.
+/// Orphans are skipped. A watch whose terminal or IDE died lingers until the
+/// next change and stops there, building nothing; counting it as live would
+/// make frx skip a build that nobody else is going to run — leaving stale
+/// generated code behind a message saying it was handled.
 ///
 /// Windows has no `pgrep`; there this reports null and behaviour is unchanged.
 int? buildRunnerWatchPid({String? within}) {
@@ -84,7 +84,8 @@ String _realPath(String path) {
   }
 }
 
-/// PIDs of `build_runner watch` processes that have outlived their launcher.
+/// PIDs of `build_runner watch` processes that have outlived their launcher and
+/// have nowhere left to print.
 ///
 /// The counterpart of [buildRunnerWatchPid]: these are the ones it skips. A
 /// watch whose terminal or IDE died keeps running and regenerating nothing,
@@ -95,7 +96,7 @@ List<int> orphanedBuildRunnerWatchPids({String? within}) => [
     if (watch.orphaned && _watches(watch, within)) watch.pid,
 ];
 
-/// One running watch, whether its launcher is gone, and what it is watching.
+/// One running watch, whether it is past working, and what it is watching.
 typedef _Watch = ({int pid, bool orphaned, String? cwd});
 
 /// Every running `build_runner watch`, with the orphan question answered.
@@ -136,14 +137,14 @@ List<_Watch> _watchProcesses({bool needCwd = false}) {
     // Only when a caller is going to compare it: on macOS this forks `lsof`,
     // which without a network timeout can block on a stale mount — and the
     // orphan check, which runs on every audit, does not scope by tree.
-    final cwds = needCwd ? _cwds(pids) : const <int, String>{};
+    final cwds = needCwd ? _leadsTo('cwd', pids) : const <int, String>{};
     return [
       for (final pid in pids)
         if (watches[pid] case final self?
             when !needCwd || cwds.containsKey(pid) || !_hasExited(pid))
           (
             pid: pid,
-            orphaned: _isOrphan(self, parents[self.ppid]),
+            orphaned: _isOrphan(self, parents[self.ppid]) && !_canPrint(pid),
             cwd: cwds[pid],
           ),
     ];
@@ -152,19 +153,20 @@ List<_Watch> _watchProcesses({bool needCwd = false}) {
   }
 }
 
-/// Each process's working directory, keyed by pid — which package a watch is
-/// actually watching.
+/// Where a [descriptor] of each process leads, keyed by pid: `cwd`, the
+/// directory a watch is actually watching, or `1`, where it prints.
 ///
-/// `ps` does not carry it on either platform, so this is the one fact that
-/// needs a per-OS route: `/proc` on Linux, one batched `lsof` on macOS. A pid
-/// that answers neither is simply absent, and [_watches] reads that as "cannot
-/// tell", not as "not ours".
-Map<int, String> _cwds(Iterable<int> pids) {
+/// `ps` carries neither on either platform, so these are the facts that need a
+/// per-OS route: `/proc` on Linux, one batched `lsof` on macOS. A pid that
+/// answers neither is simply absent, which is "cannot tell": [_watches] does
+/// not read it as "not ours", nor [_canPrint] as "it can".
+Map<int, String> _leadsTo(String descriptor, Iterable<int> pids) {
   final out = <int, String>{};
   if (Platform.isLinux) {
     for (final pid in pids) {
       try {
-        out[pid] = Link('/proc/$pid/cwd').targetSync();
+        final at = descriptor == 'cwd' ? descriptor : 'fd/$descriptor';
+        out[pid] = Link('/proc/$pid/$at').targetSync();
       } on FileSystemException {
         continue;
       }
@@ -180,7 +182,7 @@ Map<int, String> _cwds(Iterable<int> pids) {
     final res = Process.runSync('lsof', [
       '-a',
       '-d',
-      'cwd',
+      descriptor,
       '-p',
       pids.join(','),
       '-Fn',
@@ -258,6 +260,77 @@ Map<int, _Proc> _describe(Iterable<int> pids) {
   return out;
 }
 
+/// Whether an abandoned watch still has somewhere to print — and so works.
+///
+/// Losing the launcher does not stop a watch; losing its output does. Measured
+/// on build_runner 2.16: with a closed terminal, or a pipe nobody reads, the
+/// first change to a file ends the process before anything is generated. One
+/// that prints to a file goes on for as long as the machine is up, whoever its
+/// parent is now — the shape of every watch an agent runs in the background,
+/// and calling that one an orphan made frx build over it, which stops it.
+///
+/// A socket is the one output this cannot follow to its other end, and there
+/// the answer stays with the launcher. So it does for a terminal and a pipe on
+/// macOS, where `lsof` names both the same whether or not anyone is there.
+bool _canPrint(int pid) {
+  final output = _leadsTo('1', [pid])[pid];
+  if (output == null) {
+    return false;
+  }
+
+  if (output.startsWith('/dev/pts/') || output.startsWith('/dev/tty')) {
+    return Platform.isLinux && !output.endsWith(' (deleted)');
+  }
+
+  return output.startsWith('/') ||
+      (output.startsWith('pipe:') && _isRead(output));
+}
+
+/// Whether any process holds the reading end of [pipe], a `pipe:[inode]` out of
+/// `/proc`.
+///
+/// Walks every process this user may look into, which is why it is asked only
+/// about an abandoned watch.
+bool _isRead(String pipe) {
+  for (final process in _list('/proc')) {
+    if (int.tryParse(p.basename(process.path)) == null) {
+      continue;
+    }
+
+    for (final fd in _list('${process.path}/fd').whereType<Link>()) {
+      try {
+        if (fd.targetSync() != pipe) {
+          continue;
+        }
+
+        // The last octal digit of `flags:` is the access mode, 1 for
+        // write-only.
+        final info = File('${process.path}/fdinfo/${p.basename(fd.path)}');
+        final flags = _flags.firstMatch(info.readAsStringSync())?.group(1);
+        if (flags != null && !flags.endsWith('1')) {
+          return true;
+        }
+      } on FileSystemException {
+        continue; // Closed since it was listed.
+      }
+    }
+  }
+
+  return false;
+}
+
+/// What is in [directory], or nothing when it is another user's or gone.
+List<FileSystemEntity> _list(String directory) {
+  try {
+    return Directory(directory).listSync(followLinks: false);
+  } on FileSystemException {
+    return const [];
+  }
+}
+
+/// The access mode and options of an open file, in octal, as `fdinfo` has it.
+final _flags = RegExp(r'^flags:\s+(\d+)$', multiLine: true);
+
 /// Whether a watch has outlived the process that launched it.
 ///
 /// **Not `ppid <= 1`.** That assumed an orphan is reparented to init, which is
@@ -292,9 +365,10 @@ Map<int, _Proc> _describe(Iterable<int> pids) {
 ///
 /// The known way to be wrong is a watch deliberately put in its own session
 /// (`setsid`, or a spawn with `ProcessStartMode.detached`): its parent is in a
-/// different session, so a *live* watch reads as an orphan — and frx would then
-/// build over it and kill it. Nothing in this repo starts a watch that way, and
-/// nothing should.
+/// different session, so a *live* watch reads as an orphan. [_canPrint] clears
+/// it when it prints to a file or a pipe, and not when it prints to a socket,
+/// which is what Node hands a child — frx would then build over it and kill it.
+/// Nothing in this repo starts a watch that way, and nothing should.
 bool _isOrphan(_Proc watch, _Proc? parent) {
   if (watch.ppid <= 1) {
     return true;

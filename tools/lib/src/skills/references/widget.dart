@@ -277,10 +277,15 @@ for the token first.
 
 ## Text: chrome is looked up, content arrives resolved
 
-A widget's own fixed label may come from `S.current` — a page titles its own
-`AppBar` that way. Anything depending on the domain or the data — an item's
-title, a formatted date, a pluralised count — arrives as a finished `String`,
-resolved in the connector where the locale and the domain both live.
+A widget's own fixed label comes from `S.of(context)` — a page titles its own
+`AppBar` that way. Not from `S.current`: that one does not subscribe, and a
+widget nothing else rebuilds keeps the old language.
+
+Anything depending on the domain or the data — an item's title, a formatted
+date, a pluralised count — arrives as a finished `String`, resolved in the
+connector where the locale and the domain both live. `fromStore` has no context,
+so there it is `S.current`, and that needs `loadWordsAhead(store)` in `run_env`
+(`app/lib/language.dart`): without it the words stay one language switch behind.
 `ChoiceItemVm.label` states it in one line: **label is data, not design**.
 
 ## Before you write one

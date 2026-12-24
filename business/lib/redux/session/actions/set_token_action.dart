@@ -9,8 +9,8 @@ import '../../common/action.dart';
 /// app had no way to end one. Every other field setter in this template takes a
 /// nullable value for the same reason.
 ///
-/// Writing it re-runs the auth guard — `run_env` hands auto_route a
-/// `reevaluateListenable` over `session.token != null` — so this action is also
+/// Writing it re-runs the auth guard — the router listens for
+/// `session.token != null` (`AppRouter.sessionConfig`) — so this action is also
 /// what bounces the user between the auth area and the app.
 class SetTokenAction extends Action {
   SetTokenAction({required this.value});

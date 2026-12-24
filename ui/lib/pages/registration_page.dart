@@ -30,7 +30,7 @@ class RegistrationPage extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     body: BaseForm(
       builder: (context, form) => AuthFormContainer(
-        title: S.current.register,
+        title: S.of(context).register,
         children: [
           Gaps.lg,
           EmailFormField(vm: email),
@@ -40,7 +40,7 @@ class RegistrationPage extends StatelessWidget {
           ConfirmPasswordFormField(vm: confirmPassword),
           Gaps.md,
           Button.primary(
-            label: S.current.register,
+            label: S.of(context).register,
             onPressed: () {
               if (form.validateAndSave()) {
                 onPressedRegister();
@@ -49,7 +49,7 @@ class RegistrationPage extends StatelessWidget {
           ),
           Gaps.md,
           Button.text(
-            label: S.current.backToLogIn,
+            label: S.of(context).backToLogIn,
             onPressed: onPressedBackToLogin,
           ),
         ],

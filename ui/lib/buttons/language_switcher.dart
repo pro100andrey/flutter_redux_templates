@@ -15,8 +15,8 @@ import 'theme_switcher.dart';
 /// **The labels are endonyms, and deliberately not translated.** "Українська"
 /// stays Ukrainian in an English UI, because the person reaching for this
 /// control is the one who cannot read the language currently on screen. Running
-/// them through `S.current` would hide each option from exactly the user
-/// looking for it — which is why they are constants here and not l10n keys.
+/// them through `S` would hide each option from exactly the user looking for it
+/// — which is why they are constants here and not l10n keys.
 ///
 /// **Which locales exist is not this widget's fact.** The segments come from
 /// `S.delegate.supportedLocales` — generated from the ARB files, and what

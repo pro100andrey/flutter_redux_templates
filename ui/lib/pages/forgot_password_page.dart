@@ -24,13 +24,13 @@ class ForgotPasswordPage extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     body: BaseForm(
       builder: (context, form) => AuthFormContainer(
-        title: S.current.forgotPassword,
+        title: S.of(context).forgotPassword,
         children: [
           Gaps.lg,
           EmailFormField(vm: email),
           Gaps.md,
           Button.primary(
-            label: S.current.resetPassword,
+            label: S.of(context).resetPassword,
             onPressed: () {
               if (form.validateAndSave()) {
                 onPressedResetPassword();
@@ -39,7 +39,7 @@ class ForgotPasswordPage extends StatelessWidget {
           ),
           Gaps.md,
           Button.text(
-            label: S.current.backToLogIn,
+            label: S.of(context).backToLogIn,
             onPressed: onPressedBackToLogin,
           ),
         ],

@@ -38,8 +38,8 @@ class LogInPage extends StatelessWidget {
   Widget build(BuildContext context) => Scaffold(
     body: BaseForm(
       builder: (context, form) => AuthFormContainer(
-        title: S.current.logIn,
-        subtitle: S.current.logInSubtitle,
+        title: S.of(context).logIn,
+        subtitle: S.of(context).logInSubtitle,
         // Both switchers sit above the form because they are the two things a
         // user may need *before* they can read it — the wrong language or an
         // unreadable contrast is not something to fix after logging in.
@@ -60,13 +60,13 @@ class LogInPage extends StatelessWidget {
           Align(
             alignment: Alignment.centerRight,
             child: Button.text(
-              label: S.current.forgotPassword,
+              label: S.of(context).forgotPassword,
               onPressed: onPressedForgotPassword,
             ),
           ),
           Gaps.md,
           Button.primary(
-            label: S.current.logIn,
+            label: S.of(context).logIn,
             onPressed: () {
               if (form.validateAndSave()) {
                 onPressedLogIn();
@@ -75,7 +75,7 @@ class LogInPage extends StatelessWidget {
           ),
           Gaps.md,
           Button.secondary(
-            label: S.current.register,
+            label: S.of(context).register,
             onPressed: onPressedRegister,
           ),
         ],

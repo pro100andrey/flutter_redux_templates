@@ -11,8 +11,8 @@ import '../models/login_state.dart';
 /// are one change: a state where the user is logged in *and* the login form
 /// still holds their password is one no screen should ever observe.
 ///
-/// Writing `session.token` is what lets the user in. `run_env` hands auto_route
-/// a `reevaluateListenable` over `session.token != null`, so the auth guard
+/// Writing `session.token` is what lets the user in. The router listens for
+/// `session.token != null` (`AppRouter.sessionConfig`), so the auth guard
 /// re-runs the moment this returns and the router leaves the auth area by
 /// itself — no navigation is dispatched here.
 class LogInWithEmailAction extends Action with WaitingAction, BlockingAction {
@@ -36,7 +36,7 @@ class LogInWithEmailAction extends Action with WaitingAction, BlockingAction {
 /// It fakes a success where the other three async actions throw
 /// `UserException('Not implemented yet.')`, and the difference is deliberate:
 /// this is the one request whose *state effect* the rest of the app is built
-/// on. The auth guard, the `reevaluateListenable`, the persisted session and
+/// on. The auth guard, what re-runs it, the persisted session and
 /// every protected route are unreachable — and so undemonstrable and
 /// untestable — until something writes a token. Registration and the two
 /// password flows gate nothing, so their placeholders stay honest refusals.

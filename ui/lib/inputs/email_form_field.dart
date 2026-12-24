@@ -19,7 +19,7 @@ class EmailFormField extends StatelessWidget {
   @override
   Widget build(BuildContext context) => InputFormField(
     vm: vm,
-    labelText: S.current.email,
+    labelText: S.of(context).email,
     prefixIcon: const Icon(Icons.email_outlined),
     keyboardType: TextInputType.emailAddress,
     autofillHints: const [AutofillHints.email],

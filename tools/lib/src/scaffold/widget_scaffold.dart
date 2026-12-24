@@ -99,7 +99,7 @@ class $className extends StatelessWidget {
   @override
   Widget build(BuildContext context) => InputFormField(
     vm: vm,
-    // TODO(frx): the label belongs in localization — S.current.
+    // TODO(frx): the label belongs in localization — S.of(context).
     labelText: '$_label',
   );
 }
@@ -122,7 +122,7 @@ class $className extends StatelessWidget {
   @override
   Widget build(BuildContext context) => ChoiceFormField<$_valueType>(
     vm: vm,
-    // TODO(frx): the label belongs in localization — S.current.
+    // TODO(frx): the label belongs in localization — S.of(context).
     labelText: '$_label',
   );
 }
@@ -146,7 +146,7 @@ class $className extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) => Button.primary(
-    // TODO(frx): the label belongs in localization — S.current.
+    // TODO(frx): the label belongs in localization — S.of(context).
     label: '$_label',
     onPressed: onPressed,
     expand: expand,

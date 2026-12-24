@@ -19,11 +19,15 @@ class ThemeSwitcher extends StatelessWidget {
   Widget build(BuildContext context) => SegmentedControl<ThemeMode>(
     vm: vm,
     segments: [
-      Segment(value: .dark, icon: LucideIcons.moon, label: S.current.darkTheme),
+      Segment(
+        value: .dark,
+        icon: LucideIcons.moon,
+        label: S.of(context).darkTheme,
+      ),
       Segment(
         value: .light,
         icon: LucideIcons.sun,
-        label: S.current.lightTheme,
+        label: S.of(context).lightTheme,
       ),
     ],
   );
