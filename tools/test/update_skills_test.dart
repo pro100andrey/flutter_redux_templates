@@ -1,144 +1,212 @@
+import 'dart:convert';
 import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 import 'package:tools/src/command_runner.dart';
+import 'package:tools/src/scaffold/package_kind.dart';
 import 'package:tools/src/skills/skill_gen.dart';
 
 import 'support/fixture.dart';
 import 'support/in_process.dart';
 
-/// `frx update-skills` — the one derived artifact a generated project could not
-/// re-derive, and the ownership manifest that lets it be swept safely.
+/// `frx update-skills` — how a project gets the skill of the frx it runs — and
+/// the ownership manifest that lets an older frx's skills be swept safely.
 void main() {
   final fx = useFixture();
 
-  Directory skills() => Directory(fx.path('.claude/skills'));
+  // The fixture carries two of the three optional packages. The table names
+  // what is missing, so here nothing is, until a test takes one out.
+  setUp(() => fx.put('storage/pubspec.yaml', 'name: storage\n'));
 
-  File skill(String name) => File(fx.path('.claude/skills/$name/SKILL.md'));
+  final page = p.posix.join('.claude', 'skills', 'frx', 'SKILL.md');
+  final manifest = p.posix.join('.claude', 'skills', SkillGen.manifestName);
 
-  test(
-    'writes every skill and the manifest into a project with none',
-    () async {
-      final r = await runInProcess(fx, ['update-skills', '--no-format']);
-      expect(r.exitCode, 0, reason: r.stderr);
+  Future<void> update() async {
+    final r = await runInProcess(fx, ['update-skills', '--no-format']);
+    expect(r.exitCode, 0, reason: r.stderr);
+  }
 
-      final gen = SkillGen(FrxRunner().visibleCommands);
-      final generated = gen.generate();
-      expect(generated, isNotEmpty);
-      for (final path in generated.keys) {
-        expect(
-          File(fx.path(path)).existsSync(),
-          isTrue,
-          reason: '$path was not written',
-        );
-      }
+  /// The skill findings `doctor` has about the fixture.
+  Future<List<Map<String, dynamic>>> findings() async {
+    final out = (await runInProcess(fx, ['doctor', '--json'])).stdout;
+    final all = (jsonDecode(out) as Map<String, dynamic>)['findings'] as List;
+    return [
+      for (final f in all.cast<Map<String, dynamic>>())
+        if ('${f['message']}'.contains('.claude/skills')) f,
+    ];
+  }
 
-      final owned = SkillGen.ownedIn(skills());
-      expect(owned.version, SkillGen.version);
-      expect(owned.directories, gen.directories());
-    },
-  );
+  test('writes the skill and the manifest into a project with none', () async {
+    await update();
+
+    final expected = SkillGen(FrxRunner().visibleCommands).files();
+    for (final MapEntry(key: path, value: content) in expected.entries) {
+      expect(fx.read(path), content, reason: path);
+    }
+    final owned = SkillGen.ownedIn(Directory(fx.path('.claude/skills')));
+    expect(owned.version, SkillGen.version);
+    expect(owned.directories, {'frx'});
+  });
 
   test('running it twice writes nothing the second time', () async {
-    await runInProcess(fx, ['update-skills', '--no-format']);
+    await update();
     final again = await runInProcess(fx, ['update-skills', '--no-format']);
 
     expect(again.exitCode, 0, reason: again.stderr);
     expect(again.stdout, contains('Already current'));
   });
 
-  test('rewrites a skill that a newer frx says differently', () async {
-    await runInProcess(fx, ['update-skills', '--no-format']);
-    final target = skill('frx-doctor')..writeAsStringSync('stale\n');
+  test('rewrites a text that a newer frx says differently', () async {
+    await update();
+    fx.put(page, 'stale\n');
 
-    final r = await runInProcess(fx, ['update-skills', '--no-format']);
+    await update();
 
-    expect(r.exitCode, 0, reason: r.stderr);
-    expect(target.readAsStringSync(), isNot('stale\n'));
-    expect(target.readAsStringSync(), contains('name: frx-doctor'));
+    expect(fx.read(page), contains('name: frx'));
   });
 
   group('the manifest decides what may be swept', () {
-    test('a skill frx no longer generates is removed', () async {
-      await runInProcess(fx, ['update-skills', '--no-format']);
+    test('the skills an older frx wrote go, and only those', () async {
+      // The tree frx 0.4.0 left: a skill per command, all of them listed, and
+      // beside them one the project wrote — here under a name that looks like
+      // frx's, which is why the name decides nothing.
+      const old = ['frx-add-field', 'frx-graph', 'wiring-artifacts'];
+      for (final name in [...old, 'frx-house-style']) {
+        fx.put('.claude/skills/$name/SKILL.md', '# $name\n');
+      }
+      fx.put(manifest, 'version: 0.4.0\n${old.join('\n')}\n');
 
-      // The state a renamed or retired command leaves: on disk, and listed as
-      // frx's own by the run that wrote it.
-      final retired = Directory(fx.path('.claude/skills/frx-gone'))
-        ..createSync(recursive: true);
-      File(p.join(retired.path, 'SKILL.md')).writeAsStringSync('# gone\n');
-      final manifest = File(p.join(skills().path, SkillGen.manifestName));
-      manifest.writeAsStringSync('${manifest.readAsStringSync()}frx-gone\n');
+      await update();
 
-      final r = await runInProcess(fx, ['update-skills', '--no-format']);
-
-      expect(r.exitCode, 0, reason: r.stderr);
-      expect(retired.existsSync(), isFalse);
-    });
-
-    test('a skill the project wrote itself is left alone', () async {
-      await runInProcess(fx, ['update-skills', '--no-format']);
-
-      // Not in the manifest, so not frx's to remove — whatever it is called.
-      // The prune this replaces matched on a `frx-` prefix, which would have
-      // taken this one and left `wiring-artifacts` behind.
-      final theirs = Directory(fx.path('.claude/skills/frx-house-style'))
-        ..createSync(recursive: true);
-      final file = File(p.join(theirs.path, 'SKILL.md'))
-        ..writeAsStringSync('# ours\n');
-
-      final r = await runInProcess(fx, ['update-skills', '--no-format']);
-
-      expect(r.exitCode, 0, reason: r.stderr);
-      expect(file.readAsStringSync(), '# ours\n');
-    });
-
-    test('every generated skill is listed, not only the frx- ones', () {
-      // `wiring-artifacts` and `data-driven-widgets` were swept by nothing:
-      // the prefix prune knew `frx-` and `asyncredux-`, and by then the tree
-      // had four kinds in it.
-      final gen = SkillGen(FrxRunner().visibleCommands);
+      for (final name in old) {
+        expect(
+          Directory(fx.path('.claude/skills/$name')).existsSync(),
+          isFalse,
+          reason: name,
+        );
+      }
       expect(
-        gen.directories(),
-        containsAll(['wiring-artifacts', 'asyncredux-in-this-template']),
+        fx.read('.claude/skills/frx-house-style/SKILL.md'),
+        '# frx-house-style\n',
       );
-      expect(gen.manifest().split('\n'), containsAll(gen.directories()));
+      expect(fx.read(page), contains('name: frx'));
+    });
+
+    test('a text this frx no longer writes goes too', () async {
+      await update();
+      fx
+        ..put('.claude/skills/frx/references/gone.md', '# gone\n')
+        // Not a text: an OS leaves these, and nobody is misled by one.
+        ..put('.claude/skills/frx/.DS_Store', 'x');
+
+      expect(await findings(), hasLength(1));
+      await update();
+
+      expect(
+        fx.file('.claude/skills/frx/references/gone.md').existsSync(),
+        isFalse,
+      );
+      expect(fx.file('.claude/skills/frx/.DS_Store').existsSync(), isTrue);
+      expect(await findings(), isEmpty);
+    });
+
+    test("a skill called frx that is the project's own is refused", () async {
+      fx
+        ..put(page, '# ours\n')
+        ..put(manifest, 'version: 0.4.0\nfrx-graph\n');
+
+      final r = await runInProcess(fx, ['update-skills', '--no-format']);
+
+      expect(r.exitCode, 70);
+      expect(r.stderr, contains('does not list it, so it is yours'));
+      expect(fx.read(page), '# ours\n');
+      final found = (await findings()).single;
+      expect(found['message'], contains('Rename it'));
+      expect(found['fix'], isNull);
+    });
+  });
+
+  group('the table follows the packages of the project', () {
+    void prune(PackageKind kind) =>
+        Directory(fx.path(kind.dir)).deleteSync(recursive: true);
+
+    test('no package, no row for what writes into it', () async {
+      prune(PackageKind.httpClient);
+      await update();
+
+      expect(fx.read(page), isNot(contains('add-retrofit')));
+      expect(fx.read(page), contains('frx add-package'));
+      expect(await findings(), isEmpty);
+    });
+
+    test('add-package brings its rows along', () async {
+      prune(PackageKind.httpClient);
+      await update();
+
+      final r = await runInProcess(fx, ['add-package', 'http_client']);
+
+      expect(r.exitCode, 0, reason: r.stderr);
+      expect(fx.read(page), contains('frx add-retrofit'));
+      expect(fx.read(page), isNot(contains('frx add-package <kind>')));
+      expect(await findings(), isEmpty);
+    });
+
+    test('and leaves a tree that is not current to doctor', () async {
+      prune(PackageKind.httpClient);
+      await update();
+      fx.put(page, 'edited by hand\n');
+
+      final r = await runInProcess(fx, ['add-package', 'http_client']);
+
+      expect(r.exitCode, 0, reason: r.stderr);
+      expect(fx.read(page), 'edited by hand\n');
+      expect(await findings(), hasLength(1));
+    });
+
+    test('and writes no skill into a project that has none', () async {
+      prune(PackageKind.httpClient);
+
+      final r = await runInProcess(fx, ['add-package', 'http_client']);
+
+      expect(r.exitCode, 0, reason: r.stderr);
+      expect(fx.file(page).existsSync(), isFalse);
+    });
+
+    test('a package gone since is reported', () async {
+      await update();
+      prune(PackageKind.httpClient);
+
+      expect(
+        (await findings()).single['message'],
+        contains('a package has come or gone since'),
+      );
     });
   });
 
   group('doctor', () {
-    Future<String> report() async =>
-        (await runInProcess(fx, ['doctor'])).stdout;
-
     test('says nothing about a project that has never had skills', () async {
-      expect(await report(), isNot(contains('.claude/skills')));
+      expect(await findings(), isEmpty);
     });
 
     test('reports a hand-edited skill, and names the remedy', () async {
-      await runInProcess(fx, ['update-skills', '--no-format']);
-      skill('frx-doctor').writeAsStringSync('edited by hand\n');
+      await update();
+      fx.put(page, 'edited by hand\n');
 
-      final json = (await runInProcess(fx, ['doctor', '--json'])).stdout;
-
-      expect(json, contains('.claude/skills'));
-      expect(json, contains('"fix":"skills"'));
+      expect((await findings()).single['fix'], 'skills');
     });
 
-    test('--fix brings them back', () async {
-      await runInProcess(fx, ['update-skills', '--no-format']);
-      skill('frx-doctor').writeAsStringSync('edited by hand\n');
+    test('--fix brings it back', () async {
+      await update();
+      fx.put(page, 'edited by hand\n');
 
       await runInProcess(fx, ['doctor', '--fix']);
 
       // Not the exit code: `--fix` also runs build_runner for the missing
       // generated parts a fixture necessarily has, and a fixture has no
       // resolution for it to run against. What is under test is that the
-      // remedy reached the skills, which it does last and independently.
-      expect(
-        skill('frx-doctor').readAsStringSync(),
-        contains('name: frx-doctor'),
-      );
+      // remedy reached the skill, which it does last and independently.
+      expect(fx.read(page), contains('name: frx'));
     });
   });
 }

@@ -9,13 +9,11 @@ import 'writing_command.dart';
 
 /// Rewrites `.claude/skills/` from the CLI that is running.
 ///
-/// **The one artifact a generated project could not refresh.** `frx create`
-/// packs `.claude/` into the archive and leaves `tools/` behind, so a project
-/// arrives with the skills of whichever frx made it and no way to re-derive
-/// them — `skills_freshness_test` says as much, and was right when it was
-/// written. It stopped being right the moment `SkillGen` moved into `lib/`: the
-/// generator reads nothing but the command objects, so it is already inside
-/// every installed binary. What was missing was a way to ask it.
+/// A project arrives with the skill of whichever frx made it. The generator is
+/// inside every installed binary, so this is how a project asks a newer one.
+///
+/// **It removes what an older frx wrote**: up to 0.4.0 that was a skill per
+/// command, twenty-six directories, every one of them in the manifest.
 ///
 /// **It edits rather than creates**, which is not a detail. Every file it
 /// writes is one it wrote last time, so routing them through the overwrite
@@ -48,23 +46,17 @@ class UpdateSkillsCommand extends WritingCommand {
   @override
   Future<WritePlan> planFor(FrxWorkspace repo, ArgResults results) async {
     final owned = SkillGen.ownedIn(repo.claudeSkills);
-    // One `SkillGen`, so the tree is rendered once: the plan wants its
-    // content and the header wants its count, and they are the same render.
-    final gen = SkillGen(runner!.visibleCommands);
-    final changes = Changeset(gen.changesIn(repo));
+    final changes = Changeset(
+      SkillGen(runner!.visibleCommands).changesIn(repo),
+    );
     // `Changeset.changes` hands out a copy; one is enough for two counts.
     final planned = changes.changes;
-    final skills = planned.where((c) => c.path.endsWith('SKILL.md')).length;
-    final removed = planned.whereType<DeleteDirectory>().length;
+    final texts = planned.where((c) => c.path.endsWith('.md')).length;
+    final retired = planned.whereType<DeleteDirectory>().length;
 
     return WritePlan(
       changes: changes,
-      // `gen.directories().length`, not another `generate()`: the header
-      // wants a count, and rendering thirty documents a third time to take
-      // `.length` of them is the sort of thing this repository measures.
-      header:
-          'Skills — ${gen.directories().length} for frx '
-          '${SkillGen.version}',
+      header: 'Skill "${SkillGen.directory}" for frx ${SkillGen.version}',
       narrate: () {
         if (changes.isEmpty) {
           console.out.writeln('  Already current — nothing to do.');
@@ -76,15 +68,16 @@ class UpdateSkillsCommand extends WritingCommand {
           );
         }
         console.out.writeln(
-          skills == 0 && removed == 0
-              ? '  Every skill is current; only the manifest moved.'
-              : '  $skills skill(s) rewritten'
-                    '${removed == 0 ? '' : ', $removed removed'}.',
+          texts == 0 && retired == 0
+              ? '  The skill is current; only the manifest moved.'
+              : '  $texts file(s) of it change'
+                    '${retired == 0 ? '' : '; $retired skill(s) an older frx '
+                              'wrote go'}.',
         );
       },
       closing: changes.isEmpty
           ? null
-          : 'The skills are what an agent reads before it writes. Re-run this '
+          : 'The skill is what an agent reads before it writes. Re-run this '
                 'after every frx upgrade.',
     );
   }

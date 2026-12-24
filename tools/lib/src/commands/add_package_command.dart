@@ -2,8 +2,10 @@ import 'package:args/args.dart';
 
 import '../engine/changeset.dart';
 import '../scaffold/package_scaffold.dart';
+import '../skills/skill_gen.dart';
 import '../util/console.dart';
 import '../workspace/frx_workspace.dart';
+import 'frx_command.dart';
 import 'writing_command.dart';
 
 /// Adds a workspace member — a whole pub package, resolved and lintable.
@@ -71,7 +73,12 @@ class AddPackageCommand extends WritingCommand {
     }
 
     return WritePlan(
-      changes: Changeset(createPackage(repo, kind)),
+      changes: Changeset([
+        ...createPackage(repo, kind),
+        // The skill's table lists the commands that have somewhere to write.
+        // Left to the next `doctor`, it would report frx's own omission.
+        ...SkillGen(runner!.visibleCommands).changesAdding(kind, repo),
+      ]),
       header: 'Package "${kind.dir}" — ${kind.summary}',
       narrate: () => console.out
         ..writeln('  Workspace:')

@@ -7,6 +7,18 @@ editor reads the CLI's contract out of generated constants, so a version pair
 that can drift will. Entries here therefore cover both halves, and CLI-only
 changes are marked as such.
 
+## Unreleased
+
+### Changed
+
+- **One agent skill instead of twenty-six.** `.claude/skills/frx/` holds a table
+  of what somebody needs and which command gives it, and a text per artifact
+  beside it. The skills it replaces were never opened, and their descriptions
+  cost every session about 6 KB; this one costs about 0.6 KB. Commands that write
+  into a package the project was made without are left out of the table, and
+  `add-package` brings them in. `frx update-skills` removes the old skills by
+  `.frx-owned` and leaves every other one alone. *(CLI)*
+
 ## 0.4.0
 
 ### Added

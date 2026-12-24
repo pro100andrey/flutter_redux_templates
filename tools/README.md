@@ -96,7 +96,7 @@ Every command but `create` has a short alias, in the second column. `frx --help`
 | `check` | `ck` | Whether the wiring of the given files is whole — silent when it is; what an agent's hook runs after a write |
 | **Workflow** | | |
 | `upgrade` | `up` | Replace this binary with the newest release (`--check` asks without installing; needs `tar`) |
-| `update-skills` | `us` | Rewrite `.claude/skills/` from this frx's own commands — what `doctor --fix` runs for a stale tree |
+| `update-skills` | `us` | Rewrite the agent skill `.claude/skills/frx/` from this frx's own commands — what `doctor --fix` runs for a stale one |
 
 ---
 
@@ -808,7 +808,8 @@ store's.
 | A file frx read but the analyzer could only recover a tree from | — |
 | An `import` or `export` of a project file that is not there — what a removal leaves behind | — |
 | Two getters on one facade with the same body | — |
-| `.claude/skills/` written by a different frx, or edited by hand | `skills` |
+| The agent skill in `.claude/skills/frx/` written by a different frx, edited by hand, or out of step with the packages the project has | `skills` |
+| A skill of the project's own at `.claude/skills/frx/`, where frx writes | — |
 | A hook in `.claude/settings.json` naming a script that is not there | — |
 | A NUL byte in a source file, which makes `grep` skip it as binary | — |
 | **Placement:** a selector outside the facade, an action file outside its substate's `actions/`, an `@RoutePage()` class outside the connectors package, a view-model field left out of the equality it declares | — |
@@ -878,6 +879,28 @@ blocks nothing.
 a project made before this keeps it until it is replaced. Copy the new script
 from this repository's `.claude/hooks/`, and in `.claude/settings.json` move the
 entry from `PreToolUse` to `PostToolUse` and name the new script in it.
+
+#### The agent skill
+
+`.claude/skills/frx/` is one skill: a table of what somebody needs and which
+command gives it, the rules no single command carries, and a text per artifact
+in `references/`, opened when one is needed. `frx create` writes it, `frx
+update-skills` rewrites it after an upgrade, and `doctor` compares it with what
+this frx would write.
+
+The table follows the project. A command that writes into a package the project
+was made without has no row, and `add-package` brings its rows along.
+
+`.claude/skills/.frx-owned` lists what frx wrote. Only that is ever rewritten or
+removed, so skills of your own stay as they are, and so does one of yours called
+`frx`: the update refuses until it is renamed. Do not correct the text by hand.
+Where the project has moved on from the template, say so in its `CLAUDE.md` or
+`AGENTS.md`, which the skill tells its reader to believe first.
+
+**Coming from 0.4.0 or before**, where there was a skill per command:
+`frx update-skills` removes them. A tree without `.frx-owned` is not touched by
+that; delete the `frx-*` directories, `wiring-artifacts`, `data-driven-widgets`
+and `asyncredux-in-this-template` yourself.
 
 #### An async reducer and the state it returns
 

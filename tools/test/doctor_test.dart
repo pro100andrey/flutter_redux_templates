@@ -396,7 +396,7 @@ class _StateChangeObserver {
       final docs = await runInProcess(fx, ['flow', '--md']);
       expect(docs.exitCode, 0, reason: docs.stderr);
       fx
-        ..put('.claude/skills/frx-doctor/SKILL.md', 'stale\n')
+        ..put('.claude/skills/frx/SKILL.md', 'stale\n')
         ..put('docs/flows/README.md', 'stale\n')
         ..put('.frxrc', '{"frx": "$version"}');
     }
@@ -461,9 +461,7 @@ class _StateChangeObserver {
     Future<String> staleTreeWrittenBy(String version) async {
       final wrote = await runInProcess(fx, ['update-skills', '--no-format']);
       expect(wrote.exitCode, 0, reason: wrote.stderr);
-      fx
-          .file('.claude/skills/frx-doctor/SKILL.md')
-          .writeAsStringSync('stale\n');
+      fx.file('.claude/skills/frx/SKILL.md').writeAsStringSync('stale\n');
       final manifest = fx.file('.claude/skills/.frx-owned');
       manifest.writeAsStringSync(
         manifest.readAsStringSync().replaceFirst(

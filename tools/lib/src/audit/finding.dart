@@ -67,8 +67,8 @@ class FlowDocsFix extends Fix {
 /// Rewrite `.claude/skills/` from the frx that is running.
 ///
 /// Carries nothing, for [FlowDocsFix]'s reason: the tree is a pure function of
-/// the CLI's own commands, so one stale skill and thirty are the same single
-/// rewrite.
+/// the CLI's own commands and the project's packages, so one stale text and ten
+/// are the same single rewrite.
 class SkillsFix extends Fix {
   const SkillsFix();
 

@@ -209,7 +209,9 @@ lib/src/
                GraphRead, each file read once, and a pass per question over it
                (dispatch, selector, composition); orphans — what frx found no
                use of; focus — the part around one node
-  skills/      the agent skills, rendered from the commands they are handed
+  skills/      the agent skill: its table, rendered from the commands it is
+               handed and the packages the project has, and references/, a
+               text per artifact
   upgrade/     frx's own self-update
   template/    the packed project template `create` unpacks
   audit/       the checks `doctor` walks, and the Finding/Fix they report —

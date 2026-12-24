@@ -147,7 +147,9 @@ class CreateCommand extends Command<int> with NameArg {
         PackageKind.byName(name)!,
     ];
 
-    final skills = SkillGen(runner!.visibleCommands).files();
+    final skills = SkillGen(
+      runner!.visibleCommands,
+    ).files(without: {...without});
 
     try {
       // The plan holds every file's destination and bytes, so what is refused,
@@ -214,13 +216,13 @@ class CreateCommand extends Command<int> with NameArg {
     }
   }
 
-  /// Writes the agent skills this frx generates into the new project.
+  /// Writes the agent skill this frx generates into the new project.
   ///
   /// Not in the archive — see `.claude/skills/**` in `mold.yaml` — so a
-  /// project's skills describe the binary that made it, and a version bump no
-  /// longer has to repack the template for its one-line stamp. No mold
-  /// substitution to apply: the skills name commands and files, never the
-  /// template's identity tokens.
+  /// project's skill describes the binary that made it and the packages it was
+  /// made with, and a version bump no longer has to repack the template for its
+  /// one-line stamp. No mold substitution to apply: the skill names commands
+  /// and files, never the template's identity tokens.
   static void _writeSkills(
     Map<String, String> skills, {
     required String target,

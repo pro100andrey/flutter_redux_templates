@@ -4,130 +4,114 @@ import 'package:args/command_runner.dart';
 import 'package:path/path.dart' as p;
 
 import '../engine/changeset.dart';
+import '../scaffold/package_kind.dart';
+import '../util/refusal.dart';
 import '../util/version.dart';
 import '../workspace/frx_workspace.dart';
-import 'asyncredux_in_this_template.dart';
-import 'command_skill.dart';
-import 'data_driven_widgets.dart';
-import 'situation.dart';
-import 'situations.dart';
-import 'wiring_artifacts.dart';
+import 'command_row.dart';
+import 'references.dart';
+import 'skill_page.dart';
 
-/// Generates one agent skill per frx command, plus the router that sits over
-/// them, into the repository's `.claude/skills/`.
+/// Generates the agent skill `frx` into the repository's `.claude/skills/`: a
+/// table of what somebody needs and which command gives it, and the texts about
+/// the artifacts beside it.
 ///
-/// **Why one per command.** A traced run measured the failure this replaces: an
-/// agent read `frx --help`, then `README.md`'s full command map, then
-/// `frx help` for eleven commands — all inside the first forty seconds — and
-/// then, thirty minutes later, hand-wrote fifty-six selector getters and every
-/// state field. Three documents carried the index and none of them fired at the
-/// moment of writing. A skill's description is matched by the harness on every
-/// step instead of being recalled, so the decision is made where it is taken.
+/// **Why one, when it was one per command.** The descriptions were meant to
+/// fire at the moment of writing: an agent had read `frx --help` and the
+/// README, and thirty minutes later hand-wrote fifty-six selector getters. They
+/// did not. The session logs of one machine hold not one opening of any of
+/// them, while twenty-six descriptions cost every session about 6 KB. What they
+/// were for is done by the hook that runs `frx check` after a write: it names
+/// the missing getter whether or not anything was read.
 ///
-/// **What is generated and what is authored.** Everything mechanical — the
-/// invocation, the aliases, the flag list — comes off the `Command` objects
-/// themselves, so it cannot drift from the CLI the way a hand-kept copy does
-/// (this repository has already paid for that once, in the editor extension).
-/// The one authored part is [Situation.when]: the description is the trigger,
-/// and it has to match how the task sounds in someone's head, not what the
-/// command is called. "A value computed from state" finds `add-selector`;
-/// "add-selector" only finds it if you already knew.
+/// **What is generated and what is authored.** The command in a row, its
+/// arguments and which commands preview come off the `Command` objects, so they
+/// cannot drift from the CLI the way a hand-kept copy does. How a need sounds
+/// before the command is known ([CommandRow.need]) and what its help leaves out
+/// ([Reference]) are written.
+///
+/// **What depends on the project.** A command that writes into a package the
+/// project was made without has no row, and `add-package` has one only while
+/// something is missing. So `add-package` itself changes this skill: see
+/// [changesAdding].
 class SkillGen {
-  /// Renders one skill for each command handed in that has a [Situation].
-  ///
   /// Handed the commands rather than building the runner, which imports every
-  /// command there is: the audit reads the skills too, and a module below the
+  /// command there is: the audit reads the skill too, and a module below the
   /// commands cannot construct them. A command passes its runner's
   /// `visibleCommands`.
   SkillGen(this._commands);
 
   final Iterable<Command<int>> _commands;
 
-  Map<String, String>? _generated;
+  /// The one directory under `.claude/skills/` that frx writes.
+  static const directory = 'frx';
 
-  /// path (relative to repo root) -> file content, rendered once per instance.
-  ///
-  /// Rendering walks every command's parser and writes every skill. The audit
-  /// runs on every debounced save in the editor and asks three questions of the
-  /// same tree, so the answer is held here rather than re-derived per question.
-  Map<String, String> generate() => _generated ??= _render();
-
-  Map<String, String> _render() => {
-    for (final (cmd, s) in _commandsWithSkills())
-      _pathOf('frx-${cmd.name}'): renderCommandSkill(cmd, s),
-    for (final entry in _authored.entries) _pathOf(entry.key): entry.value,
-  };
-
-  /// The skills no command derives, by directory name, in the order they
-  /// follow the command skills in the tree.
-  static const _authored = <String, String>{
-    'wiring-artifacts': wiringArtifactsSkill,
-    'asyncredux-in-this-template': asyncReduxSkill,
-    'data-driven-widgets': dataDrivenWidgetsSkill,
-  };
-
-  /// Each command handed in that has a situation, paired with it. A command
-  /// without one is covered by the router instead.
-  Iterable<(Command<int>, Situation)> _commandsWithSkills() sync* {
-    for (final cmd in _commands) {
-      if (situations[cmd.name] case final s?) {
-        yield (cmd, s);
-      }
-    }
+  /// path (relative to repo root) -> file content, for a project that lacks the
+  /// packages in [without].
+  Map<String, String> generate({Set<PackageKind> without = const {}}) {
+    final rows = _rows(without);
+    final references = {
+      for (final (_, row) in rows) ?row.more,
+      // The page itself sends the reader to these two.
+      Reference.widget,
+      Reference.asyncRedux,
+    };
+    return {
+      _path('SKILL.md'): renderSkillPage(rows, missing: without),
+      for (final reference in references) _path(reference.path): reference.text,
+    };
   }
 
-  static String _pathOf(String directory) =>
-      '.claude/skills/$directory/SKILL.md';
+  List<(Command<int>, CommandRow)> _rows(Set<PackageKind> without) {
+    final byName = {for (final c in _commands) c.name: c};
+    final nowhereToWrite = {
+      for (final kind in without) ...kind.writtenBy,
+      if (without.isEmpty) 'add-package',
+    };
+    return [
+      for (final MapEntry(key: name, value: row) in commandRows.entries)
+        if (!nowhereToWrite.contains(name))
+          if (byName[name] case final command?) (command, row),
+    ];
+  }
+
+  static String _path(String file) =>
+      p.posix.join('.claude', 'skills', directory, file);
 
   /// The file that records which skill directories frx wrote, and with which
   /// version.
   ///
-  /// **Ownership, not a prefix.** The tree is generated whole, so a skill for a
-  /// command that no longer exists has to go rather than linger as a trigger
-  /// for nothing — and the prune that did that matched `frx-` and
-  /// `asyncredux-`, which by then was two of the four kinds generated:
-  /// `wiring-artifacts` and `data-driven-widgets` were never swept, so renaming
-  /// either would have left the old one live. A prefix cannot be the rule
-  /// anyway, because a project may keep skills of its own beside these, and
-  /// deleting one of those is not a mistake it can recover from.
+  /// **Ownership, not a prefix.** What frx no longer generates has to go rather
+  /// than linger as a trigger for nothing, and a project may keep skills of its
+  /// own beside frx's, whatever they are called. Deleting one of those is not a
+  /// mistake it can recover from, so only a name frx wrote down is swept.
   static const manifestName = '.frx-owned';
 
-  /// The frx these skills are generated by — what the manifest records and what
+  /// The frx this skill is generated by — what the manifest records and what
   /// `doctor` compares a project's copy against.
   static const String version = frxVersion;
 
-  /// [manifestName]'s content for what [generate] produces.
-  String manifest() => _manifestOf(directories());
+  /// [manifestName]'s content.
+  static const manifest =
+      '''
+# Written by `frx update-skills`. Do not edit.
+#
+# Every directory below is frx's to rewrite and to remove.
+# Anything in .claude/skills/ that is not listed here is
+# yours, and frx will not touch it.
+version: $frxVersion
+$directory
+''';
 
-  /// Every file a fresh `.claude/skills/` holds — the skills and the manifest
-  /// that records them — by path relative to the project root.
+  /// Every file a fresh `.claude/skills/` holds — the skill and the manifest
+  /// that records it — by path relative to the project root.
   ///
-  /// What `frx create` writes into a new project: nothing there to sync
-  /// against or to delete, so none of [changesIn]'s reading applies.
-  Map<String, String> files() => {
-    ...generate(),
-    p.posix.join('.claude', 'skills', manifestName): manifest(),
-  };
-
-  static String _manifestOf(Set<String> produced) {
-    final b = StringBuffer()
-      ..writeln('# Written by `frx update-skills`. Do not edit.')
-      ..writeln('#')
-      ..writeln("# Every directory below is frx's to rewrite and to remove.")
-      ..writeln('# Anything in .claude/skills/ that is not listed here is')
-      ..writeln('# yours, and frx will not touch it.')
-      ..writeln('version: $frxVersion');
-    for (final dir in (produced.toList()..sort())) {
-      b.writeln(dir);
-    }
-    return b.toString();
-  }
-
-  /// The skill directory names [generate] produces.
-  Set<String> directories() => _directoriesOf(generate());
-
-  static Set<String> _directoriesOf(Map<String, String> generated) => {
-    for (final path in generated.keys) p.split(path)[2],
+  /// What `frx create` writes into a new project made without the packages in
+  /// [without]: nothing there to sync against or to delete, so none of
+  /// [changesIn]'s reading applies.
+  Map<String, String> files({Set<PackageKind> without = const {}}) => {
+    ...generate(without: without),
+    p.posix.join('.claude', 'skills', manifestName): manifest,
   };
 
   /// What the manifest under [skillsDir] says was written, and by which
@@ -174,43 +158,81 @@ class SkillGen {
 
   /// The changes that bring `.claude/skills/` under [repo] up to this frx.
   ///
-  /// Built here rather than in the command because there are two callers and
-  /// they must not drift: `frx update-skills` previews it, `doctor --fix`
-  /// applies it. A second derivation of "what updating skills means" is the
-  /// shape this repository keeps paying for.
+  /// Built here rather than in the command because there are several callers
+  /// and they must not drift: `frx update-skills` previews it, `doctor --fix`
+  /// applies it, the audit asks whether there is anything in it. An unchanged
+  /// file is left out, so a project already current plans nothing.
   ///
-  /// An unchanged file is left out, so a project already current plans nothing.
-  List<Change> changesIn(FrxWorkspace repo) {
-    final skillsDir = repo.claudeSkills;
-    final generated = generate();
-    final changes = <Change>[
-      for (final entry in generated.entries)
-        ?_sync(File(p.join(repo.root.path, entry.key)), entry.value),
-    ];
+  /// Refused when a directory called `frx` is there and the manifest does not
+  /// name it: that one is the project's, and this would overwrite it.
+  List<Change> changesIn(FrxWorkspace repo) => _changes(repo, _missingIn(repo));
 
-    // Only what the last run recorded as its own, minus what this run makes. A
-    // skill the project wrote itself is not in the manifest, so it is never a
-    // candidate — which is the whole reason the manifest exists.
-    final produced = _directoriesOf(generated);
-    final stale = ownedIn(skillsDir).directories.difference(produced).toList()
-      ..sort();
-    for (final dir in stale) {
-      final directory = Directory(p.join(skillsDir.path, dir));
-      if (directory.existsSync()) {
-        changes.add(DeleteDirectory(directory.path));
-      }
-    }
-
-    final manifest = _sync(
-      File(p.join(skillsDir.path, manifestName)),
-      _manifestOf(produced),
-    );
-    if (manifest != null) {
-      changes.add(manifest);
-    }
-
-    return changes;
+  /// The changes that add the rows [kind] brings, for the changeset that
+  /// creates it — or none, when this tree is not this frx's as it stands: never
+  /// written, written by another version, edited by hand. Then it is not one
+  /// package's business to rewrite it, and the audit already reports it.
+  List<Change> changesAdding(PackageKind kind, FrxWorkspace repo) {
+    final missing = _missingIn(repo);
+    return _isTheProjects(repo) || _changes(repo, missing).isNotEmpty
+        ? const []
+        : _changes(repo, missing.difference({kind}));
   }
+
+  static Set<PackageKind> _missingIn(FrxWorkspace repo) => {
+    for (final kind in PackageKind.values)
+      if (!kind.existsIn(repo)) kind,
+  };
+
+  static bool _isTheProjects(FrxWorkspace repo) {
+    final skillsDir = repo.claudeSkills;
+    return Directory(p.join(skillsDir.path, directory)).existsSync() &&
+        !ownedIn(skillsDir).directories.contains(directory);
+  }
+
+  List<Change> _changes(FrxWorkspace repo, Set<PackageKind> without) {
+    final skillsDir = repo.claudeSkills;
+    if (_isTheProjects(repo)) {
+      throw const FrxRefusal(
+        '.claude/skills/$directory/ is where frx writes its skill, and '
+        '$manifestName does not list it, so it is yours and stays as it is. '
+        'Rename it — or delete it, if frx wrote it — and run '
+        '`frx update-skills`.',
+      );
+    }
+
+    final generated = {
+      for (final MapEntry(key: path, value: content) in generate(
+        without: without,
+      ).entries)
+        p.normalize(p.join(repo.root.path, path)): content,
+    };
+    // Only what the last run recorded as its own: the directories this frx no
+    // longer writes, and the texts it no longer writes in the one it does.
+    final retired = ownedIn(
+      skillsDir,
+    ).directories.difference(const {directory}).toList()..sort();
+    return [
+      for (final MapEntry(key: path, value: content) in generated.entries)
+        ?_sync(File(path), content),
+      for (final file in _textsIn(Directory(p.join(skillsDir.path, directory))))
+        if (!generated.containsKey(file)) DeleteFile(file),
+      for (final dir in retired)
+        if (Directory(p.join(skillsDir.path, dir)) case final old
+            when old.existsSync())
+          DeleteDirectory(old.path),
+      ?_sync(File(p.join(skillsDir.path, manifestName)), manifest),
+    ];
+  }
+
+  /// The markdown under [dir], sorted. Not every file: what an OS drops into a
+  /// folder is nobody's skill.
+  static List<String> _textsIn(Directory dir) => dir.existsSync()
+      ? ([
+          for (final entity in dir.listSync(recursive: true))
+            if (entity is File && entity.path.endsWith('.md'))
+              p.normalize(entity.path),
+        ]..sort())
+      : const [];
 
   /// The write that makes [file] say [content] — none when it already does.
   static Change? _sync(File file, String content) {
