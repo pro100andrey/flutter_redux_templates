@@ -1,3 +1,5 @@
+import 'dart:io';
+
 import 'package:args/args.dart';
 import 'package:path/path.dart' as p;
 
@@ -31,9 +33,9 @@ class AddWidgetCommand extends WritingCommand {
       ..addOption(
         'dir',
         help:
-            'Folder under ui/lib/ to write into, e.g. inputs. Required — a new '
-            'name creates the folder. `frx list-widget-dirs` lists the ones '
-            'in use.',
+            'Folder under ui/lib/ to write into, e.g. inputs or '
+            'reader/composites. Required — a new name creates the folder. '
+            '`frx list-widget-dirs` lists the ones in use.',
       );
   }
 
@@ -91,46 +93,57 @@ class AddWidgetCommand extends WritingCommand {
         'A name that does not exist yet creates the folder.',
       );
     }
-    if (_folderProblem(raw, kind, repo) case final problem?) {
+    final dir = FrxWorkspace.underUiLib(raw);
+    if (_folderProblem(dir, kind, repo) case final problem?) {
       usageException(problem);
     }
-    return raw;
+    return dir;
   }
 
-  /// Why [raw] cannot be the folder under `ui/lib/` a [kind] widget is
+  /// Why [dir] cannot be the folder under `ui/lib/` a [kind] widget is
   /// written into, or null when it can.
   static String? _folderProblem(
-    String raw,
+    String dir,
     WidgetKind kind,
     FrxWorkspace repo,
   ) {
-    if (FrxWorkspace.notWidgetDirs.contains(raw)) {
-      return '--dir "$raw" is not a widget folder. ${_whyNot(raw)}\n'
-          'Name the folder the widget belongs in, e.g. '
-          '${kind.homeDir ?? 'cards'}.';
-    }
-    // An existing folder is targetable as it is named. Only a folder about to
-    // be created has to follow the convention — otherwise the editor's picker
-    // would offer names (`myWidgets`) that this then refuses.
-    if (repo.widgetDirs().contains(raw)) {
-      return null;
+    final segments = dir.split('/');
+    for (final segment in segments) {
+      if (FrxWorkspace.notWidgetDirs.contains(segment)) {
+        return '--dir "$dir" is not a widget folder. ${_whyNot(segment)}\n'
+            'Name the folder the widget belongs in, e.g. '
+            '${kind.homeDir ?? 'cards'}.';
+      }
     }
 
-    // One path segment: a folder, not a path. Keeps `--dir ../../etc` and
-    // nested trees out — a widget folder sits one level under lib/, which is
-    // what the relative imports the scaffold writes are computed against.
-    final Casing parsed;
-    try {
-      parsed = Casing.parse(raw);
-    } on FormatException catch (e) {
-      return 'Invalid --dir "$raw": ${e.message}';
+    // What exists is targetable as it is named; only a folder about to be
+    // created has to follow the convention — otherwise the editor's picker
+    // would offer names (`myWidgets`) that this then refuses. So the longest
+    // part of the path that is there is taken as it is.
+    var there = segments.length;
+    while (there > 0 && !_exists(repo, segments.take(there))) {
+      there--;
     }
-    if (parsed.snake != raw) {
-      return 'Invalid --dir "$raw": a new folder needs a single '
-          'lower_snake_case name (did you mean "${parsed.snake}"?).';
+    final asked = [...segments.take(there)];
+    for (final segment in segments.skip(there)) {
+      // Each one a plain name, which also keeps `--dir ../../etc` out.
+      try {
+        asked.add(Casing.parse(segment).snake);
+      } on FormatException catch (e) {
+        return 'Invalid --dir "$dir": ${e.message}';
+      }
+    }
+    final name = asked.join('/');
+    if (name != dir) {
+      return 'Invalid --dir "$dir": a new folder needs a lower_snake_case '
+          'name (did you mean "$name"?).';
     }
     return null;
   }
+
+  static bool _exists(FrxWorkspace repo, Iterable<String> segments) =>
+      segments.every((s) => s.isNotEmpty && !s.startsWith('.')) &&
+      Directory(p.joinAll([repo.uiLib.path, ...segments])).existsSync();
 
   static String _whyNot(String dir) => switch (dir) {
     'pages' => 'A page is scaffolded by `frx add-page`, which wires its route.',

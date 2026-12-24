@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:test/test.dart';
-import 'package:tools/src/model/widget_artifact.dart';
 import 'package:tools/src/scaffold/artifact_templates.dart';
 import 'package:tools/src/util/casing.dart';
 
@@ -39,16 +38,6 @@ void main() {
         Casing.parse('log_in'),
         Casing.parse('nickname'),
         'String?',
-      ),
-    );
-    expectParses(
-      ArtifactTemplates.connector(
-        Casing.parse('avatar'),
-        const LocatedWidget(
-          dir: 'badges',
-          file: 'avatar_badge.dart',
-          className: 'AvatarBadge',
-        ),
       ),
     );
     expectParses(ArtifactTemplates.model(Casing.parse('user'), json: true));

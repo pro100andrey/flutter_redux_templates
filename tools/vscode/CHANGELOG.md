@@ -9,6 +9,18 @@ changes are marked as such.
 
 ## Unreleased
 
+### Added
+
+- **`add-connector` fills the connector in.** It reads the widget's constructor
+  and writes the fields of the `_Vm`, `equals:` and what the builder passes on,
+  with the imports their types need. A callback is not compared, only whether an
+  optional one is there. What is left is a `TODO` per field in `fromStore`:
+  where the value comes from. *(CLI)*
+
+- **A widget folder can be inside another.** `add-widget --dir reader/composites`
+  was refused. `list-widget-dirs` and the editor's picker list such folders, and
+  `add-connector` and `remove` find the widgets in them. *(CLI and extension)*
+
 ### Changed
 
 - **One agent skill instead of twenty-six.** `.claude/skills/frx/` holds a table

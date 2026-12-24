@@ -303,6 +303,12 @@ class _Supply {
   }
 }
 
+/// Every name [file] hands to whoever imports it, through its exports too. An
+/// export that cannot be read leaves what the file declares itself.
+Set<String> namesHandedOutBy(File file) =>
+    _Supply(p.dirname(file.path))._names(file, {}) ??
+    declaredNamesIn(sourceIndex.unitFor(file));
+
 /// Every name a compilation unit hands to whoever imports it.
 ///
 /// An extension contributes its member names as well as its own: `.toIList()`

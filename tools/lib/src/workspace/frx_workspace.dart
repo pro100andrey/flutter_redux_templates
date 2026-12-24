@@ -259,7 +259,8 @@ class FrxWorkspace {
   Directory get uiPages => _dir(['ui', 'lib', 'pages']);
   Directory get uiLib => _dir(['ui', 'lib']);
 
-  /// Directories under `ui/lib/` that hold widgets, by folder name, sorted.
+  /// Directories under `ui/lib/` that hold widgets, at any depth, by their path
+  /// under it with `/` between — `inputs`, `reader/composites` — sorted.
   ///
   /// Backs both `list-widget-dirs` and what `add-widget` says of a missing
   /// `--dir`, so the two never disagree about what exists. The list is a
@@ -276,13 +277,33 @@ class FrxWorkspace {
       return const [];
     }
 
-    final names = <String>[
-      for (final e in lib.listSync().whereType<Directory>())
-        if (!notWidgetDirs.contains(p.basename(e.path)) &&
-            e.listSync().whereType<File>().any((f) => f.path.endsWith('.dart')))
-          p.basename(e.path),
-    ]..sort();
-    return names;
+    final names = <String>[];
+    void visit(Directory dir, String name) {
+      for (final e in dir.listSync().whereType<Directory>()) {
+        final base = p.basename(e.path);
+        if (base.startsWith('.') || notWidgetDirs.contains(base)) {
+          continue;
+        }
+        final nested = name.isEmpty ? base : '$name/$base';
+        if (e.listSync().whereType<File>().any(
+          (f) => f.path.endsWith('.dart'),
+        )) {
+          names.add(nested);
+        }
+        visit(e, nested);
+      }
+    }
+
+    visit(lib, '');
+    return names..sort();
+  }
+
+  /// [path] as a path under `ui/lib/`: slashes one way, no `./`, and without
+  /// the `ui/lib/` that comes along when it was copied out of a file listing.
+  static String underUiLib(String path) {
+    final clean = p.posix.normalize(path.replaceAll(p.windows.separator, '/'));
+    const uiLib = 'ui/lib/';
+    return clean.startsWith(uiLib) ? clean.substring(uiLib.length) : clean;
   }
 
   /// Folders under `ui/lib/` that are not widget homes: generated output, the
@@ -290,7 +311,8 @@ class FrxWorkspace {
   /// `add-page`, which also wires its route.
   ///
   /// Both a filter for [widgetDirs] and a guard for `add-widget --dir`: a
-  /// folder that is not worth suggesting is not worth writing into either.
+  /// folder that is not worth suggesting is not worth writing into either. At
+  /// any depth: `console/models/` holds what the top one does.
   static const notWidgetDirs = {
     'theme',
     'models',

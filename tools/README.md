@@ -78,7 +78,7 @@ Every command but `create` has a short alias, in the second column. `frx --help`
 | `add-service` | `asvc` | Service + Redux dispatcher pair |
 | `add-retrofit` | `ar` | Retrofit `@RestApi` client |
 | `add-widget` | `aw` | Widget in `ui` — `-k` picks the archetype, `--dir` the folder |
-| `add-connector` | `ac` | A `StoreConnector` in `app` that builds a widget `add-widget` wrote |
+| `add-connector` | `ac` | A `StoreConnector` in `app` over a `ui` widget, its `_Vm` read off the widget's constructor |
 | `add-nav` | `an` | Wire a navigation hop between two pages — callback, dispatch, params |
 | `add-theme-extension` | `ate` | `ThemeExtension` in `ui` |
 | **Edit existing** | | |
@@ -604,7 +604,8 @@ frx add-connector exercise_card                    # → ExerciseCardConnector (
 frx list-widget-dirs                               # folders already in use
 ```
 
-One file per widget, in `ui/lib/<dir>/`, named with every word of the name —
+One file per widget, in `ui/lib/<dir>/` — or deeper, `--dir reader/composites` —
+named with every word of the name —
 `x_axis_label` writes `x_axis_label.dart` and `XAxisLabel`, and `XAxisLabel`
 reads back as the same three words.
 
@@ -627,22 +628,47 @@ every real widget was placed by hand into a folder named for what it *is*.
 `frx list-widget-dirs` and the editor's picker list the folders already in use; a
 name that does not exist yet creates one (`lower_snake_case`), and the folders
 that hold something other than widgets — `theme`, `models`, `generated`, `l10n`,
-`pages` — are refused.
+`pages`, at any depth — are refused.
 
 **A connector builds a widget that exists**, so `add-widget` comes first.
 `add-connector` finds the widget in whichever `ui/lib/<dir>/` holds it, by the
 class its file declares or by the file's name in any casing — the kind's suffix
-included, so `add-connector pin` builds `PinFormField` — then imports it and
-constructs that class in `builder:`. Not `const`,
-and with a `TODO` where the arguments go: every kind takes one, and which `_Vm`
-field feeds it is yours to say. No widget of that name is refused with the
-`add-widget` line to run. A name several widgets answer to exits `64` listing
-one `frx add-connector <folder>/<file>` per candidate; that path, with or
-without `ui/lib/` and `.dart`, names the widget outright:
+included, so `add-connector pin` builds `PinFormField`. No widget of that name is
+refused with the `add-widget` line to run. A name several widgets answer to exits
+`64` listing one `frx add-connector <folder>/<file>` per candidate; that path,
+with or without `ui/lib/` and `.dart`, names the widget outright:
 
 ```bash
 frx add-connector containers/auth_from_container   # → AuthFormContainerConnector
 ```
+
+**The view-model is read off the widget's constructor.** For a widget taking
+`{required this.vm, required this.onClose, this.onRule, this.dense = false}`:
+
+```dart
+    builder: (context, vm) => Notice(
+      vm: vm.notice,
+      onClose: vm.onClose,
+      onRule: vm.onRule,
+      // Left to its default: dense.
+    ),
+…
+  _Vm fromStore() => _Vm(
+    // TODO(frx): notice, read with a selector.
+    // TODO(frx): onClose, dispatching an action.
+    // TODO(frx): onRule, dispatching an action.
+  );
+…
+  _Vm({required this.notice, required this.onClose, required this.onRule})
+    : super(equals: [notice, onRule != null]);
+```
+
+Where a value comes from is yours: the `TODO`s are the arguments the analyzer
+reports as missing, and nothing else is left. A callback is never compared, only
+whether an optional one is there. A parameter with a default keeps it, and one
+that is itself a widget is a `TODO` in the builder, since a widget is built there
+and not held in a view-model. A widget with type parameters, or with named
+constructors only, gets an empty `_Vm` and one `TODO`.
 
 ---
 

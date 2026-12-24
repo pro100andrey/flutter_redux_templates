@@ -188,7 +188,7 @@ ViewModel? _readViewModelClass(ClassDeclaration decl) {
   return ViewModel(
     className: decl.namePart.typeName.lexeme,
     fields: [
-      for (final p in ctor.parameters.parameters) _readParameter(p, declared),
+      for (final p in ctor.parameters.parameters) vmFieldOf(p, declared),
     ],
     equality: stated.names,
     equalityMentions: stated.mentions,
@@ -220,18 +220,21 @@ FieldConstructor? _dataConstructor(ClassDeclaration decl) {
   return null;
 }
 
-VmField _readParameter(
+/// [param] as a field, its type read off [declaredTypes] when the parameter
+/// does not write one. [name] is what to call it, when that is not what it is
+/// written as.
+VmField vmFieldOf(
   FormalParameter param,
-  Map<String, String> declaredTypes,
-) {
+  Map<String, String> declaredTypes, {
+  String? name,
+}) {
   final token = param.name!;
-  final name = token.lexeme;
   // `this.x` is almost never written with a type — the type sits on the field
   // declaration. Reading only the parameter reports every field of every model
   // in this package as `dynamic`.
   return VmField(
-    name: name,
-    type: param.type?.toSource() ?? declaredTypes[name] ?? 'dynamic',
+    name: name ?? token.lexeme,
+    type: param.type?.toSource() ?? declaredTypes[token.lexeme] ?? 'dynamic',
     required: param.isRequired,
     defaultValue: param.defaultClause?.value.toSource(),
     offset: token.offset,

@@ -108,4 +108,92 @@ void main() {
     expect(res.exitCode, 64);
     expect(res.stderr, contains('my_cards'));
   });
+
+  group('a folder inside a folder', () {
+    Future<Ran> add(String dir, {String kind = 'view'}) => runInProcess(fx, [
+      'add-widget',
+      'pin',
+      '-k',
+      kind,
+      '--dir',
+      dir,
+    ]);
+
+    test('is listed by its path, and what holds no widgets is not', () {
+      put('ui/lib/reader/composites/band.dart');
+      put('ui/lib/reader/models/tone.dart');
+      put('ui/lib/reader/.cache/x.dart');
+      // `reader` itself holds folders and no file, so it is no home yet.
+      expect(dirs(), ['reader/composites']);
+    });
+
+    test('is created, and the widget imports from where it is', () async {
+      final res = await add('reader/composites', kind: 'field');
+      expect(res.exitCode, 0, reason: res.stderr);
+      final source = fx.read('ui/lib/reader/composites/pin_form_field.dart');
+      expect(source, contains("import '../../models/value_changed.dart';"));
+      expect(source, contains("import '../../inputs/input_form_field.dart';"));
+    });
+
+    test('inside the folder a part lives in, the import is one up', () async {
+      final res = await add('inputs/codes', kind: 'field');
+      expect(res.exitCode, 0, reason: res.stderr);
+      expect(
+        fx.read('ui/lib/inputs/codes/pin_form_field.dart'),
+        contains("import '../input_form_field.dart';"),
+      );
+    });
+
+    test('a path copied with `ui/lib/` in front is the same folder', () async {
+      // It used to be refused for its slashes; taken as written now, it would
+      // make ui/lib/ui/lib/.
+      final res = await add('ui/lib/reader/composites/');
+      expect(res.exitCode, 0, reason: res.stderr);
+      expect(fx.file('ui/lib/reader/composites/pin.dart').existsSync(), isTrue);
+    });
+
+    test('what exists is taken as named, what is new is not', () async {
+      put('ui/lib/myWidgets/legacy.dart');
+      expect((await add('myWidgets/tiles')).exitCode, 0);
+      final res = await add('myWidgets/newTiles');
+      expect(res.exitCode, 64);
+      expect(res.stderr, contains('"myWidgets/new_tiles"'));
+    });
+
+    test('a path out of ui/lib, or into what holds no widgets, is '
+        'refused', () async {
+      for (final dir in ['../../etc', '/etc', '..', '.', 'a/../../b']) {
+        final res = await add(dir);
+        expect(res.exitCode, 64, reason: dir);
+        expect(res.stderr, contains('Invalid --dir'), reason: dir);
+      }
+      final models = await add('reader/models');
+      expect(models.exitCode, 64);
+      expect(models.stderr, contains('not a widget folder'));
+    });
+
+    test('its widgets are found by add-connector and remove', () async {
+      expect((await add('reader/composites')).exitCode, 0);
+      for (final name in ['Pin', 'reader/composites/pin']) {
+        final res = await runInProcess(fx, ['add-connector', name, '--force']);
+        expect(res.exitCode, 0, reason: res.stderr);
+        expect(
+          fx.read('app/lib/connectors/pin_connector.dart'),
+          contains("import 'package:ui/reader/composites/pin.dart';"),
+        );
+      }
+      final gone = await runInProcess(fx, [
+        'remove',
+        'pin',
+        '--kind',
+        'widget',
+        '--apply',
+      ]);
+      expect(gone.exitCode, 0, reason: gone.stderr);
+      expect(
+        fx.file('ui/lib/reader/composites/pin.dart').existsSync(),
+        isFalse,
+      );
+    });
+  });
 }

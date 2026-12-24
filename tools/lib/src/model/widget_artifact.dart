@@ -137,7 +137,7 @@ class LocatedWidget {
     );
   }
 
-  /// The widget folder under `ui/lib/`, e.g. `inputs`.
+  /// The widget folder under `ui/lib/`, e.g. `inputs` or `reader/composites`.
   final String dir;
 
   /// The basename, e.g. `pin_form_field.dart`.
@@ -163,7 +163,8 @@ class LocatedWidget {
   String get path => '$dir/${p.basenameWithoutExtension(file)}';
 
   /// The file, absolute, in [repo].
-  File fileIn(FrxWorkspace repo) => File(p.join(repo.uiLib.path, dir, file));
+  File fileIn(FrxWorkspace repo) =>
+      File(p.normalize(p.join(repo.uiLib.path, dir, file)));
 
   /// The public widget class [unit] declares, for a file named [stem].
   ///
@@ -232,17 +233,13 @@ List<LocatedWidget> locateWidget(FrxWorkspace repo, Casing name) {
 /// leading `ui/lib/` are accepted, since a path is what gets copied out of a
 /// file listing.
 LocatedWidget? locateWidgetAt(FrxWorkspace repo, String path) {
-  var rest = p.posix.normalize(path.replaceAll(p.windows.separator, '/'));
-  if (rest.startsWith('ui/lib/')) {
-    rest = rest.substring('ui/lib/'.length);
-  }
-  final parts = p.posix.split(rest);
-  if (parts.length != 2) {
-    return null;
-  }
-  final [dir, base] = parts;
+  final rest = FrxWorkspace.underUiLib(path);
+  final dir = p.posix.dirname(rest);
+  final base = p.posix.basename(rest);
   final file = base.endsWith('.dart') ? base : '$base.dart';
-  if (FrxWorkspace.notWidgetDirs.contains(dir) ||
+  // Out of the folders that hold widgets, so neither `pin` alone nor a path
+  // that climbs out of `ui/lib/` names one.
+  if (!repo.widgetDirs().contains(dir) ||
       !File(p.join(repo.uiLib.path, dir, file)).existsSync()) {
     return null;
   }

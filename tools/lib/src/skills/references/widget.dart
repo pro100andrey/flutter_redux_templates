@@ -146,7 +146,8 @@ and there is no answer that fits all of them. The card in this package lives in
 `frx list-widget-dirs` and place the widget with the family it belongs to.
 
 **Ask before inventing.** `--dir` is open-ended — a name that does not exist
-creates the folder, in `lower_snake_case` — so the failure is not being refused,
+creates the folder, in `lower_snake_case`, and `reader/composites` is a folder in
+a folder — so the failure is not being refused,
 it is quietly starting a second folder beside an established one and splitting a
 family in two. Run `frx list-widget-dirs` first; create a folder only when the
 widget is genuinely a new kind of part.

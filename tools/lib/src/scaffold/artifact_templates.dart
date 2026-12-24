@@ -1,10 +1,18 @@
-import '../model/widget_artifact.dart' show LocatedWidget;
 import '../util/casing.dart';
 import '../workspace/material_library.dart';
 import '../workspace/type_imports.dart';
 import 'action_mixin.dart';
 
 export 'action_mixin.dart';
+
+/// One field of a generated `_Vm`: what stands for it in `equals:`, if anything
+/// does, and what is left to write about it in `fromStore`.
+typedef ViewModelField = ({
+  String name,
+  String type,
+  String? compared,
+  String todo,
+});
 
 /// Pure string templates for the single-file scaffolders, matched to the real
 /// repo's style (not the older `templates/common/*`, which use relative imports
@@ -35,10 +43,29 @@ class ArtifactTemplates {
   );
 ''';
 
-  /// The empty `_Factory`/`_Vm` pair under a connector class named
-  /// [connectorClass] — the seam to fill in as the widget starts reading state.
-  static String viewModelSeam(String connectorClass) =>
-      '''
+  /// The `_Factory`/`_Vm` pair under a connector class named [connectorClass],
+  /// the `_Vm` holding [fields].
+  ///
+  /// With none, the seam to fill in as the widget starts reading state. With
+  /// some, everything but where each value comes from: that is a `TODO` in
+  /// `fromStore`, and `required` makes the analyzer name each one left out.
+  static String viewModelSeam(
+    String connectorClass, {
+    List<ViewModelField> fields = const [],
+  }) {
+    final todos = [
+      for (final f in fields) '    // TODO(frx): ${f.todo}\n',
+    ].join();
+    final made = fields.isEmpty ? '_Vm()' : '_Vm(\n$todos  )';
+    final taken = fields.isEmpty
+        ? ''
+        : '{${[for (final f in fields) 'required this.${f.name}'].join(', ')}}';
+    final compared = [for (final f in fields) ?f.compared];
+    final equals = compared.isEmpty ? 'const []' : '[${compared.join(', ')}]';
+    final declared = [
+      for (final f in fields) '  final ${f.type} ${f.name};\n',
+    ].join();
+    return '''
 
 /// Factory that creates a view-model for the StoreConnector.
 class _Factory extends VmFactory<AppState, $connectorClass, _Vm>
@@ -46,43 +73,14 @@ class _Factory extends VmFactory<AppState, $connectorClass, _Vm>
   _Factory(super._connector);
 
   @override
-  _Vm fromStore() => _Vm();
+  _Vm fromStore() => $made;
 }
 
 /// The view-model holds the part of the Store state the dumb-widget needs.
 class _Vm extends Vm {
-  _Vm() : super(equals: const []);
-}
+  _Vm($taken) : super(equals: $equals);
+${declared.isEmpty ? '' : '\n$declared'}}
 ''';
-
-  /// A `StoreConnector` named for [n] over [widget], a dumb widget that
-  /// exists in `ui`.
-  ///
-  /// It builds the class that file holds, which need not be [n] in Pascal case
-  /// — `pin` connects `PinFormField` — and not `const`: every kind `add-widget`
-  /// writes takes a required view-model, callback or child, and binding those
-  /// to the `_Vm` is the author's. The `TODO` sits where the arguments go, so
-  /// the one edit the file needs is the one it points at.
-  static String connector(
-    Casing n,
-    LocatedWidget widget, {
-    MaterialLibrary material = MaterialLibrary.standalone,
-  }) {
-    final builds =
-        '${widget.className}(\n'
-        '      // TODO(frx): pass what ${widget.className} takes, from the _Vm.\n'
-        '    )';
-    return '''
-import 'package:async_redux/async_redux.dart';
-import 'package:business/redux/app_state.dart';
-import '${material.uri}';
-import '${widget.import}';
-
-class ${n.pascal}Connector extends StatelessWidget {
-  const ${n.pascal}Connector({super.key});
-
-${storeConnectorBuild(builds)}}
-${viewModelSeam('${n.pascal}Connector')}''';
   }
 
   /// A `ReduxAction<AppState>` — `kind` picks the body shape, [mixins] adds

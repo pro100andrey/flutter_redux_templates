@@ -1,4 +1,5 @@
 import 'package:analyzer/dart/ast/token.dart';
+import 'package:path/path.dart' as p;
 
 import '../ast/source_index.dart';
 import '../model/widget_artifact.dart';
@@ -22,7 +23,7 @@ class WidgetScaffold {
 
   final WidgetArtifact artifact;
 
-  /// The folder under `ui/lib/`, e.g. `inputs`.
+  /// The folder under `ui/lib/`, e.g. `inputs` or `reader/composites`.
   final String dir;
 
   final MaterialLibrary material;
@@ -40,10 +41,10 @@ class WidgetScaffold {
   /// nullable string — the common case, and a one-word edit otherwise.
   static const _valueType = 'String?';
 
-  /// An import of `ui/lib/<target>/<file>` from the widget's own folder. Every
-  /// widget folder sits one level under `lib/`, so a sibling is `../<target>/`.
+  /// An import of `ui/lib/<target>/<file>` from the widget's own folder,
+  /// however deep that is.
   String _sibling(String target, String file) =>
-      dir == target ? file : '../$target/$file';
+      p.posix.relative('$target/$file', from: dir);
 
   /// The class names [widget]'s body uses that it does not declare — the
   /// Flutter and `ui` classes it is built from — each with the kind that uses

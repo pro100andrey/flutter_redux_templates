@@ -87,9 +87,13 @@ before it is handed over. How that model is built and compared is in
 - It connects a widget that **already exists** — `add-widget` first. It finds it
   by its class or its file name, wherever `--dir` put it, imports the file and
   builds the class the file declares, which the kind may have suffixed:
-  `frx add-connector pin` over `-k field` builds `PinFormField`. The constructor
-  call is left with a `TODO` for its arguments, because binding them to the `_Vm`
-  is yours; until then it does not compile.
+  `frx add-connector pin` over `-k field` builds `PinFormField`.
+- It reads the widget's constructor and writes everything that follows from it:
+  the fields of the `_Vm`, `equals:`, and what the builder passes on. **Yours is
+  where each value comes from**: `fromStore` has a `TODO` per field, and until
+  then the analyzer names each one as a missing argument. A render model the
+  widget calls `vm` is a field named after the connector; a parameter with a
+  default keeps it; a parameter that is itself a widget is built in the builder.
 - When a name answers to more than one widget it exits 64 and lists one
   `frx add-connector <folder>/<file>` per candidate. Run the one you meant.
 - Converting a domain value here means **naming its type here**, and `app` does

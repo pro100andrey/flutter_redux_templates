@@ -83,7 +83,7 @@ test('pickDir: a name the CLI would reject is not offered', async () => {
   reset();
   stubDirs(DIRS);
   vscode._driveQuickPick = (qp) => {
-    // Not a single lower_snake_case segment — the CLI refuses it, so the
+    // Not a path of lower_snake_case names — the CLI refuses it, so the
     // picker must not present it as creatable.
     qp.value = '../etc';
     qp.hide();
@@ -93,6 +93,27 @@ test('pickDir: a name the CLI would reject is not offered', async () => {
   assert.strictEqual(dir, undefined);
   const labels = vscode._lastCreatedQuickPick.items.map((i: any) => i.label);
   assert.deepStrictEqual(labels, ['alerts', 'buttons', 'inputs']);
+});
+
+test('pickDir: a folder inside a folder can be created', async () => {
+  // As the CLI has it: what exists is taken as it is named, and only what is
+  // new under it has to follow the convention.
+  for (const [typed, offered] of [
+    ['reader/composites', true],
+    ['myWidgets/oldOnes/tiles', true],
+    ['myWidgets/newOnes', false],
+    ['reader/../../etc', false],
+    ['reader/', false],
+  ] as const) {
+    reset();
+    stubDirs({ ...DIRS, dirs: [...DIRS.dirs, 'myWidgets', 'myWidgets/oldOnes'] });
+    vscode._driveQuickPick = (qp) => {
+      qp.value = typed;
+      qp.selectedItems = [];
+      qp.accept();
+    };
+    assert.strictEqual(await ui.pickDir({} as any, '/r', 'view'), offered ? typed : undefined, typed);
+  }
 });
 
 test('pickDir: accepting with nothing selected takes the typed value', async () => {
