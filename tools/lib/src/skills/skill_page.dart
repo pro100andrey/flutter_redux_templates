@@ -114,8 +114,14 @@ String _line(Command<int> command, CommandRow row, Set<PackageKind> missing) {
   final run = command.invocation
       .replaceFirst(' [arguments]', '')
       .replaceAll('|', r'\|');
+  // In the order the packages are declared, whatever order they came in: the
+  // audit compares this text, and `create` was given them as they were typed.
+  final toAdd = [
+    for (final kind in PackageKind.values)
+      if (missing.contains(kind)) '`${kind.dir}`',
+  ];
   final need = command.name == 'add-package'
-      ? '${row.need}: ${missing.map((k) => '`${k.dir}`').join(', ')}'
+      ? '${row.need}: ${toAdd.join(', ')}'
       : row.need;
   final more = switch (row.more) {
     final more? => '[${more.name}](${more.path})',

@@ -205,13 +205,19 @@ void main() {
         'version', () async {
       // Not in the archive: packed, they carried the version of the frx that
       // packed them, and v0.3.0 and v0.3.1 each shipped the one before.
-      final r = await create('demo_skills', ['--without', 'http_client']);
+      //
+      // Typed in another order than `PackageKind` declares: a project is made
+      // with the one and audited with the other.
+      final r = await create('demo_skills', [
+        '--without',
+        'http_client,models',
+      ]);
       expect(r.exitCode, 0, reason: r.stderr);
       final skills = SkillGen(FrxRunner().visibleCommands);
       for (final MapEntry(key: path, value: content)
           in skills
               .files(
-                without: {PackageKind.httpClient},
+                without: {PackageKind.models, PackageKind.httpClient},
               )
               .entries) {
         expect(read(r.root, path), content, reason: path);
@@ -220,6 +226,9 @@ void main() {
         read(r.root, '.claude/skills/${SkillGen.manifestName}'),
         contains('version: ${SkillGen.version}'),
       );
+      final audit = await runInProcessAt(r.root, ['doctor']);
+      expect(audit.exitCode, 0, reason: audit.stdout);
+      expect(audit.stdout, contains('No issues found'));
     });
 
     test('are counted, and not written by a dry run', () async {

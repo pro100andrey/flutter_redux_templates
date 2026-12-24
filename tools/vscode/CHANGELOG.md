@@ -7,6 +7,16 @@ editor reads the CLI's contract out of generated constants, so a version pair
 that can drift will. Entries here therefore cover both halves, and CLI-only
 changes are marked as such.
 
+## Unreleased
+
+### Fixed
+
+- **`create --without http_client,models` no longer makes a project that
+  `frx doctor` warns about.** The agent skill listed the missing packages in the
+  order they were typed, and `doctor` expected the order frx declares them in.
+  `add-package` also left the skill alone in such a project. A project made this
+  way with 0.5.0 is put right by `frx update-skills`. *(CLI)*
+
 ## 0.5.0
 
 ### Added
